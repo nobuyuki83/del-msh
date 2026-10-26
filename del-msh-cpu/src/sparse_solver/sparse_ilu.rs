@@ -36,7 +36,7 @@ where
     /// initialize non-zero pattern as ILU-0, i.e., same as the original matrix
     pub fn initialize_ilu0(
         &mut self,
-        a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE]>,
+        a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE], usize>,
     ) {
         let num_row = a.num_blk;
         self.num_blk = num_row;
@@ -69,7 +69,7 @@ where
 
     pub fn initialize_iluk(
         &mut self,
-        a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE]>,
+        a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE], usize>,
         k: usize,
     ) {
         (self.row2idx, self.idx2col, self.row2idx_dia) = symbolic_iluk(&a.row2idx, &a.idx2col, k);
@@ -102,7 +102,7 @@ where
 
 pub fn copy_value<T, const BLKSIZE: usize>(
     ilu: &mut Preconditioner<[T; BLKSIZE]>,
-    a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE]>,
+    a: &crate::sparse_solver::sparse_square::MatrixOwned<[T; BLKSIZE], usize>,
 ) where
     T: num_traits::Zero + Copy,
 {

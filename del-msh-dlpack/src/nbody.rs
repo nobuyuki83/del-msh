@@ -28,6 +28,7 @@ fn filter_brute_force(
     vtx2rhs: &Bound<'_, PyAny>,
     wtx2co: &Bound<'_, PyAny>,
     wtx2lhs: &Bound<'_, PyAny>,
+    eps: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
     let vtx2co = get_tensor(vtx2co)?;
@@ -48,12 +49,13 @@ fn filter_brute_force(
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            del_msh_cpu::nbody::filter_brute_force(
+            del_msh_cpu::nbody::filter_brute_force_fix_eps(
                 &model,
                 slice!(wtx2co, f32).unwrap().as_chunks::<3>().0,
                 slice_mut!(wtx2lhs, f32).unwrap().as_chunks_mut::<3>().0,
                 slice!(vtx2co, f32).unwrap().as_chunks::<3>().0,
                 slice!(vtx2rhs, f32).unwrap().as_chunks::<3>().0,
+                eps,
             );
         }
         #[cfg(feature = "cuda")]
@@ -62,11 +64,7 @@ fn filter_brute_force(
             cuda_check!(cu::cuInit(0)).unwrap();
             let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
             match model {
-                del_msh_cpu::nbody::NBodyModel::ScreenedPoison {
-                    eps: epsilon,
-                    lambda,
-                    ..
-                } => {
+                del_msh_cpu::nbody::NBodyModel::ScreenedPoison { lambda, .. } => {
                     let fnc = del_cudarc_sys::cache_func::get_function_cached(
                         "del_msh::nbody",
                         del_msh_cuda_kernels::get("nbody").unwrap(),
@@ -81,7 +79,7 @@ fn filter_brute_force(
                     builder.arg_data(&vtx2co.data);
                     builder.arg_data(&vtx2rhs.data);
                     builder.arg_f32(lambda);
-                    builder.arg_f32(epsilon);
+                    builder.arg_f32(eps);
                     builder
                         .launch_kernel(
                             fnc,
@@ -95,9 +93,7 @@ fn filter_brute_force(
                         )
                         .unwrap();
                 }
-                del_msh_cpu::nbody::NBodyModel::Elastic {
-                    eps: epsilon, nu, ..
-                } => {
+                del_msh_cpu::nbody::NBodyModel::Elastic { nu, .. } => {
                     let fnc = del_cudarc_sys::cache_func::get_function_cached(
                         "del_msh::nbody",
                         del_msh_cuda_kernels::get("nbody").unwrap(),
@@ -112,7 +108,7 @@ fn filter_brute_force(
                     builder.arg_data(&vtx2co.data);
                     builder.arg_data(&vtx2rhs.data);
                     builder.arg_f32(nu);
-                    builder.arg_f32(epsilon);
+                    builder.arg_f32(eps);
                     builder
                         .launch_kernel(
                             fnc,
@@ -147,8 +143,10 @@ fn nbody_screened_poisson(
     epsilon: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let spoisson = del_msh_cpu::nbody::NBodyModel::screened_poisson(lambda, epsilon);
-    filter_brute_force(spoisson, _py, vtx2co, vtx2rhs, wtx2co, wtx2lhs, stream_ptr)
+    let spoisson = del_msh_cpu::nbody::NBodyModel::screened_poisson(lambda);
+    filter_brute_force(
+        spoisson, _py, vtx2co, vtx2rhs, wtx2co, wtx2lhs, epsilon, stream_ptr,
+    )
 }
 
 #[pyfunction]
@@ -163,7 +161,7 @@ fn nbody_elastic(
     epsilon: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let elastic_model = del_msh_cpu::nbody::NBodyModel::elastic(nu, epsilon);
+    let elastic_model = del_msh_cpu::nbody::NBodyModel::elastic(nu);
     filter_brute_force(
         elastic_model,
         _py,
@@ -171,6 +169,7 @@ fn nbody_elastic(
         vtx2rhs,
         wtx2co,
         wtx2lhs,
+        epsilon,
         stream_ptr,
     )
 }
@@ -194,6 +193,7 @@ fn filter_with_acceleration(
     onode2gcunit: &Bound<'_, PyAny>,
     onode2rhs: &Bound<'_, PyAny>,
     theta: f32,
+    epsilon: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
     let vtx2co = get_tensor(vtx2co)?;
@@ -250,6 +250,7 @@ fn filter_with_acceleration(
                 slice!(onode2gcunit, f32).unwrap().nest(),
                 slice!(onode2rhs, f32).unwrap().as_chunks::<3>().0,
                 theta,
+                epsilon,
             );
         }
         #[cfg(feature = "cuda")]
@@ -265,11 +266,7 @@ fn filter_with_acceleration(
                 CuVec::from_slice(b.as_slice()).unwrap()
             };
             match model {
-                del_msh_cpu::nbody::NBodyModel::ScreenedPoison {
-                    lambda,
-                    eps: epsilon,
-                    ..
-                } => {
+                del_msh_cpu::nbody::NBodyModel::ScreenedPoison { lambda, .. } => {
                     let func = del_cudarc_sys::cache_func::get_function_cached(
                         "del_msh::nbody",
                         del_msh_cuda_kernels::get("nbody").unwrap(),
@@ -309,9 +306,7 @@ fn filter_with_acceleration(
                         )
                         .unwrap();
                 }
-                del_msh_cpu::nbody::NBodyModel::Elastic {
-                    nu, eps: epsilon, ..
-                } => {
+                del_msh_cpu::nbody::NBodyModel::Elastic { nu, .. } => {
                     //let cfg = del_cudarc_sys::LaunchConfig::for_num_elems_with_num_threads(num_wtx as u32, 256);
                     let cfg = {
                         const NUM_THREADS: u32 = 128;
@@ -380,7 +375,7 @@ fn nbody_screened_poisson_with_acceleration(
     theta: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let model = del_msh_cpu::nbody::NBodyModel::screened_poisson(lambda, epsilon);
+    let model = del_msh_cpu::nbody::NBodyModel::screened_poisson(lambda);
     filter_with_acceleration(
         _py,
         model,
@@ -397,6 +392,7 @@ fn nbody_screened_poisson_with_acceleration(
         onode2gcunit,
         onode2rhs,
         theta,
+        epsilon,
         stream_ptr,
     )
 }
@@ -422,7 +418,7 @@ fn nbody_elastic_with_acceleration(
     theta: f32,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let model = del_msh_cpu::nbody::NBodyModel::elastic(nu, epsilon);
+    let model = del_msh_cpu::nbody::NBodyModel::elastic(nu);
     filter_with_acceleration(
         _py,
         model,
@@ -439,6 +435,7 @@ fn nbody_elastic_with_acceleration(
         onode2gcunit,
         onode2rhs,
         theta,
+        epsilon,
         stream_ptr,
     )
 }

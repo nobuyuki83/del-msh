@@ -55,15 +55,17 @@ fn main() {
         });
         grad0
     };
-    let spoisson = del_msh_cpu::nbody::NBodyModel::screened_poisson(10.0, 1.0e-3);
+    let eps = 1.0e-3;
+    let spoisson = del_msh_cpu::nbody::NBodyModel::screened_poisson(10.0);
     let vtx2lhs0 = {
         let mut vtx2lhs = vec![[0f32; 3]; vtx2xyz.len()];
-        del_msh_cpu::nbody::filter_brute_force(
+        del_msh_cpu::nbody::filter_brute_force_fix_eps(
             &spoisson,
             &vtx2xyz,
             &mut vtx2lhs,
             &vtx2xyz,
             &vtx2rhs,
+            eps,
         );
         vtx2lhs
     };
@@ -178,6 +180,7 @@ fn main() {
             &onode2gcunit,
             &onode2rhs,
             0.3,
+            eps,
         );
         vtx2lhs
     };

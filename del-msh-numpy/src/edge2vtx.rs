@@ -22,7 +22,7 @@ fn edge2vtx_uniform_mesh<'a>(
     // TODO: make this function general to uniform mesh (currently only triangle mesh)
     let mshline = del_msh_cpu::edge2vtx::from_uniform_mesh_with_specific_edges::<_, 3>(
         elem2vtx.as_slice().unwrap().as_chunks::<3>().0,
-        &[0, 1, 1, 2, 2, 0],
+        &[[0, 1], [1, 2], [2, 0]],
         num_vtx,
     );
     numpy::ndarray::Array2::from_shape_vec((mshline.len(), 2), mshline.into_flattened())

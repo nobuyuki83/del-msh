@@ -359,3 +359,30 @@ def make_vtx2area(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor) -> torch.Tensor:
     vtx2area.index_add_(0, idx[:, 1], tri2area / 3.0)
     vtx2area.index_add_(0, idx[:, 2], tri2area / 3.0)
     return vtx2area
+
+
+def make_cotangent_laplacian(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
+    """Cotangent Laplacian of a triangle mesh as a sparse matrix.
+
+    Off-diagonal entries are -(cot a + cot b) / 2 for each edge, where a and b are
+    the angles opposite the edge. The diagonal is minus the row sum, so each row sums to zero.
+
+    Args:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity (CPU only)
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions (CPU only)
+    Returns:
+        SparseSquare.torch.Matrix of size num_vtx x num_vtx with scalar entries
+    """
+    assert tri2vtx.device.type == "cpu" and vtx2xyz.device.type == "cpu"
+    assert tri2vtx.dtype == torch.uint32 and tri2vtx.ndim == 2 and tri2vtx.shape[1] == 3
+    assert vtx2xyz.dtype == torch.float32 and vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+
+    from .. import TriMesh3
+
+    caps = TriMesh3.cotangent_laplacian(
+        tri2vtx.contiguous().__dlpack__(),
+        vtx2xyz.detach().contiguous().__dlpack__(),
+    )
+    from ..SparseSquare.torch import Matrix
+
+    return Matrix(*(torch.from_dlpack(_CapsuleAsDLPack(cap)) for cap in caps))

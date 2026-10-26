@@ -91,3 +91,34 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
         bvhnode2aabb.__dlpack__(),
     )
     return bvhnodes, bvhnode2aabb
+
+
+def cotangent_laplacian(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
+    """Cotangent Laplacian of a triangle mesh as a sparse matrix in CRS form.
+
+    Off-diagonal entries are -(cot a + cot b) / 2 for each edge, where a and b are
+    the angles opposite the edge. The diagonal is minus the row sum, so each row sums to zero.
+
+    Args:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    Returns:
+        row2idx: (num_vtx + 1,) uint32 - offsets into idx2col / idx2val for each row
+        idx2col: (num_idx,) uint32 - column (vertex) of each off-diagonal entry
+        idx2val: (num_idx,) float32 - off-diagonal values
+        row2val: (num_vtx,) float32 - diagonal values
+    """
+    assert tri2vtx.dtype == np.uint32 and tri2vtx.ndim == 2 and tri2vtx.shape[1] == 3
+    assert vtx2xyz.dtype == np.float32 and vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+
+    from .. import _CapsuleAsDLPack
+    from .. import TriMesh3
+
+    caps = TriMesh3.cotangent_laplacian(
+        np.ascontiguousarray(tri2vtx).__dlpack__(),
+        np.ascontiguousarray(vtx2xyz).__dlpack__(),
+    )
+    row2idx, idx2col, idx2val, row2val = (
+        np.from_dlpack(_CapsuleAsDLPack(cap)).copy() for cap in caps
+    )
+    return row2idx, idx2col, idx2val, row2val

@@ -75,15 +75,19 @@ pub fn set_fix_dof_to_rhs_vector<T, const NDIMVAL: usize>(
 /// sparse matrix class
 /// Compressed Row Storage (CRS) data structure
 /// * `num_blk` - number of row and col blocks
-pub struct MatrixOwned<MAT> {
+pub struct MatrixOwned<MAT, Index>
+where
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
+{
     pub num_blk: usize,
-    pub row2idx: Vec<usize>,
-    pub idx2col: Vec<usize>,
+    pub row2idx: Vec<Index>,
+    pub idx2col: Vec<Index>,
     pub idx2val: Vec<MAT>,
     pub row2val: Vec<MAT>,
 }
 
-impl<T, const BLKSIZE: usize> Default for MatrixOwned<[T; BLKSIZE]>
+impl<T, const BLKSIZE: usize> Default for MatrixOwned<[T; BLKSIZE], usize>
 where
     T: num_traits::Float,
 {
@@ -92,7 +96,7 @@ where
     }
 }
 
-impl<T, const BLKSIZE: usize> MatrixOwned<[T; BLKSIZE]>
+impl<T, const BLKSIZE: usize> MatrixOwned<[T; BLKSIZE], usize>
 where
     T: num_traits::Float,
 {
@@ -116,7 +120,7 @@ where
         }
     }
 
-    pub fn as_ref(&self) -> MatrixRef<'_, T, BLKSIZE> {
+    pub fn as_ref(&self) -> MatrixRef<'_, T, BLKSIZE, usize> {
         MatrixRef {
             num_blk: self.num_blk,
             row2idx: &self.row2idx,
@@ -281,17 +285,23 @@ where
     }
 }
 
-pub struct MatrixRef<'a, T, const BLKSIZE: usize> {
+pub struct MatrixRef<'a, T, const BLKSIZE: usize, Index>
+where
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
+{
     pub num_blk: usize,
-    pub row2idx: &'a [usize],
-    pub idx2col: &'a [usize],
+    pub row2idx: &'a [Index],
+    pub idx2col: &'a [Index],
     pub idx2val: &'a [[T; BLKSIZE]],
     pub row2val: &'a [[T; BLKSIZE]],
 }
 
-impl<'a, T, const BLKSIZE: usize> MatrixRef<'a, T, BLKSIZE>
+impl<'a, T, const BLKSIZE: usize, Index> MatrixRef<'a, T, BLKSIZE, Index>
 where
     T: num_traits::Float,
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
 {
     /// generalized matrix-vector multiplication
     /// where matrix is sparse (not block) matrix
@@ -305,6 +315,7 @@ where
     ) where
         T: num_traits::Float,
     {
+        assert_eq!(NDIMVAL * NDIMVAL, BLKSIZE);
         use del_geo_core::matn_col_major;
         use del_geo_core::vecn::VecN;
         assert_eq!(y_vec.len(), self.num_blk);
@@ -312,9 +323,9 @@ where
             del_geo_core::vecn::scale_in_place(m, beta);
         }
         for i_blk in 0..self.num_blk {
-            for idx in self.row2idx[i_blk]..self.row2idx[i_blk + 1] {
+            for idx in self.row2idx[i_blk].as_()..self.row2idx[i_blk + 1].as_() {
                 assert!(idx < self.idx2col.len());
-                let j_blk = self.idx2col[idx];
+                let j_blk: usize = self.idx2col[idx].as_();
                 assert!(j_blk < self.num_blk);
                 let a = matn_col_major::mult_vec(&self.idx2val[idx], &x_vec[j_blk]).scale(alpha);
                 del_geo_core::vecn::add_in_place(&mut y_vec[i_blk], &a);
@@ -323,6 +334,73 @@ where
                 let a = matn_col_major::mult_vec(&self.row2val[i_blk], &x_vec[i_blk]).scale(alpha);
                 del_geo_core::vecn::add_in_place(&mut y_vec[i_blk], &a);
             }
+        }
+    }
+}
+
+impl<'a, T, Index> MatrixRef<'a, T, 1, Index>
+where
+    T: num_traits::Float,
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
+{
+    /// multiplication of a scalar sparse matrix with a vector whose entries are `NDIMVAL`-dim,
+    /// i.e., the matrix is applied to each of the `NDIMVAL` components independently
+    /// `{y_vec} <- \alpha * [a_mat] * {x_vec} + \beta * {y_vec}`
+    pub fn mult_multidimvec_for_scalar_sparse<const NDIMVAL: usize>(
+        &self,
+        y_vec: &mut [[T; NDIMVAL]],
+        beta: T,
+        alpha: T,
+        x_vec: &[[T; NDIMVAL]],
+    ) where
+        T: num_traits::Float,
+    {
+        use del_geo_core::vecn::VecN;
+        assert_eq!(y_vec.len(), self.num_blk);
+        assert_eq!(x_vec.len(), self.num_blk);
+        for m in y_vec.iter_mut() {
+            del_geo_core::vecn::scale_in_place(m, beta);
+        }
+        for i_blk in 0..self.num_blk {
+            for idx in self.row2idx[i_blk].as_()..self.row2idx[i_blk + 1].as_() {
+                assert!(idx < self.idx2col.len());
+                let j_blk: usize = self.idx2col[idx].as_();
+                assert!(j_blk < self.num_blk);
+                let a = x_vec[j_blk].scale(alpha * self.idx2val[idx][0]);
+                del_geo_core::vecn::add_in_place(&mut y_vec[i_blk], &a);
+            }
+            let a = x_vec[i_blk].scale(alpha * self.row2val[i_blk][0]);
+            del_geo_core::vecn::add_in_place(&mut y_vec[i_blk], &a);
+        }
+    }
+}
+
+#[test]
+fn test_mult_multidimvec_for_scalar_sparse() {
+    // 3x3 scalar matrix: diagonal in row2val, off-diagonal in CRS
+    let row2idx: [u32; 4] = [0, 2, 3, 5];
+    let idx2col: [u32; 5] = [1, 2, 0, 0, 1];
+    let idx2val: [[f64; 1]; 5] = [[-1.0], [-2.0], [-1.5], [-0.5], [0.25]];
+    let row2val: [[f64; 1]; 3] = [[3.0], [2.0], [1.0]];
+    let mat = MatrixRef::<f64, 1, u32> {
+        num_blk: 3,
+        row2idx: &row2idx,
+        idx2col: &idx2col,
+        idx2val: &idx2val,
+        row2val: &row2val,
+    };
+    let x: [[f64; 3]; 3] = [[1.0, 2.0, 3.0], [-1.0, 0.5, 4.0], [2.0, -3.0, 0.0]];
+    let y0: [[f64; 3]; 3] = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9]];
+    let (alpha, beta) = (2.0, 0.5);
+    let mut y = y0;
+    mat.mult_multidimvec_for_scalar_sparse::<3>(&mut y, beta, alpha, &x);
+    for i_dim in 0..3 {
+        let x1: Vec<[f64; 1]> = x.iter().map(|v| [v[i_dim]]).collect();
+        let mut y1: Vec<[f64; 1]> = y0.iter().map(|v| [v[i_dim]]).collect();
+        mat.mult_vec::<1>(&mut y1, beta, alpha, &x1);
+        for i_blk in 0..3 {
+            assert!((y[i_blk][i_dim] - y1[i_blk][0]).abs() < 1.0e-12);
         }
     }
 }

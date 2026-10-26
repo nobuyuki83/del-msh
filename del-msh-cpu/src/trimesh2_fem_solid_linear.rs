@@ -81,7 +81,7 @@ mod tests {
         tri2vtx: Vec<[usize; 3]>,
         vtx2xy_ini: Vec<[f64; 2]>,
         vtx2xy_def: Vec<[f64; 2]>,
-        bsm: crate::sparse_solver::sparse_square::MatrixOwned<[f64; 4]>,
+        bsm: crate::sparse_solver::sparse_square::MatrixOwned<[f64; 4], usize>,
         r_vec: Vec<[f64; 2]>,
         lambda: f64,
         myu: f64,

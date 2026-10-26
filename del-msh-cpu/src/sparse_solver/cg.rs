@@ -1,17 +1,19 @@
 use crate::sparse_solver::sparse_square::{MatrixOwned, MatrixRef};
 
 /// solve linear system using the Conjugate Gradient (CG) method
-pub fn conjugate_gradient<T, const NDIMVAL: usize, const BLKSIZE: usize>(
+pub fn conjugate_gradient<T, const NDIMVAL: usize, const BLKSIZE: usize, Index>(
     r_vec: &mut [[T; NDIMVAL]],
     u_vec: &mut [[T; NDIMVAL]],
     ap_vec: &mut [[T; NDIMVAL]],
     p_vec: &mut [[T; NDIMVAL]],
     conv_ratio_tol: T,
     max_iteration: usize,
-    mat: MatrixRef<T, BLKSIZE>,
+    mat: MatrixRef<T, BLKSIZE, Index>,
 ) -> Vec<T>
 where
     T: num_traits::Float + std::fmt::Display + std::fmt::Debug,
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
 {
     use crate::vtx2xn;
     let _num_dim = r_vec.len() / mat.row2val.len();
@@ -56,7 +58,7 @@ pub fn preconditioned_conjugate_gradient<T, const NDIMVAL: usize, const BLKSIZE:
     p_vec: &mut Vec<[T; NDIMVAL]>,
     conv_ratio_tol: T,
     max_nitr: usize,
-    mat: &MatrixOwned<[T; BLKSIZE]>,
+    mat: &MatrixOwned<[T; BLKSIZE], usize>,
     ilu: &crate::sparse_solver::sparse_ilu::Preconditioner<[T; BLKSIZE]>,
 ) -> Vec<T>
 where

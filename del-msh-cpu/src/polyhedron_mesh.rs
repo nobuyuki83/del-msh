@@ -132,14 +132,14 @@ fn parametric_coord(query: &[f32; 3], node2vtx: &[u32], vtx2xyz: &[f32]) -> Opti
     }
 }
 
-fn find_edges_for_subdiv<const NEDGE: usize>(
-    edge2node: &[[usize; 2]; NEDGE],
+fn find_edges_for_subdiv<const NUM_EDGE_IN_ELEM: usize>(
+    edge2node: &[[usize; 2]; NUM_EDGE_IN_ELEM],
     i_elem: usize,
     elem2idx_offset: &[u32],
     idx2vtx: &[u32],
     map_vtx2edge: &HashMap<[u32; 2], usize>,
     offset: usize,
-) -> [u32; NEDGE] {
+) -> [u32; NUM_EDGE_IN_ELEM] {
     std::array::from_fn(|i_edge| {
         let i0_node = edge2node[i_edge][0];
         let i1_node = edge2node[i_edge][1];
@@ -169,19 +169,19 @@ pub fn subdivide(
         .collect();
     //
     let num_vtx0 = vtx2xyz.len();
-    let num_edge0 = edge2vtx.len() / 2;
-    let num_quad0 = quad2vtx.len() / 4;
+    let num_edge0 = edge2vtx.len();
+    let num_quad0 = quad2vtx.len();
     let num_wtx = num_vtx0 + num_edge0 + num_quad0 + hex2elem.len();
     let wtx2xyz = {
         let mut wtx2xyz = Vec::<f32>::with_capacity(num_wtx * 3);
         wtx2xyz.extend_from_slice(vtx2xyz.as_flattened());
         use del_geo_core::vec3::Vec3;
-        edge2vtx.chunks(2).for_each(|vtxs| {
+        edge2vtx.iter().for_each(|vtxs| {
             let p0 = &vtx2xyz[vtxs[0] as usize];
             let p1 = &vtx2xyz[vtxs[1] as usize];
             wtx2xyz.extend_from_slice(&p0.add(p1).scale(0.5));
         });
-        quad2vtx.chunks(4).for_each(|vtxs| {
+        quad2vtx.iter().for_each(|vtxs| {
             let p0 = &vtx2xyz[vtxs[0] as usize];
             let p1 = &vtx2xyz[vtxs[1] as usize];
             let p2 = &vtx2xyz[vtxs[2] as usize];
@@ -213,19 +213,19 @@ pub fn subdivide(
         .map(|(i_hex, &i_elem)| (i_elem, i_hex))
         .collect();
     let map_vtx2edge: HashMap<[u32; 2], usize> = edge2vtx
-        .chunks(2)
+        .iter()
         .enumerate()
-        .map(|(i_edge, node2vtx)| {
-            let mut a = [node2vtx[0], node2vtx[1]];
+        .map(|(i_edge, &node2vtx)| {
+            let mut a = node2vtx;
             a.sort();
             (a, i_edge)
         })
         .collect();
     let map_vtx2quad: HashMap<[u32; 4], usize> = quad2vtx
-        .chunks(4)
+        .iter()
         .enumerate()
-        .map(|(i_edge, node2vtx)| {
-            let mut a = [node2vtx[0], node2vtx[1], node2vtx[2], node2vtx[3]];
+        .map(|(i_edge, &node2vtx)| {
+            let mut a = node2vtx;
             a.sort();
             (a, i_edge)
         })
@@ -753,13 +753,13 @@ pub fn extract_quad_face<INDEX>(
     idx2vtx: &[INDEX],
     elem2jdx_offset: &[INDEX],
     jdx2elem: &[INDEX],
-) -> Vec<INDEX>
+) -> Vec<[INDEX; 4]>
 where
     INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     usize: AsPrimitive<INDEX>,
 {
     let num_elem = elem2idx_offset.len() - 1;
-    let mut quad2vtx = Vec::<INDEX>::new();
+    let mut quad2vtx = Vec::<[INDEX; 4]>::new();
     for i_elem in 0..num_elem {
         let num_noel: usize = (elem2idx_offset[i_elem + 1] - elem2idx_offset[i_elem]).as_();
         let num_face: usize = (elem2jdx_offset[i_elem + 1] - elem2jdx_offset[i_elem]).as_();
@@ -772,10 +772,8 @@ where
             if nofa.len() != 4 {
                 continue;
             }
-            quad2vtx.extend(
-                nofa.iter()
-                    .map(|i_node| idx2vtx[elem2idx_offset[i_elem].as_() + i_node]),
-            );
+            let idx0: usize = elem2idx_offset[i_elem].as_();
+            quad2vtx.push(std::array::from_fn(|i| idx2vtx[idx0 + nofa[i]]));
         }
     }
     quad2vtx
@@ -855,7 +853,7 @@ pub fn edge2vtx_with_vtx2elem<INDEX>(
     idx2vtx: &[INDEX],
     vtx2jdx: &[INDEX],
     jdx2elem: &[INDEX],
-) -> Vec<INDEX>
+) -> Vec<[INDEX; 2]>
 where
     INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     usize: AsPrimitive<INDEX>,
@@ -869,8 +867,8 @@ where
         false, // Don't include duplicate edges
     );
     // Convert to edge list
-    let mut edge2vtx = vec![INDEX::zero(); vtx2vtx.1.len() * 2];
-    crate::edge2vtx::from_vtx2vtx(&vtx2vtx.0, &vtx2vtx.1, edge2vtx.as_chunks_mut::<2>().0);
+    let mut edge2vtx = vec![[INDEX::zero(); 2]; vtx2vtx.1.len()];
+    crate::edge2vtx::from_vtx2vtx(&vtx2vtx.0, &vtx2vtx.1, &mut edge2vtx);
     edge2vtx
 }
 

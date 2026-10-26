@@ -1,6 +1,7 @@
+type PyArray = pyo3::Py<PyAny>;
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
-    get_shape_tensor as shape, slice, slice_mut,
+    get_shape_tensor as shape, make_capsule_from_vec as capsule, slice, slice_mut,
 };
 use pyo3::{prelude::PyModule, pyfunction, Bound, PyAny, PyResult, Python};
 
@@ -8,6 +9,7 @@ pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     use pyo3::prelude::PyModuleMethods;
     m.add_function(pyo3::wrap_pyfunction!(trimesh3_tri2normal, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(trimesh3_bwd_tri2normal, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(trimesh3_cotangent_laplacian, m)?)?;
     Ok(())
 }
 
@@ -160,4 +162,34 @@ pub fn trimesh3_bwd_tri2normal(
         }
     }
     Ok(())
+}
+
+/// Returns the cotangent Laplacian in CRS form: (row2idx, idx2col, idx2val, row2val)
+/// where `row2val` holds the diagonal and `idx2val` the off-diagonal entries.
+#[pyfunction]
+pub fn trimesh3_cotangent_laplacian(
+    py: Python<'_>,
+    tri2vtx: &Bound<'_, PyAny>,
+    vtx2xyz: &Bound<'_, PyAny>,
+) -> PyResult<(PyArray, PyArray, PyArray, PyArray)> {
+    let tri2vtx = get_tensor(tri2vtx)?;
+    let vtx2xyz = get_tensor(vtx2xyz)?;
+    let num_tri = shape(tri2vtx, 0).unwrap();
+    let num_vtx = shape(vtx2xyz, 0).unwrap();
+    let device = dlpack::device_type_codes::CPU;
+    chk2::<u32>(tri2vtx, num_tri, 3, device).unwrap();
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
+    //
+    let mat = del_msh_cpu::trimesh3::cotangent_laplacian::<u32, f32>(
+        slice!(tri2vtx, u32).unwrap().as_chunks::<3>().0,
+        slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+    );
+    let num_row = mat.row2idx.len() as i64;
+    let num_idx = mat.idx2col.len() as i64;
+    Ok((
+        capsule(py, vec![num_row], mat.row2idx),
+        capsule(py, vec![num_idx], mat.idx2col),
+        capsule(py, vec![num_idx], mat.idx2val),
+        capsule(py, vec![num_vtx as i64], mat.row2val),
+    ))
 }

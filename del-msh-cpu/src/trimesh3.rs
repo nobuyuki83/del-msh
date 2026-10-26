@@ -1,5 +1,6 @@
 //! methods for 3D triangle mesh
 
+use std::collections::HashMap;
 // use del_geo_core::vec3;
 use num_traits::AsPrimitive;
 
@@ -358,5 +359,73 @@ where
         p0: &vtx2xyz[i0],
         p1: &vtx2xyz[i1],
         p2: &vtx2xyz[i2],
+    }
+}
+
+pub fn cotangent_laplacian<Index, Real>(
+    tri2vtx: &[[Index; 3]],
+    vtx2xyz: &[[Real; 3]],
+) -> crate::sparse_solver::sparse_square::MatrixOwned<Real, Index>
+where
+    Index: num_traits::PrimInt + AsPrimitive<usize>,
+    usize: AsPrimitive<Index>,
+    Real: num_traits::Float,
+{
+    let num_vtx = vtx2xyz.len();
+    let (vtx2idx, idx2tri) = crate::uniform_mesh::vtx2elem(tri2vtx, num_vtx);
+    let (vtx2jdx, jdx2vtx) = crate::vtx2vtx::from_uniform_mesh_with_vtx2elem(
+        tri2vtx, num_vtx, &vtx2idx, &idx2tri, false,
+    );
+    // cotangent of the angle at `a` in triangle (a, b, c)
+    let cot = |a: &[Real; 3], b: &[Real; 3], c: &[Real; 3]| -> Real {
+        use del_geo_core::vec3::Vec3;
+        let e_ab = b.sub(a);
+        let e_ac = c.sub(a);
+        //
+        let l2_max = b
+            .sub(c)
+            .squared_norm()
+            .max(e_ab.squared_norm())
+            .max(e_ac.squared_norm());
+        if l2_max == Real::zero() {
+            return Real::zero();
+        }
+        let eps = Real::from(1.0e-6).unwrap();
+        let denominator = e_ab.cross(&e_ac).norm().max(eps * l2_max);
+        e_ab.dot(&e_ac) / denominator
+    };
+    let half = Real::one() / (Real::one() + Real::one());
+    let mut jdx2val = vec![Real::zero(); jdx2vtx.len()];
+    let mut row2val = vec![Real::zero(); num_vtx];
+    for i0_vtx in 0..num_vtx {
+        let map_vtx2jdx: HashMap<usize, usize> = (vtx2jdx[i0_vtx].as_()..vtx2jdx[i0_vtx + 1].as_())
+            .map(|jdx| (jdx2vtx[jdx].as_(), jdx))
+            .collect();
+        for i_tri in &idx2tri[vtx2idx[i0_vtx].as_()..vtx2idx[i0_vtx + 1].as_()] {
+            let i_tri: usize = i_tri.as_();
+            let i_node = (0..3)
+                .find(|&i_node| tri2vtx[i_tri][i_node].as_() == i0_vtx)
+                .unwrap();
+            let i1_vtx: usize = tri2vtx[i_tri][(i_node + 1) % 3].as_();
+            let i2_vtx: usize = tri2vtx[i_tri][(i_node + 2) % 3].as_();
+            let p0 = &vtx2xyz[i0_vtx];
+            let p1 = &vtx2xyz[i1_vtx];
+            let p2 = &vtx2xyz[i2_vtx];
+            // edge (i0, i1) is opposite to the angle at i2, and edge (i0, i2) to the angle at i1
+            let i1_jdx = *map_vtx2jdx.get(&i1_vtx).unwrap();
+            let i2_jdx = *map_vtx2jdx.get(&i2_vtx).unwrap();
+            let cot201 = cot(p2, p0, p1) * half;
+            let cot120 = cot(p1, p2, p0) * half;
+            jdx2val[i1_jdx] = jdx2val[i1_jdx] - cot201;
+            jdx2val[i2_jdx] = jdx2val[i2_jdx] - cot120;
+            row2val[i0_vtx] = row2val[i0_vtx] + cot201 + cot120;
+        }
+    }
+    crate::sparse_solver::sparse_square::MatrixOwned::<Real, Index> {
+        num_blk: num_vtx,
+        row2idx: vtx2jdx,
+        idx2col: jdx2vtx,
+        idx2val: jdx2val,
+        row2val,
     }
 }

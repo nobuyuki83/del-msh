@@ -38,3 +38,9 @@ def make_bvhnode2aabb_from_bvhnodes(
     bvhnode2aabb_update_aabb(
         bvhnode2aabb, 0, bvhnodes, tri2vtx, vtx2xyz0, vtx2xyz1, stream_ptr
     )
+
+
+def cotangent_laplacian(tri2vtx, vtx2xyz):
+    from ..del_msh_dlpack import trimesh3_cotangent_laplacian
+
+    return trimesh3_cotangent_laplacian(tri2vtx, vtx2xyz)

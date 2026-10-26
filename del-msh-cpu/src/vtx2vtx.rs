@@ -16,7 +16,7 @@ pub fn from_uniform_mesh_with_vtx2elem<Index, const NNODE: usize>(
     is_self: bool,
 ) -> (Vec<Index>, Vec<Index>)
 where
-    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize> + std::ops::AddAssign<Index>,
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     usize: AsPrimitive<Index>,
 {
     assert_eq!(vtx2idx.len(), num_vtx + 1);
@@ -34,14 +34,14 @@ where
                 let j_vtx: usize = j_vtx.as_();
                 if vtx2flg[j_vtx] != i_vtx {
                     vtx2flg[j_vtx] = i_vtx;
-                    vtx2jdx[i_vtx + 1] += Index::one();
+                    vtx2jdx[i_vtx + 1] = vtx2jdx[i_vtx + 1] + Index::one();
                 }
             }
         }
     }
     for i_vtx in 0..num_vtx {
         let tmp = vtx2jdx[i_vtx];
-        vtx2jdx[i_vtx + 1] += tmp;
+        vtx2jdx[i_vtx + 1] = vtx2jdx[i_vtx + 1] + tmp;
     }
     let num_vtx2vtx: usize = vtx2jdx[num_vtx].as_();
     let mut jdx2vtx = vec![Index::zero(); num_vtx2vtx];
@@ -60,7 +60,7 @@ where
                     vtx2flg[j_vtx] = i_vtx;
                     let iv2v: usize = vtx2jdx[i_vtx].as_();
                     jdx2vtx[iv2v] = j_vtx.as_();
-                    vtx2jdx[i_vtx] += Index::one();
+                    vtx2jdx[i_vtx] = vtx2jdx[i_vtx] + Index::one();
                 }
             }
         }

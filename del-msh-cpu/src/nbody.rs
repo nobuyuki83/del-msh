@@ -3,66 +3,40 @@ pub trait Model {
 }
 
 pub enum NBodyModel {
-    ScreenedPoison {
-        eps: f32,
-        norm: f32,
-        lambda: f32,
-        sqrt_lambda: f32,
-    },
-    Elastic {
-        nu: f32,
-        eps: f32,
-        norm: f32,
-        a: f32,
-        b: f32,
-    },
+    ScreenedPoison { lambda: f32, sqrt_lambda: f32 },
+    Elastic { nu: f32, a: f32, b: f32 },
 }
 
 impl NBodyModel {
-    pub fn screened_poisson(lambda: f32, eps: f32) -> Self {
+    pub fn screened_poisson(lambda: f32) -> Self {
         let sqrt_lambda = lambda.sqrt();
-        let norm = eps / (-eps / sqrt_lambda).exp(); // normalization factor
         Self::ScreenedPoison {
             lambda,
-            eps,
-            norm,
             sqrt_lambda,
         }
     }
 
-    pub fn elastic(nu: f32, eps: f32) -> Self {
+    pub fn elastic(nu: f32) -> Self {
         let a = 1. / (4. * std::f32::consts::PI);
         let b = a / (4. * (1. - nu));
-        let norm = eps / (1.5 * a - b);
-        Self::Elastic {
-            nu,
-            eps,
-            norm,
-            a,
-            b,
-        }
+        Self::Elastic { nu, a, b }
     }
 
-    fn eval(&self, r: &[f32; 3], rhs_j: &[f32; 3]) -> [f32; 3] {
+    fn eval(&self, r: &[f32; 3], rhs_j: &[f32; 3], eps: f32) -> [f32; 3] {
         match self {
-            NBodyModel::ScreenedPoison {
-                eps,
-                norm,
-                sqrt_lambda,
-                ..
-            } => {
+            NBodyModel::ScreenedPoison { sqrt_lambda, .. } => {
                 let dist_squared = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
                 let r_eps = (dist_squared + eps * eps).sqrt();
+                let norm = eps / (-eps / sqrt_lambda).exp(); // normalization factor
                 let k = norm * (-r_eps / sqrt_lambda).exp() / r_eps;
                 del_geo_core::vec3::scale(rhs_j, k)
             }
-            NBodyModel::Elastic {
-                eps, norm, a, b, ..
-            } => {
+            NBodyModel::Elastic { a, b, .. } => {
                 let r2 = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
                 let r_eps = (r2 + eps * eps).sqrt();
                 let r_eps_inv = 1. / r_eps;
                 let r_eps3_inv = 1. / (r_eps * r_eps * r_eps);
+                let norm = eps / (1.5 * a - b);
                 let coeff_i = norm * ((a - b) * r_eps_inv + 0.5 * a * eps * eps * r_eps3_inv);
                 let coeff_rr_t = norm * b * r_eps3_inv;
                 let dot_rg = r[0] * rhs_j[0] + r[1] * rhs_j[1] + r[2] * rhs_j[2];
@@ -137,12 +111,13 @@ impl Model for Elastic {
     }
 }
 
-pub fn filter_brute_force(
-    spoisson: &NBodyModel,
+pub fn filter_brute_force_fix_eps(
+    model: &NBodyModel,
     wtx2co: &[[f32; 3]],
     wtx2lhs: &mut [[f32; 3]],
     vtx2co: &[[f32; 3]],
     vtx2rhs: &[[f32; 3]],
+    eps: f32,
 ) {
     let num_wtx = wtx2co.len();
     let num_vtx = vtx2co.len();
@@ -155,7 +130,7 @@ pub fn filter_brute_force(
             use del_geo_core::vec3;
             let xyz_diff = vec3::sub(co_i, co_j);
             let rhs_j = &vtx2rhs[j_vtx];
-            let lhs_i = spoisson.eval(&xyz_diff, rhs_j);
+            let lhs_i = model.eval(&xyz_diff, rhs_j, eps);
             vec3::add_in_place(&mut result, &lhs_i);
         }
         wtx2lhs[i_wtx] = result;
@@ -182,6 +157,7 @@ pub fn barnes_hut(
     onode2gcunit: &[[f32; 3]],
     onode2rhs: &[[f32; 3]],
     theta: f32,
+    eps: f32,
 ) {
     let transform_unit2world =
         del_geo_core::mat4_col_major::try_inverse_with_pivot(transform_world2unit).unwrap();
@@ -209,6 +185,7 @@ pub fn barnes_hut(
         onode2cogunit: &[[f32; 3]],
         onode2rhs: &[[f32; 3]],
         theta: f32,
+        eps: f32,
         transform_unit2world: [f32; 16],
         idx2jdx_offset: &[u32],
         jdx2vtx: &[u32],
@@ -232,7 +209,7 @@ pub fn barnes_hut(
             .unwrap();
             let pos_relative_world = del_geo_core::vec3::sub(pos_i_world, &pos_cog_world);
             let rhs_j = &onode2rhs[j_onode];
-            let force_i = model.eval(&pos_relative_world, rhs_j);
+            let force_i = model.eval(&pos_relative_world, rhs_j, eps);
             lhs_i[0] += force_i[0];
             lhs_i[1] += force_i[1];
             lhs_i[2] += force_i[2];
@@ -251,7 +228,7 @@ pub fn barnes_hut(
                     let pos_j_world = &vtx2xyz[j_vtx];
                     let pos_relative_world = del_geo_core::vec3::sub(pos_i_world, pos_j_world);
                     let rhs_j = &vtx2rhs[j_vtx];
-                    let res = model.eval(&pos_relative_world, rhs_j);
+                    let res = model.eval(&pos_relative_world, rhs_j, eps);
                     lhs_i[0] += res[0];
                     lhs_i[1] += res[1];
                     lhs_i[2] += res[2];
@@ -271,6 +248,7 @@ pub fn barnes_hut(
                     onode2cogunit,
                     onode2rhs,
                     theta,
+                    eps,
                     transform_unit2world,
                     idx2jdx_offset,
                     jdx2vtx,
@@ -297,6 +275,7 @@ pub fn barnes_hut(
             onode2gcunit,
             onode2rhs,
             theta,
+            eps,
             transform_unit2world,
             idx2jdx_offset,
             jdx2vtx,

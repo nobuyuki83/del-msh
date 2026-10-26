@@ -848,7 +848,7 @@ mod test_shorten {
                     &vtx2vtx_cp.1,
                     num_vtx,
                 );
-                crate::sparse_solver::sparse_square::MatrixOwned::<[f32; 9]>::from_vtx2vtx(
+                crate::sparse_solver::sparse_square::MatrixOwned::<[f32; 9], usize>::from_vtx2vtx(
                     &vtx2vtx.0, &vtx2vtx.1,
                 )
             };

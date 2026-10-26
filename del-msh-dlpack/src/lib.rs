@@ -23,6 +23,8 @@ mod pix2depth;
 mod pix2tri;
 mod polyhedron_mesh;
 mod quad_oct_tree;
+mod sparse_solver;
+mod trimesh;
 mod trimesh3;
 mod trimesh3_bem;
 mod trimesh3_primitive;
@@ -34,6 +36,8 @@ mod vtx2vtx;
 fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(get_cuda_driver_version, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(get_ptx_compiler_version, m)?)?;
+    trimesh::add_functions(_py, m)?;
+    sparse_solver::add_functions(_py, m)?;
     trimesh3::add_functions(_py, m)?;
     pix2tri::add_functions(_py, m)?;
     pix2depth::add_functions(_py, m)?;

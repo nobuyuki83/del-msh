@@ -48,17 +48,17 @@ where
 /// * `Vec<Index>` - Flattened edge connectivity
 pub fn from_uniform_mesh_with_specific_edges<Index, const NNODE: usize>(
     elem2vtx: &[[Index; NNODE]],
-    edge2node: &[usize],
+    edge2node: &[[usize; 2]],
     num_vtx: usize,
 ) -> Vec<[Index; 2]>
 where
-    Index: num_traits::PrimInt + std::ops::AddAssign + AsPrimitive<usize>,
+    Index: num_traits::PrimInt + AsPrimitive<usize>,
     usize: AsPrimitive<Index>,
 {
     let vtx2elem = crate::vtx2elem::from_uniform_mesh::<Index, NNODE>(elem2vtx, num_vtx);
     let vtx2vtx = crate::vtx2vtx::from_specific_edges_of_uniform_mesh::<Index, NNODE>(
         elem2vtx,
-        edge2node.as_chunks::<2>().0,
+        edge2node,
         &vtx2elem.0,
         &vtx2elem.1,
         false,
@@ -81,11 +81,11 @@ where
 /// * `Vec<INDEX>` - Flattened edge connectivity
 pub fn from_triangle_mesh<INDEX>(tri2vtx: &[[INDEX; 3]], num_vtx: usize) -> Vec<[INDEX; 2]>
 where
-    INDEX: num_traits::PrimInt + std::ops::AddAssign + num_traits::AsPrimitive<usize>,
+    INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     usize: AsPrimitive<INDEX>,
 {
     // Extract triangle edges: vertex 0-1, 1-2, 2-0
-    from_uniform_mesh_with_specific_edges::<_, 3>(tri2vtx, &[0, 1, 1, 2, 2, 0], num_vtx)
+    from_uniform_mesh_with_specific_edges::<_, 3>(tri2vtx, &[[0, 1], [1, 2], [2, 0]], num_vtx)
 }
 
 /// Extract edges from a mesh with mixed polygonal elements.
