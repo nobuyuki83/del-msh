@@ -59,13 +59,13 @@ fn main() {
     let spoisson = del_msh_cpu::nbody::NBodyModel::screened_poisson(10.0);
     let vtx2lhs0 = {
         let mut vtx2lhs = vec![[0f32; 3]; vtx2xyz.len()];
-        del_msh_cpu::nbody::filter_brute_force_fix_eps(
+        del_msh_cpu::nbody::filter_bruteforce(
             &spoisson,
             &vtx2xyz,
             &mut vtx2lhs,
             &vtx2xyz,
             &vtx2rhs,
-            eps,
+            del_msh_cpu::nbody::Radius::Fixed(eps),
         );
         vtx2lhs
     };
@@ -163,7 +163,7 @@ fn main() {
             &mut onode2rhs,
         );
         let mut vtx2lhs = vec![[0f32; 3]; vtx2xyz.len()];
-        del_msh_cpu::nbody::barnes_hut(
+        del_msh_cpu::nbody::filter_acceleration(
             &spoisson,
             &vtx2xyz,
             &vtx2rhs,
@@ -180,7 +180,7 @@ fn main() {
             &onode2gcunit,
             &onode2rhs,
             0.3,
-            eps,
+            del_msh_cpu::nbody::Radius::Fixed(eps),
         );
         vtx2lhs
     };

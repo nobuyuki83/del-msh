@@ -1,94 +1,94 @@
 from dataclasses import dataclass
-from typing import Literal, Union
+from typing import Any, Literal, Union
+
+# PyCapsule returned by `tensor.__dlpack__()`; Python < 3.13 has no public type for it
+DLPackCapsule = Any
 
 
 @dataclass(frozen=True)
 class ScreenedPoisson:
     lambda_: float
-    eps: float
 
 
 @dataclass(frozen=True)
 class Elastic:
     nu: float
-    eps: float
 
 
 Model = Union[ScreenedPoisson, Elastic]
 
 
-def filter_brute_force(vtx2co, vtx2rhs, wtx2co, wtx2lhs, model: Model, stream_ptr=0):
+def filter_brute_force(
+    vtx2co: DLPackCapsule,
+    vtx2rhs: DLPackCapsule,
+    wtx2co: DLPackCapsule,
+    wtx2lhs: DLPackCapsule,
+    model: Model,
+    kernel_distribution_radius: DLPackCapsule | float,
+    stream_ptr: int = 0,
+) -> None:
+    """The radius is a number (shared by all the source points) or a per-source-point
+    array (DLPack capsule); the Rust side tells them apart."""
     match model:
-        case ScreenedPoisson(lambda_=lambda_param, eps=epsilon):
-            from ..del_msh_dlpack import nbody_screened_poisson
-
-            nbody_screened_poisson(
-                vtx2co, vtx2rhs, wtx2co, wtx2lhs, lambda_param, epsilon, stream_ptr
-            )
-        case Elastic(nu=nu, eps=epsilon):
-            from ..del_msh_dlpack import nbody_elastic
-
-            nbody_elastic(vtx2co, vtx2rhs, wtx2co, wtx2lhs, nu, epsilon, stream_ptr)
+        case ScreenedPoisson(lambda_=model_param):
+            from ..del_msh_dlpack import nbody_bruteforce_spoisson as filter_fn
+        case Elastic(nu=model_param):
+            from ..del_msh_dlpack import nbody_bruteforce_elastic as filter_fn
+        case _:
+            raise TypeError(f"unsupported model: {model!r}")
+    filter_fn(
+        vtx2co,
+        vtx2rhs,
+        wtx2co,
+        wtx2lhs,
+        model_param,
+        kernel_distribution_radius,
+        stream_ptr,
+    )
 
 
 def filter_with_acceleration(
-    vtx2co,
-    vtx2rhs,
-    wtx2co,
-    wtx2lhs,
+    vtx2co: DLPackCapsule,
+    vtx2rhs: DLPackCapsule,
+    wtx2co: DLPackCapsule,
+    wtx2lhs: DLPackCapsule,
     model: Model,
-    transform_world2unit,
-    idx2jdx_offset,
-    jdx2vtx,
-    onodes,
-    onode2center,
-    onode2depth,
-    onode2gcunit,
-    onode2rhs,
+    transform_world2unit: DLPackCapsule,
+    idx2jdx_offset: DLPackCapsule,
+    jdx2vtx: DLPackCapsule,
+    onodes: DLPackCapsule,
+    onode2center: DLPackCapsule,
+    onode2depth: DLPackCapsule,
+    onode2gcunit: DLPackCapsule,
+    onode2rhs: DLPackCapsule,
     theta: float,
-    stream_ptr,
-):
+    kernel_distribution_radius: DLPackCapsule | float,
+    stream_ptr: int,
+) -> None:
+    """The radius is a number (shared by all the source points) or a per-source-point
+    array (DLPack capsule); the Rust side tells them apart."""
     match model:
-        case ScreenedPoisson(lambda_=lambda_param, eps=epsilon):
-            from ..del_msh_dlpack import nbody_screened_poisson_with_acceleration
-
-            nbody_screened_poisson_with_acceleration(
-                vtx2co,
-                vtx2rhs,
-                wtx2co,
-                wtx2lhs,
-                lambda_param,
-                epsilon,
-                transform_world2unit,
-                idx2jdx_offset,
-                jdx2vtx,
-                onodes,
-                onode2center,
-                onode2depth,
-                onode2gcunit,
-                onode2rhs,
-                theta,
-                stream_ptr,
-            )
-
-        case Elastic(nu=nu, eps=epsilon):
-            from ..del_msh_dlpack import nbody_elastic_with_acceleration
-
-            nbody_elastic_with_acceleration(
-                vtx2co,
-                vtx2rhs,
-                wtx2co,
-                wtx2lhs,
-                nu,
-                epsilon,
-                transform_world2unit,
-                idx2jdx_offset,
-                jdx2vtx,
-                onodes,
-                onode2center,
-                onode2depth,
-                onode2gcunit,
-                onode2rhs,
-                theta,
-                stream_ptr,
-            )
+        case ScreenedPoisson(lambda_=model_param):
+            from ..del_msh_dlpack import nbody_acceleration_spoisson as filter_fn
+        case Elastic(nu=model_param):
+            from ..del_msh_dlpack import nbody_acceleration_elastic as filter_fn
+        case _:
+            raise TypeError(f"unsupported model: {model!r}")
+    filter_fn(
+        vtx2co,
+        vtx2rhs,
+        wtx2co,
+        wtx2lhs,
+        model_param,
+        kernel_distribution_radius,
+        transform_world2unit,
+        idx2jdx_offset,
+        jdx2vtx,
+        onodes,
+        onode2center,
+        onode2depth,
+        onode2gcunit,
+        onode2rhs,
+        theta,
+        stream_ptr,
+    )

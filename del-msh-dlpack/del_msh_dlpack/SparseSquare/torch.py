@@ -1,8 +1,6 @@
 import torch
 
 
-
-
 class Matrix:
     """Square sparse matrix in CRS form with the diagonal stored separately.
 
@@ -47,7 +45,9 @@ class Matrix:
             self._idx2row = torch.repeat_interleave(torch.arange(self.num_row), row2nnz)
         return self._idx2row
 
-    def mult_vec_transposed(self, x_vec: torch.Tensor, alpha: float = 1.0) -> torch.Tensor:
+    def mult_vec_transposed(
+        self, x_vec: torch.Tensor, alpha: float = 1.0
+    ) -> torch.Tensor:
         """Compute `alpha * A^T @ x_vec` (in torch; used for the backward pass).
 
         Args:
@@ -183,4 +183,3 @@ class MultVec(torch.autograd.Function):
         if ctx.has_y_vec and ctx.needs_input_grad[4]:
             dldy0 = dldy * ctx.beta
         return None, dldx, None, None, dldy0
-

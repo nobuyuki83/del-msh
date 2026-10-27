@@ -111,17 +111,49 @@ impl Model for Elastic {
     }
 }
 
-pub fn filter_brute_force_fix_eps(
+/// Kernel distribution radius of the source points
+#[derive(Clone, Copy, Debug)]
+pub enum Radius<'a> {
+    /// the same radius for all the source points
+    Fixed(f32),
+    /// one radius per source point
+    PerVertex(&'a [f32]),
+}
+
+impl Radius<'_> {
+    /// radius of the `j_vtx`-th source point
+    pub fn at(&self, j_vtx: usize) -> f32 {
+        match self {
+            Radius::Fixed(rad) => *rad,
+            Radius::PerVertex(vtx2rad) => vtx2rad[j_vtx],
+        }
+    }
+
+    /// radius of an aggregated far-field tree node at world-space distance `dist_world`
+    /// from the query point
+    pub fn far_field(&self, dist_world: f32) -> f32 {
+        match self {
+            Radius::Fixed(rad) => *rad,
+            Radius::PerVertex(_) => dist_world * 0.001,
+        }
+    }
+}
+
+pub fn filter_bruteforce(
     model: &NBodyModel,
     wtx2co: &[[f32; 3]],
     wtx2lhs: &mut [[f32; 3]],
     vtx2co: &[[f32; 3]],
     vtx2rhs: &[[f32; 3]],
-    eps: f32,
+    radius: Radius,
 ) {
     let num_wtx = wtx2co.len();
     let num_vtx = vtx2co.len();
-    //let spoisson = ScreenedPoison::new(lambda, eps);
+    assert_eq!(vtx2rhs.len(), num_vtx);
+    assert_eq!(wtx2lhs.len(), num_wtx);
+    if let Radius::PerVertex(vtx2rad) = radius {
+        assert_eq!(vtx2rad.len(), num_vtx);
+    }
     for i_wtx in 0..num_wtx {
         let mut result = [0f32; 3];
         let co_i = &wtx2co[i_wtx];
@@ -130,7 +162,7 @@ pub fn filter_brute_force_fix_eps(
             use del_geo_core::vec3;
             let xyz_diff = vec3::sub(co_i, co_j);
             let rhs_j = &vtx2rhs[j_vtx];
-            let lhs_i = model.eval(&xyz_diff, rhs_j, eps);
+            let lhs_i = model.eval(&xyz_diff, rhs_j, radius.at(j_vtx));
             vec3::add_in_place(&mut result, &lhs_i);
         }
         wtx2lhs[i_wtx] = result;
@@ -144,7 +176,7 @@ pub struct Octree<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn barnes_hut(
+pub fn filter_acceleration(
     model: &NBodyModel,
     vtx2xyz: &[[f32; 3]],
     vtx2rhs: &[[f32; 3]],
@@ -157,16 +189,18 @@ pub fn barnes_hut(
     onode2gcunit: &[[f32; 3]],
     onode2rhs: &[[f32; 3]],
     theta: f32,
-    eps: f32,
+    radius: Radius,
 ) {
     let transform_unit2world =
         del_geo_core::mat4_col_major::try_inverse_with_pivot(transform_world2unit).unwrap();
     let num_vtx = vtx2xyz.len();
     assert_eq!(vtx2rhs.len(), num_vtx);
+    if let Radius::PerVertex(vtx2rad) = radius {
+        assert_eq!(vtx2rad.len(), num_vtx);
+    }
     let num_wtx = wtx2xyz.len();
     assert_eq!(wtx2lhs.len(), num_wtx);
     let num_onode = onode2gcunit.len();
-    //    assert_eq!(onode2rhs.len(), num_onode * 3);
     assert_eq!(octree.onodes.len(), num_onode);
     assert_eq!(octree.onode2depth.len(), num_onode);
     assert_eq!(octree.onode2center.len(), num_onode);
@@ -175,6 +209,7 @@ pub fn barnes_hut(
         model: &NBodyModel,
         vtx2xyz: &[[f32; 3]],
         vtx2rhs: &[[f32; 3]],
+        radius: Radius,
         pos_i_world: &[f32; 3],
         lhs_i: &mut [f32; 3],
         pos_i_unit: &[f32; 3],
@@ -185,7 +220,6 @@ pub fn barnes_hut(
         onode2cogunit: &[[f32; 3]],
         onode2rhs: &[[f32; 3]],
         theta: f32,
-        eps: f32,
         transform_unit2world: [f32; 16],
         idx2jdx_offset: &[u32],
         jdx2vtx: &[u32],
@@ -208,8 +242,9 @@ pub fn barnes_hut(
             )
             .unwrap();
             let pos_relative_world = del_geo_core::vec3::sub(pos_i_world, &pos_cog_world);
+            let dist_world = del_geo_core::vec3::norm(&pos_relative_world);
             let rhs_j = &onode2rhs[j_onode];
-            let force_i = model.eval(&pos_relative_world, rhs_j, eps);
+            let force_i = model.eval(&pos_relative_world, rhs_j, radius.far_field(dist_world));
             lhs_i[0] += force_i[0];
             lhs_i[1] += force_i[1];
             lhs_i[2] += force_i[2];
@@ -228,7 +263,7 @@ pub fn barnes_hut(
                     let pos_j_world = &vtx2xyz[j_vtx];
                     let pos_relative_world = del_geo_core::vec3::sub(pos_i_world, pos_j_world);
                     let rhs_j = &vtx2rhs[j_vtx];
-                    let res = model.eval(&pos_relative_world, rhs_j, eps);
+                    let res = model.eval(&pos_relative_world, rhs_j, radius.at(j_vtx));
                     lhs_i[0] += res[0];
                     lhs_i[1] += res[1];
                     lhs_i[2] += res[2];
@@ -238,6 +273,7 @@ pub fn barnes_hut(
                     model,
                     vtx2xyz,
                     vtx2rhs,
+                    radius,
                     pos_i_world,
                     lhs_i,
                     pos_i_unit,
@@ -248,7 +284,6 @@ pub fn barnes_hut(
                     onode2cogunit,
                     onode2rhs,
                     theta,
-                    eps,
                     transform_unit2world,
                     idx2jdx_offset,
                     jdx2vtx,
@@ -265,6 +300,7 @@ pub fn barnes_hut(
             model,
             vtx2xyz,
             vtx2rhs,
+            radius,
             pos_world,
             &mut wtx2lhs[i_wtx],
             &pos_unit,
@@ -275,7 +311,6 @@ pub fn barnes_hut(
             onode2gcunit,
             onode2rhs,
             theta,
-            eps,
             transform_unit2world,
             idx2jdx_offset,
             jdx2vtx,

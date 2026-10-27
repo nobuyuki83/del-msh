@@ -43,7 +43,7 @@ def test_mult_vec_cotangent_laplacian():
     area0 = (y3 * vtx2xyz).sum().item() * 0.5
     area1 = TriMesh3.make_tri2area(tri2vtx, vtx2xyz).sum().item()
     print("area_ref:", area0, area1)
-    assert abs(area0-area1)/ area1 < 1.0e-6
+    assert abs(area0 - area1) / area1 < 1.0e-6
 
 
 def test_mult_vec_autograd():

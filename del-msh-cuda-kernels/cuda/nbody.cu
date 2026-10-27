@@ -6,31 +6,26 @@
 #include "del_geo/edge3.h"
 #include "del_geo/mat4_col_major.h"
 
+// Kernel distribution radius of the source points (mirrors `del_msh_cpu::nbody::Radius`).
+// `at(j_vtx)`: radius of the `j_vtx`-th source point
+// `far_field(dist_world)`: radius of an aggregated far tree node at world-space distance `dist_world`
 
-template <typename Model>
-__device__ void filter_brute_force(
-    uint32_t i_wtx,
-    const float* wtx2xyz,
-    float* __restrict__ wtx2lhs,
-    uint32_t num_vtx,
-    const float* vtx2xyz,
-    const float* __restrict__ vtx2rhs,
-    Model model
-) {
-    const float* pos_i = wtx2xyz + i_wtx * 3;
-    float lhs_i[3] = {0.f};
-    for (uint32_t j_vtx = 0; j_vtx < num_vtx; ++j_vtx) {
-        const auto rel_pos = vec3::sub(pos_i, vtx2xyz + j_vtx * 3);
-        const auto res = model.eval(rel_pos.data(), vtx2rhs + j_vtx * 3);
-        vec3::add_inplace(lhs_i, res.data());
-    }
-    wtx2lhs[i_wtx * 3 + 0] = lhs_i[0];
-    wtx2lhs[i_wtx * 3 + 1] = lhs_i[1];
-    wtx2lhs[i_wtx * 3 + 2] = lhs_i[2];
-}
+// the same radius for all the source points
+struct FixedRad {
+    float rad;
+    __device__ float at(uint32_t /*j_vtx*/) const { return rad; }
+    __device__ float far_field(float /*dist_world*/) const { return rad; }
+};
 
-template <typename Model>
-__device__ void filter_with_acceleration(
+// one radius per source point
+struct PerVertexRad {
+    const float* vtx2rad;
+    __device__ float at(uint32_t j_vtx) const { return vtx2rad[j_vtx]; }
+    __device__ float far_field(float dist_world) const { return dist_world * 0.001f; }
+};
+
+template <typename Model, typename Radius>
+__device__ void filter_bruteforce(
     uint32_t i_wtx,
     const float* wtx2xyz,
     float* __restrict__ wtx2lhs,
@@ -38,6 +33,30 @@ __device__ void filter_with_acceleration(
     const float* vtx2xyz,
     const float* __restrict__ vtx2rhs,
     Model model,
+    Radius radius
+) {
+    const float* pos_i = wtx2xyz + i_wtx * 3;
+    float lhs_i[3] = {0.f};
+    for (uint32_t j_vtx = 0; j_vtx < num_vtx; ++j_vtx) {
+        const auto rel_pos = vec3::sub(pos_i, vtx2xyz + j_vtx * 3);
+        const auto res = model.eval(rel_pos.data(), vtx2rhs + j_vtx * 3, radius.at(j_vtx));
+        vec3::add_inplace(lhs_i, res.data());
+    }
+    wtx2lhs[i_wtx * 3 + 0] = lhs_i[0];
+    wtx2lhs[i_wtx * 3 + 1] = lhs_i[1];
+    wtx2lhs[i_wtx * 3 + 2] = lhs_i[2];
+}
+
+template <typename Model, typename Radius>
+__device__ void filter_acceleration(
+    uint32_t i_wtx,
+    const float* wtx2xyz,
+    float* __restrict__ wtx2lhs,
+    uint32_t num_vtx,
+    const float* vtx2xyz,
+    const float* __restrict__ vtx2rhs,
+    Model model,
+    Radius radius,
     const float* transform_world2unit,
     const float* transform_unit2world,
     const uint32_t num_onode,
@@ -78,7 +97,8 @@ __device__ void filter_with_acceleration(
         if( is_far ){
             const auto cg_world = mat4_col_major::transform_homogeneous(transform_unit2world, cg_unit);
             const auto rel_world = vec3::sub(pos_i_world, cg_world.data());
-            const auto res = model.eval(rel_world.data(), onode2rhs + j_onode * 3);
+            const float dist_world = vec3::norm(rel_world.data());
+            const auto res = model.eval(rel_world.data(), onode2rhs + j_onode * 3, radius.far_field(dist_world));
             vec3::add_inplace(lhs, res.data());
         }
         else{
@@ -94,7 +114,7 @@ __device__ void filter_with_acceleration(
                         int j_vtx = jdx2vtx[jdx];
                         const float* pos_j_world = vtx2xyz + j_vtx * 3;
                         const auto rel_world = vec3::sub(pos_i_world, pos_j_world);
-                        const auto res = model.eval(rel_world.data(), vtx2rhs + j_vtx * 3);
+                        const auto res = model.eval(rel_world.data(), vtx2rhs + j_vtx * 3, radius.at(j_vtx));
                         vec3::add_inplace(lhs, res.data());
                     }
                 }
@@ -109,23 +129,20 @@ __device__ void filter_with_acceleration(
 
 extern "C" {
 
-class ScreenedPoisson3 {   
+class ScreenedPoisson3 {
 public:
     float sqrt_lambda;
-    float eps;
-    float norm;
 public:
     __device__
-    ScreenedPoisson3(float lambda_, float eps_) {        
+    ScreenedPoisson3(float lambda_) {
         this->sqrt_lambda = sqrtf(lambda_);
-        this->norm = eps_ / __expf(-eps_ / sqrt_lambda);  // normalization factor
-        this->eps = eps_;
     }
 
     __device__
-    auto eval(const float* rel_pos, const float* rhs_j) const -> cuda::std::array<float,3> {
+    auto eval(const float* rel_pos, const float* rhs_j, float eps) const -> cuda::std::array<float,3> {
         const float r2 = vec3::dot(rel_pos, rel_pos);
         const float r_eps = sqrtf(r2 + eps * eps);
+        const float norm = eps / __expf(-eps / sqrt_lambda);  // normalization factor
         const float k = norm * __expf(-r_eps / sqrt_lambda) / r_eps;
         return vec3::scale(rhs_j, k);
     }
@@ -135,27 +152,24 @@ class Elastic3 {
 public:
     float a;
     float b;
-    float eps;
-    float norm;
 public:
 
     __device__
-    Elastic3(float nu_, float eps_) {
+    Elastic3(float nu_) {
         const float PI = 3.14159265359f;
         this->a = 1.f / (4.f * PI);
-        this->b = this->a / (4.f * (1.f - nu_));  
-        this->eps = eps_;
-        this->norm = eps_ / (1.5f * this->a - this->b);
+        this->b = this->a / (4.f * (1.f - nu_));
     }
 
     __device__
-    auto eval(const float* rel_pos, const float* rhs_j) const -> cuda::std::array<float,3> {        
+    auto eval(const float* rel_pos, const float* rhs_j, float eps) const -> cuda::std::array<float,3> {
         const float r2 = vec3::dot(rel_pos, rel_pos);
         const float r_eps = sqrtf(r2 + eps * eps);
         const float r_eps_inv = 1.f / r_eps;
         const float r_eps3_inv = 1.f / (r_eps * r_eps * r_eps);
-        const float coeff_i = this->norm * ((this->a - this->b) * r_eps_inv + 0.5f * this->a * this->eps * this->eps * r_eps3_inv);
-        const float coeff_rr_t = this->norm * this->b * r_eps3_inv;
+        const float norm = eps / (1.5f * a - b);
+        const float coeff_i = norm * ((this->a - this->b) * r_eps_inv + 0.5f * this->a * eps * eps * r_eps3_inv);
+        const float coeff_rr_t = norm * this->b * r_eps3_inv;
         const float dot_rg = vec3::dot(rel_pos, rhs_j);
         return {
             coeff_i * rhs_j[0] + coeff_rr_t * dot_rg * rel_pos[0],
@@ -165,7 +179,9 @@ public:
     }
 };
 
-__global__ void screened_poisson3(
+// ---------------------------------------------
+
+__global__ void filter_bruteforce_fixed_rad_spoisson(
     uint32_t num_wtx,
     const float* wtx2co,
     float* __restrict__ wtx2lhs,
@@ -177,21 +193,13 @@ __global__ void screened_poisson3(
 ) {
     unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
     if (i_wtx >= num_wtx) return;
-    //
-    const auto model = ScreenedPoisson3(lambda, eps);
-    filter_brute_force(
-        i_wtx,
-        wtx2co,
-        wtx2lhs,
-        num_vtx,
-        vtx2co,
-        vtx2rhs,
-        model
-    );
+    filter_bruteforce(
+        i_wtx, wtx2co, wtx2lhs, num_vtx, vtx2co, vtx2rhs,
+        ScreenedPoisson3(lambda), FixedRad{eps});
 }
 
 __global__
-void elastic(
+void filter_bruteforce_fixed_rad_elastic(
     unsigned int num_wtx,
     const float* __restrict__ wtx2co,
     float* __restrict__ wtx2lhs,
@@ -203,21 +211,49 @@ void elastic(
 ) {
     unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
     if (i_wtx >= num_wtx) return;
-    //
-    const auto elastic = Elastic3(nu, eps);
-    filter_brute_force(
-        i_wtx,
-        wtx2co,
-        wtx2lhs,
-        num_vtx,
-        vtx2co,
-        vtx2rhs,
-        elastic
-    );
+    filter_bruteforce(
+        i_wtx, wtx2co, wtx2lhs, num_vtx, vtx2co, vtx2rhs,
+        Elastic3(nu), FixedRad{eps});
 }
 
+__global__ void filter_bruteforce_adaptive_rad_spoisson(
+    uint32_t num_wtx,
+    const float* wtx2co,
+    float* __restrict__ wtx2lhs,
+    uint32_t num_vtx,
+    const float* vtx2co,
+    const float* __restrict__ vtx2rhs,
+    float lambda,
+    const float* vtx2rad
+) {
+    unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i_wtx >= num_wtx) return;
+    filter_bruteforce(
+        i_wtx, wtx2co, wtx2lhs, num_vtx, vtx2co, vtx2rhs,
+        ScreenedPoisson3(lambda), PerVertexRad{vtx2rad});
+}
 
-__global__ void screened_poisson3_with_acceleration(
+__global__
+void filter_bruteforce_adaptive_rad_elastic(
+    unsigned int num_wtx,
+    const float* __restrict__ wtx2co,
+    float* __restrict__ wtx2lhs,
+    uint32_t num_vtx,
+    const float* vtx2co,
+    const float* __restrict__ vtx2rhs,
+    float nu,
+    const float* vtx2rad
+) {
+    unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i_wtx >= num_wtx) return;
+    filter_bruteforce(
+        i_wtx, wtx2co, wtx2lhs, num_vtx, vtx2co, vtx2rhs,
+        Elastic3(nu), PerVertexRad{vtx2rad});
+}
+
+// --------------------------------------------------------------//
+
+__global__ void filter_acceleration_fixed_rad_spoisson(
     uint32_t num_wtx,
     const float* wtx2xyz,
     float* __restrict__ wtx2lhs,
@@ -240,32 +276,15 @@ __global__ void screened_poisson3_with_acceleration(
 ) {
     unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
     if (i_wtx >= num_wtx) return;
-    // ---------
-    const auto model = ScreenedPoisson3(lambda, eps);
-    filter_with_acceleration(
-        i_wtx,
-        wtx2xyz,
-        wtx2lhs,
-        num_vtx,
-        vtx2xyz,
-        vtx2rhs,
-        model,
-        transform_world2unit,
-        transform_unit2world,
-        num_onode,
-        onode2idx_tree,
-        onode2center,
-        onode2depth,
-        idx2jdx_offset,
-        jdx2vtx,
-        onode2gcunit,
-        onode2rhs,
-        theta
-    );  
+    filter_acceleration(
+        i_wtx, wtx2xyz, wtx2lhs, num_vtx, vtx2xyz, vtx2rhs,
+        ScreenedPoisson3(lambda), FixedRad{eps},
+        transform_world2unit, transform_unit2world,
+        num_onode, onode2idx_tree, onode2center, onode2depth,
+        idx2jdx_offset, jdx2vtx, onode2gcunit, onode2rhs, theta);
 }
 
-
-__global__ void elastic3_with_acceleration(
+__global__ void filter_acceleration_fixed_rad_elastic(
     uint32_t num_wtx,
     const float* wtx2xyz,
     float* __restrict__ wtx2lhs,
@@ -288,29 +307,74 @@ __global__ void elastic3_with_acceleration(
 ) {
     unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
     if (i_wtx >= num_wtx) return;
-    // ---------
-    const auto model = Elastic3(nu, eps);
-    filter_with_acceleration(
-        i_wtx,
-        wtx2xyz,
-        wtx2lhs,
-        num_vtx,
-        vtx2xyz,
-        vtx2rhs,
-        model,
-        transform_world2unit,
-        transform_unit2world,
-        num_onode,
-        onode2idx_tree,
-        onode2center,
-        onode2depth,
-        idx2jdx_offset,
-        jdx2vtx,
-        onode2gcunit,
-        onode2rhs,
-        theta
-    );  
+    filter_acceleration(
+        i_wtx, wtx2xyz, wtx2lhs, num_vtx, vtx2xyz, vtx2rhs,
+        Elastic3(nu), FixedRad{eps},
+        transform_world2unit, transform_unit2world,
+        num_onode, onode2idx_tree, onode2center, onode2depth,
+        idx2jdx_offset, jdx2vtx, onode2gcunit, onode2rhs, theta);
 }
 
+__global__ void filter_acceleration_adaptive_rad_spoisson(
+    uint32_t num_wtx,
+    const float* wtx2xyz,
+    float* __restrict__ wtx2lhs,
+    uint32_t num_vtx,
+    const float* vtx2xyz,
+    const float* __restrict__ vtx2rhs,
+    float lambda,
+    const float* vtx2rad,
+    const float* transform_world2unit,
+    const float* transform_unit2world,
+    const uint32_t num_onode,
+    uint32_t* onode2idx_tree,
+    const float* onode2center,
+    const uint32_t* onode2depth,
+    const uint32_t* idx2jdx_offset,
+    const uint32_t* jdx2vtx,
+    const float* onode2gcunit,
+    const float* onode2rhs,
+    const float theta
+) {
+    unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i_wtx >= num_wtx) return;
+    filter_acceleration(
+        i_wtx, wtx2xyz, wtx2lhs, num_vtx, vtx2xyz, vtx2rhs,
+        ScreenedPoisson3(lambda), PerVertexRad{vtx2rad},
+        transform_world2unit, transform_unit2world,
+        num_onode, onode2idx_tree, onode2center, onode2depth,
+        idx2jdx_offset, jdx2vtx, onode2gcunit, onode2rhs, theta);
+}
+
+__global__ void filter_acceleration_adaptive_rad_elastic(
+    uint32_t num_wtx,
+    const float* wtx2xyz,
+    float* __restrict__ wtx2lhs,
+    uint32_t num_vtx,
+    const float* vtx2xyz,
+    const float* __restrict__ vtx2rhs,
+    float nu,
+    const float* vtx2rad,
+    const float* transform_world2unit,
+    const float* transform_unit2world,
+    const uint32_t num_onode,
+    uint32_t* onode2idx_tree,
+    const float* onode2center,
+    const uint32_t* onode2depth,
+    const uint32_t* idx2jdx_offset,
+    const uint32_t* jdx2vtx,
+    const float* onode2gcunit,
+    const float* onode2rhs,
+    const float theta
+) {
+    unsigned int i_wtx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i_wtx >= num_wtx) return;
+    filter_acceleration(
+        i_wtx, wtx2xyz, wtx2lhs, num_vtx, vtx2xyz, vtx2rhs,
+        Elastic3(nu), PerVertexRad{vtx2rad},
+        transform_world2unit, transform_unit2world,
+        num_onode, onode2idx_tree, onode2center, onode2depth,
+        idx2jdx_offset, jdx2vtx, onode2gcunit, onode2rhs, theta);
+}
 
 }

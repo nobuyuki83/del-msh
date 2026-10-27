@@ -375,7 +375,9 @@ def make_cotangent_laplacian(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
     """
     assert tri2vtx.device.type == "cpu" and vtx2xyz.device.type == "cpu"
     assert tri2vtx.dtype == torch.uint32 and tri2vtx.ndim == 2 and tri2vtx.shape[1] == 3
-    assert vtx2xyz.dtype == torch.float32 and vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+    assert (
+        vtx2xyz.dtype == torch.float32 and vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+    )
 
     from .. import TriMesh3
 

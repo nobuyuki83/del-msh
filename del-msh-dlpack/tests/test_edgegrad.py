@@ -212,35 +212,158 @@ def sample_aabb(aabb_min, aabb_max, num_sample):
     return samples
 
 
+def test_scaling():
+    import del_msh_dlpack.IoWavefrontObj.torch as IoWavefrontObj
+    import del_msh_dlpack.Vtx2Vtx.torch as Vtx2Vtx
+    import del_msh_dlpack.TriMesh3.torch as TriMesh3
+    import del_msh_dlpack.SparseSquare.torch as SparseSquare
+
+    path_dir_trg = pathlib.Path(__file__).parent.parent.parent / "target" / "out_dlpack"
+    path_dir_trg.mkdir(parents=True, exist_ok=True)
+
+    print("####")
+    #
+    for base_resolution in [100]:
+        for subdiv in [1, 2, 3]:
+            for i_scale, scale in enumerate([1.0, 10.0]):
+                print(
+                    "scale:",
+                    scale,
+                    "  suvdiv:",
+                    subdiv,
+                    "resolution: ",
+                    base_resolution,
+                )
+
+                pix2depth_trg, pix2occ_trg, views = make_problem(
+                    scale, base_resolution, True
+                )
+                Image.fromarray(
+                    (pix2depth_trg.numpy() * 255).clip(0, 255).astype("uint8")
+                ).save(path_dir_trg / f"test_edgegrad_depth_trg.png")
+                mesh_div = 128 * subdiv
+                tri2vtx, vtx2xyz = TriMesh3.sphere(scale * 0.9, mesh_div, mesh_div)
+                """
+                for _i in range(subdiv):
+                    tri2vtx, vtx2xyz = TriMesh.subdivide(tri2vtx, vtx2xyz)
+                """
+
+                # ------------
+
+                sparse = TriMesh3.make_cotangent_laplacian(tri2vtx, vtx2xyz)
+
+                # Pre-compute reference Laplacian coordinates for regularization
+                vtx2vtx = Vtx2Vtx.from_uniform_mesh(tri2vtx, vtx2xyz.shape[0], False)
+                laplace_graph_ini = Vtx2Vtx.GraphLaplacian.apply(
+                    *vtx2vtx, vtx2xyz
+                ).detach()
+
+
+                # Pre-compute reference unit normals for normal consistency regularization
+                vtx2xyz_ini = vtx2xyz.detach().clone()
+                tri2nrm_ini = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz_ini).detach()
+                tri2area_ini = tri2nrm_ini.norm(dim=1)
+                area_tot = tri2area_ini.sum()
+                vtx2area_ini = TriMesh3.make_vtx2area(tri2vtx, vtx2xyz_ini).detach()
+
+                # -----------------
+                vtx2wavevec = (
+                        vtx2xyz
+                        @ torch.tensor(
+                    [[12.3, 4.5, 7.8], [3.2, 15.6, 2.1], [6.7, 8.9, 11.2]],
+                    device=vtx2xyz.device,
+                    dtype=vtx2xyz.dtype,
+                )
+                        / scale
+                        * 0.2
+                )
+                vtx2xyz = vtx2xyz_ini + scale * 1.5 * (
+                        0.5 * torch.sin(vtx2wavevec * 0.2)
+                    # + 0.1 * torch.sin(vtx2wavevec * 0.5)
+                )
+                vtx2xyz.requires_grad_(True)
+
+                path0 = path_dir_trg / f"test_edgegrad__scaling__def_{i_scale}.obj"
+                IoWavefrontObj.save_trimesh3(tri2vtx.cpu(), vtx2xyz, str(path0))
+
+                num_vtx = vtx2xyz.shape[0]
+                print("  num_vtx", num_vtx)
+                factor = area_tot
+
+                # --- Laplacian regularization: penalize deviation from initial Laplacian coords ---
+                laplace_graph_diff = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz-vtx2xyz_ini)
+                loss_graph = laplace_graph_diff.square().mean() / area_tot
+                (grad_graph,) = torch.autograd.grad(loss_graph, vtx2xyz)
+                print("  loss_graph_laplace: ",
+                      loss_graph.item(),
+                      (grad_graph * factor).norm(dim=1).mean().item()
+                )
+
+                cotan_diff = SparseSquare.MultVec.apply(sparse, vtx2xyz - vtx2xyz_ini)
+                loss_cotan = (cotan_diff.square().sum(dim=1) / vtx2area_ini).sum()
+                (grad_cotan,) = torch.autograd.grad(loss_cotan, vtx2xyz)
+                print(
+                    "  loss_cotan_laplace: ",
+                    loss_cotan.item(),
+                    (grad_cotan * factor).norm(dim=1).mean().item(),
+                )
+
+                # --- Normal regularization: penalize deviation from initial face normals ---
+                tri2nrm_def = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz)
+                loss_norm = (tri2nrm_ini - tri2nrm_def).norm(dim=1).sum() / area_tot
+                (grad_norm,) = torch.autograd.grad(loss_norm, vtx2xyz)
+                print(
+                    "  loss_norm: ",
+                    loss_norm.item(),
+                    (grad_norm * factor).norm(dim=1).mean(),
+                )
+
+                pix2depth_src, pix2occ_src = render(
+                    (pix2depth_trg.shape[1], pix2depth_trg.shape[0]),
+                    views,
+                    tri2vtx,
+                    vtx2xyz,
+                )
+                loss_depth = (pix2depth_src - pix2depth_trg).abs().mean()
+                (grad_depth,) = torch.autograd.grad(loss_depth, vtx2xyz)
+                print(
+                    "  loss_depth: ",
+                    loss_depth.item(),
+                    (grad_depth * factor).norm(dim=1).mean(),
+                )
+
+                loss_occ = (pix2occ_src - pix2occ_trg).abs().mean()
+                (grad_occ,) = torch.autograd.grad(loss_occ, vtx2xyz)
+                print(
+                    "  loss_depth: ",
+                    loss_occ.item(),
+                    (grad_occ * factor).norm(dim=1).mean(),
+                )
+
+
 def fit(
-        device: torch.device,
-        tri2vtx,
-        vtx2xyz,
-        wtx2xyz,
-        pix2depth_trg,
-        pix2occ_trg,
-        views,
-        elem2wtx,
-        num_itr: int
+    device: torch.device,
+    tri2vtx,
+    vtx2xyz,
+    wtx2xyz,
+    pix2depth_trg,
+    pix2occ_trg,
+    views,
+    elem2wtx,
+    num_itr: int,
 ):
     from del_msh_dlpack.NBody import Elastic
 
-    #
     #lr = 0.1
-    lr = 1000.0
     num_substep = 1  # Number of sub-steps for the Green's function filter per iteration
-    num_interval_save_file = 250  # Save intermediate results every this many iterations
-    model_filter_body = Elastic(
-        0.4, 0.1
-    )  # Green's function filter for surface vertices
-    model_filter_air = Elastic(
-        0.4, 0.1
-    )  # Green's function filter for exterior CFD points
+    num_interval_save_file = 10  # Save intermediate results every this many iterations
+    model_filter_body = Elastic(0.2)  # Green's function filter for surface vertices
+    model_filter_air = Elastic(0.2)  # Green's function filter for exterior CFD points
     filter_theta = 0.6  # Barnes-Hut opening angle for tree-accelerated N-body filter
     filter_is_acc = True  # If True, use tree-accelerated filter; otherwise brute force
-    filter_is_bem = False
-    loss_weight_laplacereg = 0.01  # Weight for Laplacian smoothness regularization
-    loss_weight_normalreg = 0.001  # Weight for normal consistency regularization
+    filter_type = 1  # 0: fixed rad, 1: adaptive rad, 2:
+    loss_weight_laplacereg = 166.0  # Weight for Laplacian smoothness regularization
+    loss_weight_normalreg = 1.0e-12  # Weight for normal consistency regularization
     #
     tri2vtx = tri2vtx.to(device)
     vtx2xyz = vtx2xyz.to(device)
@@ -252,34 +375,51 @@ def fit(
     #
     import del_msh_dlpack.NBody.torch as NBody
     import del_msh_dlpack.IoWavefrontObj.torch as IoWavefrontObj
+    import del_msh_dlpack.SparseSquare.torch as SparseSquare
     import del_msh_dlpack.Vtx2Vtx.torch as Vtx2Vtx
-    
-    '''
+
+
+
+    """
     if elem2wtx is not None:
         elem2vol0 = PolyhedronMesh.make_elem2volume(elem2wtx[0], elem2wtx[1], wtx2xyz)
-    '''
+    """
 
     #
     path_dir_trg = pathlib.Path(__file__).parent.parent.parent / "target" / "out_dlpack"
     path_dir_trg.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
 
+    vtx2xyz_ini = vtx2xyz.detach().clone()
+    sparse = TriMesh3.make_cotangent_laplacian(tri2vtx.cpu(), vtx2xyz_ini.cpu())
+    tri2nrm_ini = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz_ini).detach()
+    tri2area_ini = tri2nrm_ini.norm(dim=1)
+    area_tot = tri2area_ini.sum()
+    vtx2area_ini = TriMesh3.make_vtx2area(tri2vtx, vtx2xyz).detach()
+    print(area_tot)
+
+    lr = area_tot * 0.05
+    print(lr)
+    print(loss_weight_laplacereg * area_tot)
+
     # Pre-compute reference Laplacian coordinates for regularization
     if loss_weight_laplacereg != 0.0:
         vtx2vtx = Vtx2Vtx.from_uniform_mesh(tri2vtx, vtx2xyz.shape[0], False)
-        laplace_ini = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz).detach()
+        laplace_ini = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz_ini).detach()
 
     # Pre-compute reference unit normals for normal consistency regularization
     if loss_weight_normalreg != 0.0:
-        tri2unrm_ini = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz)
+        tri2unrm_ini = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz_ini)
         tri2unrm_ini = (
             (tri2unrm_ini / tri2unrm_ini.norm(dim=1, keepdim=True))
             .detach()
             .requires_grad_(False)
         )
-    vtx2xyz = vtx2xyz.detach().requires_grad_(True)
 
-    #from del_msh_dlpack.util_adam_uniform import UniformAdam
+    vtx2xyz = vtx2xyz.detach().requires_grad_(True)
+    num_vtx = vtx2xyz.shape[0]
+
+    from del_msh_dlpack.util_adam_uniform import UniformAdam
     #optimizer = UniformAdam(params=[vtx2xyz, wtx2xyz], lr=lr)
     optimizer = torch.optim.SGD(params=[vtx2xyz, wtx2xyz], lr=lr)
     conv_history = []  # Track loss values for convergence monitoring
@@ -296,17 +436,28 @@ def fit(
 
         # --- Laplacian regularization: penalize deviation from initial Laplacian coords ---
         if loss_weight_laplacereg != 0.0:
+            #cotan_diff = SparseSquare.MultVec.apply(sparse, vtx2xyz - vtx2xyz_ini)
+            #loss_lap = (cotan_diff.square().sum(dim=1) / vtx2area_ini).sum()
+            #
+            #
+            #laplace_def = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz)
+            #loss_lap = ((laplace_ini-laplace_def).square().sum(dim=1) / vtx2area_ini).mean()
             laplace_def = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz)
-            loss0 = ((laplace_ini - laplace_def) ** 2).mean()
-            loss += loss_weight_laplacereg * loss0
+            loss_lap = ((laplace_ini - laplace_def) ** 2).mean() / area_tot
+            #
+            loss += loss_weight_laplacereg * loss_lap
 
         # --- Normal regularization: penalize deviation from initial face normals ---
         if loss_weight_normalreg != 0.0:
+            #tri2nrm_def = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz)
+            #loss_norm = (tri2nrm_ini - tri2nrm_def).norm(dim=1).sum() / area_tot
             tri2unrm_def = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz)
             tri2unrm_def = tri2unrm_def / tri2unrm_def.norm(dim=1, keepdim=True)
-            loss += loss_weight_normalreg * ((tri2unrm_ini - tri2unrm_def) ** 2).mean()
+            loss_norm = ((tri2unrm_ini - tri2unrm_def) ** 2).mean()
+            loss += loss_weight_normalreg * loss_norm
 
-        print(f"itr:{itr} ### loss:{loss.cpu().item()}")
+        #print(f"itr:{itr} ### loss:{loss.cpu().item()},   {loss_lap.cpu().item()}, {loss_norm.cpu().item()}, {loss.cpu().item()}")
+        print(f"itr:{itr} ### loss:{loss.cpu().item()},   {loss_norm.cpu().item()}, {loss.cpu().item()}")
         conv_history.append(loss.cpu().item())
 
         #
@@ -344,26 +495,32 @@ def fit(
         # ensuring the volume mesh deforms consistently with the surface (as in free-form
         # deformation or elasticity-based mesh morphing).
         for i_substep in range(0, num_substep):
-            if filter_is_bem == False:
-                if filter_is_acc == False:
-                    # Brute-force O(N^2) filter
-                    vtx2lhs = NBody.filter_brute_force(
-                        vtx2xyz, vtx2rhs, model_filter_body, vtx2xyz
-                    )
-                    wtx2lhs = NBody.filter_brute_force(
-                        vtx2xyz, vtx2rhs, model_filter_air, wtx2xyz
-                    )
-                else:
-                    # Tree-accelerated (Barnes-Hut) O(N log N) filter
-                    acc = NBody.TreeAccelerator()
-                    acc.initialize(vtx2xyz)
-                    vtx2lhs = NBody.filter_with_acceleration(
-                        vtx2rhs, model_filter_body, vtx2xyz, acc, filter_theta
-                    )
-                    wtx2lhs = NBody.filter_with_acceleration(
-                        vtx2rhs, model_filter_air, wtx2xyz, acc, filter_theta
-                    )
+
+            if filter_is_acc == False:
+                tree = None
             else:
+                acc = NBody.TreeAccelerator()
+                acc.initialize(vtx2xyz)
+                tree = (acc, filter_theta)
+            #####
+            if filter_type == 0:
+                vtx2lhs = NBody.filter(
+                    vtx2xyz, vtx2rhs, model_filter_body, vtx2xyz, tree, 0.1
+                )
+                wtx2lhs = NBody.filter(
+                    vtx2xyz, vtx2rhs, model_filter_air, wtx2xyz, tree, 0.1
+                )
+            elif filter_type == 1:
+                from del_msh_dlpack.TriMesh3.torch import make_vtx2area
+
+                vtx2scale = make_vtx2area(tri2vtx, vtx2xyz).sqrt() * 0.05
+                vtx2lhs = NBody.filter(
+                    vtx2xyz, vtx2rhs, model_filter_body, vtx2xyz, tree, vtx2scale
+                )
+                wtx2lhs = NBody.filter(
+                    vtx2xyz, vtx2rhs, model_filter_air, wtx2xyz, tree, vtx2scale
+                )
+            elif filter_type == 2:
                 if filter_is_acc:
                     print("not implemented")
                     assert False
@@ -372,8 +529,8 @@ def fit(
                     from del_msh_dlpack.TriMesh3.torch import make_vtx2area
 
                     vtx2area = make_vtx2area(tri2vtx, vtx2xyz)
-                    vtx2rhs0 = vtx2rhs #/ vtx2area.unsqueeze(1)
-                    #vtx2rhs0 = vtx2rhs / vtx2area.unsqueeze(1)
+                    vtx2rhs0 = vtx2rhs  # / vtx2area.unsqueeze(1)
+                    # vtx2rhs0 = vtx2rhs / vtx2area.unsqueeze(1)
                     from del_msh_dlpack.TriMesh3_Bem.torch import (
                         eval_kelvinlet_bruteforce,
                     )
@@ -401,126 +558,23 @@ def fit(
                 wtx2xyz.grad = wtx2lhs
             optimizer.step()
 
-            '''
+            """
             if elem2wtx is not None:
                 elem2vol1 = PolyhedronMesh.make_elem2volume(elem2wtx[0], elem2wtx[1], wtx2xyz)
                 min_ratio = (elem2vol1 / elem2vol0).min().item()
                 print("ratio: ", min_ratio)
                 print("number: ", (elem2vol1 < 0).sum().item())
-            '''
+            """
 
     TriMesh3.save_wavefront_obj(
         tri2vtx.cpu(), vtx2xyz.cpu(), str(path_dir_trg / "test_edgegrad_fin.obj")
     )
 
     end = time.perf_counter()
-    #print("elapsed time:", end - start)
+    # print("elapsed time:", end - start)
     with open(path_dir_trg / "test_edgegrad_conv_hist.csv", mode="w") as file:
         writer = csv.writer(file)
         writer.writerow(conv_history)
-
-
-def test_scaling():
-    import del_msh_dlpack.IoWavefrontObj.torch as IoWavefrontObj
-    import del_msh_dlpack.Vtx2Vtx.torch as Vtx2Vtx
-    import del_msh_dlpack.TriMesh3.torch as TriMesh3
-    import del_msh_dlpack.SparseSquare.torch as SparseSquare
-
-    path_dir_trg = pathlib.Path(__file__).parent.parent.parent / "target" / "out_dlpack"
-    path_dir_trg.mkdir(parents=True, exist_ok=True)
-
-    print("####")
-    #
-    for base_resolution in [100]:
-        for subdiv in [1,2,3]:
-            for i_scale, scale in enumerate([1.0, 10.0]):
-                print("scale:", scale, "  suvdiv:", subdiv, "resolution: ", base_resolution)
-
-                pix2depth_trg, pix2occ_trg, views = make_problem(scale, base_resolution, True)
-                Image.fromarray((pix2depth_trg.numpy() * 255).clip(0, 255).astype("uint8")).save(
-                    path_dir_trg / f"test_edgegrad_depth_trg.png"
-                )
-                mesh_div = 128 * subdiv
-                tri2vtx, vtx2xyz = TriMesh3.sphere(scale*0.9, mesh_div, mesh_div)
-                '''
-                for _i in range(subdiv):
-                    tri2vtx, vtx2xyz = TriMesh.subdivide(tri2vtx, vtx2xyz)
-                '''
-
-                # ------------
-
-                sparse = TriMesh3.make_cotangent_laplacian(tri2vtx, vtx2xyz)
-
-                # Pre-compute reference Laplacian coordinates for regularization
-                vtx2vtx = Vtx2Vtx.from_uniform_mesh(tri2vtx, vtx2xyz.shape[0], False)
-                laplace_graph_ini = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz).detach()
-
-                # Pre-compute reference unit normals for normal consistency regularization
-                tri2nrm_ini = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz).detach()
-                tri2area_ini = tri2nrm_ini.norm(dim=1)
-                area_tot = tri2area_ini.sum()
-
-                vtx2area_ini = TriMesh3.make_vtx2area(tri2vtx, vtx2xyz).detach()
-
-                # -----------------
-                vtx2xyz_ini = vtx2xyz.detach().clone()
-                vtx2wavevec = vtx2xyz @ torch.tensor(
-                    [[12.3, 4.5, 7.8],
-                     [3.2, 15.6, 2.1],
-                     [6.7, 8.9, 11.2]],
-                    device=vtx2xyz.device,
-                    dtype=vtx2xyz.dtype,
-                ) / scale * 0.2
-                vtx2xyz = vtx2xyz_ini + scale * 1.5 * (
-                        0.5 * torch.sin(vtx2wavevec * 0.2)
-                        #+ 0.1 * torch.sin(vtx2wavevec * 0.5)
-                )
-                vtx2xyz.requires_grad_(True)
-
-                path0 = (
-                        path_dir_trg
-                        / f"test_edgegrad__scaling__def_{i_scale}.obj"
-                )
-                IoWavefrontObj.save_trimesh3(tri2vtx.cpu(), vtx2xyz, str(path0))
-
-                num_vtx = vtx2xyz.shape[0]
-                print("  num_vtx", num_vtx)
-
-                '''
-                optimizer.zero_grad()
-                # --- Laplacian regularization: penalize deviation from initial Laplacian coords ---
-                laplace_graph_diff = Vtx2Vtx.GraphLaplacian.apply(*vtx2vtx, vtx2xyz-vtx2xyz_ini)
-                loss_graph_laplace = (laplace_graph_diff.square().sum(dim=1) / vtx2area_ini).sum() / float(num_vtx)
-                loss_graph_laplace.backward()
-                grad_graph_laplace = vtx2xyz.grad.clone() * area_tot  / num_vtx**2
-                print("  loss_graph_laplace: ", loss_graph_laplace.item(), grad_graph_laplace.norm(dim=1).mean().item())
-                '''
-
-                factor = area_tot
-
-                cotan_diff = SparseSquare.MultVec.apply(sparse, vtx2xyz-vtx2xyz_ini)
-                loss_cotan = (cotan_diff.square().sum(dim=1) / vtx2area_ini).sum()
-                grad_cotan, = torch.autograd.grad(loss_cotan, vtx2xyz)
-                print("  loss_cotan_laplace: ", loss_cotan.item(), (grad_cotan * factor).norm(dim=1).mean().item())
-
-                # --- Normal regularization: penalize deviation from initial face normals ---
-                tri2nrm_def = TriMesh3.Tri2Normal.apply(tri2vtx, vtx2xyz)
-                loss_norm = (tri2nrm_ini - tri2nrm_def).norm(dim=1).sum() / area_tot
-                grad_norm, = torch.autograd.grad(loss_norm, vtx2xyz)
-                print("  loss_norm: ", loss_norm.item(), (grad_norm * factor).norm(dim=1).mean())
-
-                pix2depth_src, pix2occ_src = render(
-                    (pix2depth_trg.shape[1], pix2depth_trg.shape[0]), views, tri2vtx, vtx2xyz
-                )
-                loss_depth = (pix2depth_src - pix2depth_trg).abs().mean()
-                grad_depth, = torch.autograd.grad(loss_depth, vtx2xyz)
-                print("  loss_depth: ", loss_depth.item(), (grad_depth * factor).norm(dim=1).mean())
-
-                loss_occ = (pix2occ_src - pix2occ_trg).abs().mean()
-                grad_occ, = torch.autograd.grad(loss_occ, vtx2xyz)
-                print("  loss_depth: ", loss_occ.item(), (grad_occ * factor).norm(dim=1).mean())
-
-
 
 
 
@@ -532,7 +586,7 @@ def test_match_shape_multiview():
     path_dir_trg = pathlib.Path(__file__).parent.parent.parent / "target" / "out_dlpack"
     path_dir_trg.mkdir(parents=True, exist_ok=True)
     #
-    scale = 1.0
+    scale = 10.0
     pix2depth_trg, pix2occ_trg, views = make_problem(scale, 300, False)
     Image.fromarray((pix2depth_trg.numpy() * 255).clip(0, 255).astype("uint8")).save(
         path_dir_trg / f"test_edgegrad_depth_trg.png"
@@ -543,16 +597,19 @@ def test_match_shape_multiview():
     TriMesh3.save_wavefront_obj(
         tri2vtx, vtx2xyz, str(path_dir_trg / "test_edgegrad_ini.obj")
     )
-    tet2wtx, wtx2xyz = IoVtk.load_tet_mesh(str(path_dir_asset/"propeller0_exterior.vtk"))
+    tet2wtx, wtx2xyz = IoVtk.load_tet_mesh(
+        str(path_dir_asset / "propeller0_exterior.vtk")
+    )
     import del_msh_dlpack.MixMesh3.torch as MixMesh3
+
     elem2idx, idx2wtx = MixMesh3.to_polyhedral_mesh(
         tet2wtx,
-        torch.zeros([0,5], dtype=torch.uint32),
-        torch.zeros([0,6], dtype=torch.uint32),
-        torch.zeros([0,8], dtype=torch.uint32))
+        torch.zeros([0, 5], dtype=torch.uint32),
+        torch.zeros([0, 6], dtype=torch.uint32),
+        torch.zeros([0, 8], dtype=torch.uint32),
+    )
     import del_msh_dlpack.PolyhedronMesh.torch as PolyhedronMesh
-    #elem2idx, idx2wtx, wtx2xyz = PolyhedronMesh.subdivide(elem2wtx[0], elem2wtx[1], wtx2xyz)
-
+    # elem2idx, idx2wtx, wtx2xyz = PolyhedronMesh.subdivide(elem2wtx[0], elem2wtx[1], wtx2xyz)
 
     fit(
         torch.device("cpu"),
@@ -563,7 +620,7 @@ def test_match_shape_multiview():
         pix2occ_trg,
         views,
         (elem2idx, idx2wtx),
-        250
+        251,
     )
 
     print("##################")
@@ -579,5 +636,5 @@ def test_match_shape_multiview():
             pix2occ_trg,
             views,
             None,
-            250
+            251,
         )

@@ -8,55 +8,6 @@ import del_msh_dlpack.OffsetArray.torch
 from .. import NBody
 
 
-def filter_brute_force(
-    vtx2co: torch.Tensor,
-    vtx2rhs: torch.Tensor,
-    model: NBody.Model,
-    wtx2co: torch.Tensor,
-):
-    """Evaluate an N-body filter using brute-force O(N*M) summation.
-
-    For each query point in wtx2co, sums contributions from all source points
-    in vtx2co weighted by vtx2rhs using the given kernel model.
-
-    Args:
-        vtx2co: (num_vtx, 3) float32 - source point positions
-        vtx2rhs: (num_vtx, 3) float32 - source point values (right-hand side)
-        model: NBody.Model - kernel model defining the interaction
-        wtx2co: (num_wtx, 3) float32 - query point positions
-    Returns:
-        wtx2lhs: (num_wtx, 3) float32 - accumulated filter output per query point
-    """
-    vtx2co = vtx2co.detach()
-    wtx2co = wtx2co.detach()
-    num_vtx = vtx2co.shape[0]
-    num_wtx = wtx2co.shape[0]
-    device = vtx2co.device
-    #
-    util_torch.assert_shape_dtype_device(vtx2co, (num_vtx, 3), torch.float32, device)
-    util_torch.assert_shape_dtype_device(vtx2rhs, (num_vtx, 3), torch.float32, device)
-    util_torch.assert_shape_dtype_device(wtx2co, (num_wtx, 3), torch.float32, device)
-    #
-    wtx2lhs = torch.zeros(size=(num_wtx, 3), dtype=torch.float32, device=device)
-    #
-    stream_ptr = 0
-    if device.type == "cuda":
-        torch.cuda.set_device(device)
-        stream_ptr = torch.cuda.current_stream(device).cuda_stream
-    from .. import NBody
-
-    NBody.filter_brute_force(
-        util_torch.to_dlpack_safe(vtx2co, stream_ptr),
-        util_torch.to_dlpack_safe(vtx2rhs, stream_ptr),
-        util_torch.to_dlpack_safe(wtx2co, stream_ptr),
-        util_torch.to_dlpack_safe(wtx2lhs, stream_ptr),
-        model,
-        stream_ptr,
-    )
-
-    return wtx2lhs
-
-
 class TreeAccelerator:
     """Acceleration structure for N-body filtering using a quad/oct-tree with Morton codes.
 
@@ -116,58 +67,79 @@ class TreeAccelerator:
         return (onode2cgxyzw @ transform_world2unit.T)[:, 0:3].clone()
 
 
-def filter_with_acceleration(
+def filter(
+    vtx2xyz: torch.Tensor,
     vtx2rhs: torch.Tensor,
     model: NBody.Model,
     wtx2xyz: torch.Tensor,
-    acc: TreeAccelerator,
-    theta: float,
+    accelerator: tuple[TreeAccelerator, float] | None,
+    kernel_distribution_radius: float | torch.Tensor,
 ):
-    """Evaluate an N-body filter using tree-based acceleration (Barnes-Hut style).
+    """Evaluate an N-body filter: for each query point, sum the kernel-weighted source values.
 
-    Approximates the full O(N*M) summation by grouping distant source points into
-    tree nodes. The theta parameter controls accuracy vs. speed trade-off.
+    `wtx2lhs[i] = sum_j K(wtx2xyz[i] - vtx2xyz[j]) vtx2rhs[j]`, where the kernel K is given
+    by `model`. With `accelerator`, distant source points are grouped into tree nodes
+    (Barnes-Hut style), which approximates the full O(num_vtx * num_wtx) sum; without it,
+    the sum is evaluated exactly by brute force.
+
+    The kernel is regularized with `kernel_distribution_radius` (eps): the distance r is
+    replaced by sqrt(r^2 + eps^2), and the kernel is scaled to equal the identity at r = 0.
 
     Args:
+        vtx2xyz: (num_vtx, 3) float32 - source point positions; only used for brute force
+            (the accelerated path uses `accelerator[0].vtx2xyz`)
         vtx2rhs: (num_vtx, 3) float32 - source point values (right-hand side)
         model: NBody.Model - kernel model defining the interaction
         wtx2xyz: (num_wtx, 3) float32 - query point positions
-        acc: TreeAccelerator - pre-built acceleration structure over source points
-        theta: float - opening angle threshold; smaller = more accurate but slower
+        accelerator: (tree, theta) or None
+            tree: TreeAccelerator - pre-built acceleration structure over the source points
+            theta: float - opening angle threshold; smaller = more accurate but slower
+            None evaluates the exact sum by brute force.
+        kernel_distribution_radius: float or (num_vtx,) float32 tensor - regularization radius
+            eps of the kernel, either shared by all source points or one per source point.
+            With per-source-point radii and `accelerator`, an aggregated far tree node uses
+            0.1% of its distance to the query point as its radius.
     Returns:
-        wtx2lhs: (num_wtx, 3) float32 - accumulated filter output per query point
+        wtx2lhs: (num_wtx, 3) float32 - filter output per query point
+    No gradient flows through this function.
     """
+    vtx2xyz = vtx2xyz.detach()
     wtx2xyz = wtx2xyz.detach()
     num_vtx = vtx2rhs.shape[0]
     num_wtx = wtx2xyz.shape[0]
-    num_idx = acc.idx2jdx_offset.shape[0] - 1
-    num_onode = acc.tree2idx.onodes.shape[0]
     device = vtx2rhs.device
     #
     util_torch.assert_shape_dtype_device(wtx2xyz, (num_wtx, 3), torch.float32, device)
     util_torch.assert_shape_dtype_device(vtx2rhs, (num_vtx, 3), torch.float32, device)
-    util_torch.assert_shape_dtype_device(
-        acc.vtx2xyz.detach(), (num_vtx, 3), torch.float32, device
-    )
-    util_torch.assert_shape_dtype_device(acc.jdx2vtx, (num_vtx,), torch.uint32, device)
-    util_torch.assert_shape_dtype_device(
-        acc.tree2idx.idx2onode, (num_idx,), torch.uint32, device
-    )
-    util_torch.assert_shape_dtype_device(
-        acc.tree2idx.onodes, (num_onode, 9), torch.uint32, device
-    )
-    util_torch.assert_shape_dtype_device(
-        acc.tree2idx.onode2depth, (num_onode,), torch.uint32, device
-    )
-    util_torch.assert_shape_dtype_device(
-        acc.tree2idx.onode2center, (num_onode, 3), torch.float32, device
-    )
-    #
-    idx2aggrhs = del_msh_dlpack.OffsetArray.torch.aggregate(
-        acc.idx2jdx_offset, acc.jdx2vtx, vtx2rhs
-    )
-    onode2aggrhs = acc.tree2idx.aggregate(idx2aggrhs)
     wtx2lhs = torch.zeros((num_wtx, 3), dtype=torch.float32, device=device)
+
+    if accelerator is not None:
+        tree = accelerator[0]
+        num_idx = tree.idx2jdx_offset.shape[0] - 1
+        num_onode = tree.tree2idx.onodes.shape[0]
+        util_torch.assert_shape_dtype_device(
+            tree.vtx2xyz.detach(), (num_vtx, 3), torch.float32, device
+        )
+        util_torch.assert_shape_dtype_device(
+            tree.jdx2vtx, (num_vtx,), torch.uint32, device
+        )
+        util_torch.assert_shape_dtype_device(
+            tree.tree2idx.idx2onode, (num_idx,), torch.uint32, device
+        )
+        util_torch.assert_shape_dtype_device(
+            tree.tree2idx.onodes, (num_onode, 9), torch.uint32, device
+        )
+        util_torch.assert_shape_dtype_device(
+            tree.tree2idx.onode2depth, (num_onode,), torch.uint32, device
+        )
+        util_torch.assert_shape_dtype_device(
+            tree.tree2idx.onode2center, (num_onode, 3), torch.float32, device
+        )
+        #
+        idx2aggrhs = del_msh_dlpack.OffsetArray.torch.aggregate(
+            tree.idx2jdx_offset, tree.jdx2vtx, vtx2rhs
+        )
+        onode2aggrhs = tree.tree2idx.aggregate(idx2aggrhs)
     #
     stream_ptr = 0
     if device.type == "cuda":
@@ -176,23 +148,47 @@ def filter_with_acceleration(
     #
     from .. import NBody
 
-    NBody.filter_with_acceleration(
-        util_torch.to_dlpack_safe(acc.vtx2xyz.detach(), stream_ptr),
-        util_torch.to_dlpack_safe(vtx2rhs, stream_ptr),
-        util_torch.to_dlpack_safe(wtx2xyz, stream_ptr),
-        util_torch.to_dlpack_safe(wtx2lhs, stream_ptr),
-        model,
-        util_torch.to_dlpack_safe(
-            acc.transform_world2unit.permute(1, 0).contiguous().view(-1), stream_ptr
-        ),
-        util_torch.to_dlpack_safe(acc.idx2jdx_offset, stream_ptr),
-        util_torch.to_dlpack_safe(acc.jdx2vtx, stream_ptr),
-        util_torch.to_dlpack_safe(acc.tree2idx.onodes, stream_ptr),
-        util_torch.to_dlpack_safe(acc.tree2idx.onode2center, stream_ptr),
-        util_torch.to_dlpack_safe(acc.tree2idx.onode2depth, stream_ptr),
-        util_torch.to_dlpack_safe(acc.onode2cgunit, stream_ptr),
-        util_torch.to_dlpack_safe(onode2aggrhs, stream_ptr),
-        theta,
-        stream_ptr,
-    )
+    if isinstance(kernel_distribution_radius, torch.Tensor):
+        util_torch.assert_shape_dtype_device(
+            kernel_distribution_radius, (num_vtx,), torch.float32, device
+        )
+        kernel_distribution_radius = util_torch.to_dlpack_safe(
+            kernel_distribution_radius.detach().contiguous(), stream_ptr
+        )
+    else:
+        kernel_distribution_radius = float(kernel_distribution_radius)
+
+    if accelerator is not None:
+        tree = accelerator[0]
+        NBody.filter_with_acceleration(
+            util_torch.to_dlpack_safe(tree.vtx2xyz.detach(), stream_ptr),
+            util_torch.to_dlpack_safe(vtx2rhs, stream_ptr),
+            util_torch.to_dlpack_safe(wtx2xyz, stream_ptr),
+            util_torch.to_dlpack_safe(wtx2lhs, stream_ptr),
+            model,
+            util_torch.to_dlpack_safe(
+                tree.transform_world2unit.permute(1, 0).contiguous().view(-1),
+                stream_ptr,
+            ),
+            util_torch.to_dlpack_safe(tree.idx2jdx_offset, stream_ptr),
+            util_torch.to_dlpack_safe(tree.jdx2vtx, stream_ptr),
+            util_torch.to_dlpack_safe(tree.tree2idx.onodes, stream_ptr),
+            util_torch.to_dlpack_safe(tree.tree2idx.onode2center, stream_ptr),
+            util_torch.to_dlpack_safe(tree.tree2idx.onode2depth, stream_ptr),
+            util_torch.to_dlpack_safe(tree.onode2cgunit, stream_ptr),
+            util_torch.to_dlpack_safe(onode2aggrhs, stream_ptr),
+            accelerator[1],
+            kernel_distribution_radius,
+            stream_ptr,
+        )
+    else:
+        NBody.filter_brute_force(
+            util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
+            util_torch.to_dlpack_safe(vtx2rhs, stream_ptr),
+            util_torch.to_dlpack_safe(wtx2xyz, stream_ptr),
+            util_torch.to_dlpack_safe(wtx2lhs, stream_ptr),
+            model,
+            kernel_distribution_radius,
+            stream_ptr,
+        )
     return wtx2lhs
