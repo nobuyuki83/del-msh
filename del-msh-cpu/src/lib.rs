@@ -8,6 +8,7 @@ pub mod vtx2elem;
 pub mod vtx2vtx;
 
 // functions specific to type of mesh
+pub mod isosurface_stuffing;
 pub mod map_idx;
 pub mod mixed_mesh;
 pub mod polygon_mesh;
