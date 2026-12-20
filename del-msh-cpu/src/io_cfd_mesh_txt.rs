@@ -314,11 +314,11 @@ mod tests {
             &idx2vtx,
             &data.vtx2xyz,
         );
-        let bvhnodes = crate::bvhnodes_morton::from_vtx2xyz::<u32, 3>(&elem2cog);
-        crate::bvhnodes::check_bvh_topology(&bvhnodes, elem2idx_offset.len() - 1);
-        let _bvhnode2aabb = crate::bvhnode2aabb3::from_polygon_polyhedron_mesh_with_bvh(
+        let node2elem_btree = crate::bvhnodes_morton::from_vtx2xyz::<u32, 3>(&elem2cog);
+        crate::bvhnodes::check_bvh_topology(&node2elem_btree, elem2idx_offset.len() - 1);
+        let _node2aabb = crate::bvhnode2aabb3::from_polygon_polyhedron_mesh_with_bvh(
             0,
-            &bvhnodes,
+            &node2elem_btree,
             &elem2idx_offset,
             &idx2vtx,
             &data.vtx2xyz,

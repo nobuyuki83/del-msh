@@ -1,21 +1,24 @@
-//! computing BVH using the Linear BVH method (i.e., binary tree based on the Morton code)
-//!  * `bvhnodes` - array of index
+//! Linear BVH construction from sorted Morton codes.
 //!
-//!  when the number of query object is N, `bvhnodes` is sized as (2N-1)*3
-//!  bvhnodes store the `parent node`, `left node` and `right node` index
-//!  if `right node` index is the maximum numbe, the left node stores the index of an object
+//! In a binary tree named `node2elem_btree`, each row is indexed by node ID.
+//! Branches store `[parent, left_child, right_child]` and leaves store
+//! `[parent, element_id, Index::max_value()]`. A tree with N leaves has
+//! 2N - 1 rows. The root's parent is `Index::max_value()`.
 
 use num_traits::AsPrimitive;
 
-pub fn update_bvhnodes<Index>(bvhnodes: &mut [[Index; 3]], idx2vtx: &[Index], idx2morton: &[u32])
-where
+pub fn update_bvhnodes<Index>(
+    node2elem_btree: &mut [[Index; 3]],
+    idx2elem: &[Index],
+    idx2morton: &[u32],
+) where
     Index: num_traits::PrimInt + 'static + Copy,
     usize: AsPrimitive<Index>,
 {
-    assert_eq!(idx2vtx.len(), idx2morton.len());
+    assert_eq!(idx2elem.len(), idx2morton.len());
     assert!(!idx2morton.is_empty());
-    assert_eq!(bvhnodes.len(), idx2morton.len() * 2 - 1);
-    bvhnodes[0][0] = Index::max_value();
+    assert_eq!(node2elem_btree.len(), idx2morton.len() * 2 - 1);
+    node2elem_btree[0][0] = Index::max_value();
 
     let num_branch = idx2morton.len() - 1; // number of branch
     for i_branch in 0..num_branch {
@@ -23,28 +26,28 @@ where
         let isplit = crate::mortons::split_of_binary_radix_tree_node(idx2morton, range.0, range.1);
         assert_ne!(isplit, usize::MAX);
         if range.0 == isplit {
-            let i_bvhnode_a = num_branch + isplit; // leaf node
-            bvhnodes[i_branch][1] = i_bvhnode_a.as_();
-            bvhnodes[i_bvhnode_a][0] = i_branch.as_();
-            bvhnodes[i_bvhnode_a][1] = idx2vtx[isplit];
-            bvhnodes[i_bvhnode_a][2] = Index::max_value();
+            let i_node_a = num_branch + isplit; // leaf node
+            node2elem_btree[i_branch][1] = i_node_a.as_();
+            node2elem_btree[i_node_a][0] = i_branch.as_();
+            node2elem_btree[i_node_a][1] = idx2elem[isplit];
+            node2elem_btree[i_node_a][2] = Index::max_value();
         } else {
-            let i_bvhnode_a = isplit;
-            bvhnodes[i_branch][1] = i_bvhnode_a.as_();
-            bvhnodes[i_bvhnode_a][0] = i_branch.as_();
+            let i_node_a = isplit;
+            node2elem_btree[i_branch][1] = i_node_a.as_();
+            node2elem_btree[i_node_a][0] = i_branch.as_();
         }
         // ----
         if range.1 == isplit + 1 {
             // leaf node
-            let i_bvhnode_b = num_branch + isplit + 1;
-            bvhnodes[i_branch][2] = i_bvhnode_b.as_();
-            bvhnodes[i_bvhnode_b][0] = i_branch.as_();
-            bvhnodes[i_bvhnode_b][1] = idx2vtx[isplit + 1];
-            bvhnodes[i_bvhnode_b][2] = Index::max_value();
+            let i_node_b = num_branch + isplit + 1;
+            node2elem_btree[i_branch][2] = i_node_b.as_();
+            node2elem_btree[i_node_b][0] = i_branch.as_();
+            node2elem_btree[i_node_b][1] = idx2elem[isplit + 1];
+            node2elem_btree[i_node_b][2] = Index::max_value();
         } else {
-            let i_bvhnode_b = isplit + 1;
-            bvhnodes[i_branch][2] = i_bvhnode_b.as_();
-            bvhnodes[i_bvhnode_b][0] = i_branch.as_();
+            let i_node_b = isplit + 1;
+            node2elem_btree[i_branch][2] = i_node_b.as_();
+            node2elem_btree[i_node_b][0] = i_branch.as_();
         }
     }
 }
@@ -72,9 +75,9 @@ fn test_3d() {
         assert!(idx2morton[idx] <= idx2morton[jdx]);
     }
     crate::mortons::check_morton_code_range_split(&idx2morton);
-    let mut bvhnodes = vec![[0usize; 3]; num_vtx * 2 - 1];
-    update_bvhnodes(&mut bvhnodes, &idx2vtx, &idx2morton);
-    crate::bvhnodes::check_bvh_topology(&bvhnodes, num_vtx);
+    let mut node2vtx_btree = vec![[0usize; 3]; num_vtx * 2 - 1];
+    update_bvhnodes(&mut node2vtx_btree, &idx2vtx, &idx2morton);
+    crate::bvhnodes::check_bvh_topology(&node2vtx_btree, num_vtx);
 }
 
 #[test]
@@ -100,19 +103,19 @@ fn test_2d() {
         assert!(idx2morton[idx] <= idx2morton[jdx]);
     }
     crate::mortons::check_morton_code_range_split(&idx2morton);
-    let mut bvhnodes = vec![0usize; (num_vtx * 2 - 1) * 3];
-    update_bvhnodes(bvhnodes.as_chunks_mut::<3>().0, &idx2vtx, &idx2morton);
-    crate::bvhnodes::check_bvh_topology(bvhnodes.as_chunks::<3>().0, num_vtx);
+    let mut node2vtx_btree = vec![0usize; (num_vtx * 2 - 1) * 3];
+    update_bvhnodes(node2vtx_btree.as_chunks_mut::<3>().0, &idx2vtx, &idx2morton);
+    crate::bvhnodes::check_bvh_topology(node2vtx_btree.as_chunks::<3>().0, num_vtx);
 }
 
 /*
-pub fn update_for_vtx2xyz<Index>(bvhnodes: &mut [Index], vtx2xyz: &[f32], num_dim: usize)
+pub fn update_for_vtx2xyz<Index>(node2vtx_btree: &mut [Index], vtx2xyz: &[f32], num_dim: usize)
 where
     Index: num_traits::PrimInt + AsPrimitive<usize>,
     usize: AsPrimitive<Index>,
 {
     let num_tri = vtx2xyz.len() / num_dim;
-    assert_eq!(bvhnodes.len(), (num_tri * 2 - 1) * 3);
+    assert_eq!(node2vtx_btree.len(), (num_tri * 2 - 1) * 3);
     let mut idx2tri = vec![Index::one(); num_tri];
     let mut idx2morton = vec![0u32; num_tri];
     let mut tri2morton = vec![0u32; num_tri];
@@ -123,7 +126,7 @@ where
         vtx2xyz,
         num_dim,
     );
-    bvhnodes_morton(bvhnodes, &idx2tri, &idx2morton);
+    bvhnodes_morton(node2vtx_btree, &idx2tri, &idx2morton);
 }
  */
 
@@ -142,9 +145,9 @@ where
         &mut vtx2morton,
         vtx2xyz,
     );
-    let mut bvhnodes = vec![[Index::zero(); 3]; num_vtx * 2 - 1];
-    update_bvhnodes(&mut bvhnodes, &idx2vtx, &idx2morton);
-    bvhnodes
+    let mut node2vtx_btree = vec![[Index::zero(); 3]; num_vtx * 2 - 1];
+    update_bvhnodes(&mut node2vtx_btree, &idx2vtx, &idx2morton);
+    node2vtx_btree
 }
 
 pub fn from_triangle_mesh<Index, const NDIM: usize>(
@@ -161,7 +164,7 @@ where
 }
 
 pub fn update_for_triangle_mesh<Index>(
-    bvhnodes: &mut [[Index; 3]],
+    node2tri_btree: &mut [[Index; 3]],
     tri2vtx: &[[Index; 3]],
     vtx2xy: &[f32],
     num_dim: usize,
@@ -170,7 +173,7 @@ pub fn update_for_triangle_mesh<Index>(
     usize: AsPrimitive<Index>,
 {
     let num_tri = tri2vtx.len();
-    assert_eq!(bvhnodes.len(), num_tri * 2 - 1);
+    assert_eq!(node2tri_btree.len(), num_tri * 2 - 1);
     let mut idx2tri = vec![Index::one(); num_tri];
     let mut idx2morton = vec![0u32; num_tri];
     let mut tri2morton = vec![0u32; num_tri];
@@ -201,5 +204,5 @@ pub fn update_for_triangle_mesh<Index>(
         }
         _ => panic!("unsupported num_dim: {num_dim}"),
     };
-    update_bvhnodes(bvhnodes, &idx2tri, &idx2morton);
+    update_bvhnodes(node2tri_btree, &idx2tri, &idx2morton);
 }

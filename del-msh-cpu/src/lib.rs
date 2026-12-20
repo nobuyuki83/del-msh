@@ -12,6 +12,7 @@ pub mod map_idx;
 pub mod mixed_mesh;
 pub mod polygon_mesh;
 pub mod polygon_mesh2;
+pub mod polygon_mesh3;
 pub mod polyhedron_mesh;
 pub mod polyline;
 pub mod polyline3;

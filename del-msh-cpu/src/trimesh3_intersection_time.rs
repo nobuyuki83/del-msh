@@ -5,25 +5,25 @@ pub fn edge_edge_between_bvh_branches<T>(
     edge2vtx: &[[usize; 2]],
     vtx2xyz0: &[[T; 3]],
     vtx2xyz1: &[[T; 3]],
-    ibvh0: usize,
-    ibvh1: usize,
-    bvhnodes: &[[usize; 3]],
-    aabbs: &[[T; 6]],
+    i_node0: usize,
+    i_node1: usize,
+    node2edge_btree: &[[usize; 3]],
+    node2aabb: &[[T; 6]],
 ) where
     T: Copy + num_traits::Float + 'static + std::fmt::Debug + std::fmt::Display,
     i64: AsPrimitive<T>,
     f64: AsPrimitive<T>,
 {
-    assert!(ibvh0 < aabbs.len());
-    assert!(ibvh1 < aabbs.len());
+    assert!(i_node0 < node2aabb.len());
+    assert!(i_node1 < node2aabb.len());
     // trim branch
-    if !del_geo_core::aabb3::is_intersect(&aabbs[ibvh0], &aabbs[ibvh1]) {
+    if !del_geo_core::aabb3::is_intersect(&node2aabb[i_node0], &node2aabb[i_node1]) {
         return;
     }
-    let ichild0_left = bvhnodes[ibvh0][1];
-    let ichild0_right = bvhnodes[ibvh0][2];
-    let ichild1_left = bvhnodes[ibvh1][1];
-    let ichild1_right = bvhnodes[ibvh1][2];
+    let ichild0_left = node2edge_btree[i_node0][1];
+    let ichild0_right = node2edge_btree[i_node0][2];
+    let ichild1_left = node2edge_btree[i_node1][1];
+    let ichild1_right = node2edge_btree[i_node1][2];
     let is_leaf0 = ichild0_right == usize::MAX;
     let is_leaf1 = ichild1_right == usize::MAX;
     if !is_leaf0 && !is_leaf1 {
@@ -33,8 +33,8 @@ pub fn edge_edge_between_bvh_branches<T>(
             vtx2xyz1,
             ichild0_left,
             ichild1_left,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
         edge_edge_between_bvh_branches(
             edge2vtx,
@@ -42,8 +42,8 @@ pub fn edge_edge_between_bvh_branches<T>(
             vtx2xyz1,
             ichild0_right,
             ichild1_left,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
         edge_edge_between_bvh_branches(
             edge2vtx,
@@ -51,8 +51,8 @@ pub fn edge_edge_between_bvh_branches<T>(
             vtx2xyz1,
             ichild0_left,
             ichild1_right,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
         edge_edge_between_bvh_branches(
             edge2vtx,
@@ -60,8 +60,8 @@ pub fn edge_edge_between_bvh_branches<T>(
             vtx2xyz1,
             ichild0_right,
             ichild1_right,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
     } else if !is_leaf0 && is_leaf1 {
         edge_edge_between_bvh_branches(
@@ -69,37 +69,37 @@ pub fn edge_edge_between_bvh_branches<T>(
             vtx2xyz0,
             vtx2xyz1,
             ichild0_left,
-            ibvh1,
-            bvhnodes,
-            aabbs,
+            i_node1,
+            node2edge_btree,
+            node2aabb,
         );
         edge_edge_between_bvh_branches(
             edge2vtx,
             vtx2xyz0,
             vtx2xyz1,
             ichild0_right,
-            ibvh1,
-            bvhnodes,
-            aabbs,
+            i_node1,
+            node2edge_btree,
+            node2aabb,
         );
     } else if is_leaf0 && !is_leaf1 {
         edge_edge_between_bvh_branches(
             edge2vtx,
             vtx2xyz0,
             vtx2xyz1,
-            ibvh0,
+            i_node0,
             ichild1_left,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
         edge_edge_between_bvh_branches(
             edge2vtx,
             vtx2xyz0,
             vtx2xyz1,
-            ibvh0,
+            i_node0,
             ichild1_right,
-            bvhnodes,
-            aabbs,
+            node2edge_btree,
+            node2aabb,
         );
     } else if is_leaf0 && is_leaf1 {
         // check the primitive ccd
@@ -148,30 +148,44 @@ pub fn edge_edge_inside_branch<T>(
     edge2vtx: &[[usize; 2]],
     vtx2xyz0: &[[T; 3]],
     vtx2xyz1: &[[T; 3]],
-    ibvh: usize,
-    bvhnodes: &[[usize; 3]],
-    aabbs: &[[T; 6]],
+    i_node: usize,
+    node2edge_btree: &[[usize; 3]],
+    node2aabb: &[[T; 6]],
 ) where
     T: Copy + num_traits::Float + 'static + std::fmt::Display + std::fmt::Debug,
     i64: AsPrimitive<T>,
     f64: AsPrimitive<T>,
 {
-    let ichild_left = bvhnodes[ibvh][1];
-    let ichild_right = bvhnodes[ibvh][2];
+    let ichild_left = node2edge_btree[i_node][1];
+    let ichild_right = node2edge_btree[i_node][2];
     if ichild_right == usize::MAX {
         return;
-    } // ibvh is a leaf node
+    } // i_node is a leaf node
     edge_edge_between_bvh_branches(
         edge2vtx,
         vtx2xyz0,
         vtx2xyz1,
         ichild_left,
         ichild_right,
-        bvhnodes,
-        aabbs,
+        node2edge_btree,
+        node2aabb,
     );
-    edge_edge_inside_branch(edge2vtx, vtx2xyz0, vtx2xyz1, ichild_left, bvhnodes, aabbs);
-    edge_edge_inside_branch(edge2vtx, vtx2xyz0, vtx2xyz1, ichild_right, bvhnodes, aabbs);
+    edge_edge_inside_branch(
+        edge2vtx,
+        vtx2xyz0,
+        vtx2xyz1,
+        ichild_left,
+        node2edge_btree,
+        node2aabb,
+    );
+    edge_edge_inside_branch(
+        edge2vtx,
+        vtx2xyz0,
+        vtx2xyz1,
+        ichild_right,
+        node2edge_btree,
+        node2aabb,
+    );
 }
 
 pub fn search_with_bvh<T>(
@@ -179,8 +193,8 @@ pub fn search_with_bvh<T>(
     tri2vtx: &[[usize; 3]],
     vtx2xyz0: &[[T; 3]],
     vtx2xyz1: &[[T; 3]],
-    _bvhnodes: &[[usize; 3]],
-    _aabbs: &[[T; 6]],
+    _node2elem_btree: &[[usize; 3]],
+    _node2aabb: &[[T; 6]],
 ) -> (Vec<[usize; 3]>, Vec<T>)
 where
     T: num_traits::Float + 'static + std::fmt::Debug + std::fmt::Display,
@@ -196,11 +210,11 @@ where
     (intersection_pair, intersection_times)
      */
     // TODO: implement using BVH
-    search_brute_force(edge2vtx, tri2vtx, vtx2xyz0, vtx2xyz1, 1.0e-5.as_())
+    search_bruteforce(edge2vtx, tri2vtx, vtx2xyz0, vtx2xyz1, 1.0e-5.as_())
 }
 
 #[allow(clippy::identity_op)]
-pub fn search_brute_force<T>(
+pub fn search_bruteforce<T>(
     edge2vtx: &[[usize; 2]],
     tri2vtx: &[[usize; 3]],
     vtx2xyz0: &[[T; 3]],
@@ -217,7 +231,7 @@ where
     assert_eq!(vtx2xyz0.len(), vtx2xyz1.len());
     intersection_pair.clear();
     intersection_times.clear();
-    // edge_edge_inside_branch(edge2vtx, vtx2xyz0, vtx2xyz1, roots[1], bvhnodes, aabbs);
+    // edge_edge_inside_branch(edge2vtx, vtx2xyz0, vtx2xyz1, roots[1], node2edge_btree, node2aabb);
     //
     let num_edge = edge2vtx.len();
     for i_edge in 0..num_edge {

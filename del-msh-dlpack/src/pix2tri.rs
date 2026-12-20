@@ -20,29 +20,29 @@ pub fn pix2tri_by_raycast(
     pix2tri: &Bound<'_, PyAny>,
     tri2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
-    bvhnodes: &Bound<'_, PyAny>,
-    bvhnode2aabb: &Bound<'_, PyAny>,
+    node2tri_btree: &Bound<'_, PyAny>,
+    node2aabb: &Bound<'_, PyAny>,
     transform_ndc2world: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
     let pix2tri = get_tensor(pix2tri)?;
     let tri2vtx = get_tensor(tri2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
-    let bvhnodes = get_tensor(bvhnodes)?;
-    let bvhnode2aabb = get_tensor(bvhnode2aabb)?;
+    let node2tri_btree = get_tensor(node2tri_btree)?;
+    let node2aabb = get_tensor(node2aabb)?;
     let transform_ndc2world = get_tensor(transform_ndc2world)?;
     //
     let device = pix2tri.ctx.device_type;
     let img_shape = [shape(pix2tri, 1).unwrap(), shape(pix2tri, 0).unwrap()];
     let num_tri = shape(tri2vtx, 0).unwrap();
     let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_bvhnode = shape(bvhnodes, 0).unwrap();
+    let num_node = shape(node2tri_btree, 0).unwrap();
     //
     chk2::<u32>(pix2tri, img_shape[1], img_shape[0], device).unwrap();
     chk2::<u32>(tri2vtx, num_tri, 3, device).unwrap();
     chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<u32>(bvhnodes, num_bvhnode, 3, device).unwrap();
-    chk2::<f32>(bvhnode2aabb, num_bvhnode, 6, device).unwrap();
+    chk2::<u32>(node2tri_btree, num_node, 3, device).unwrap();
+    chk2::<f32>(node2aabb, num_node, 6, device).unwrap();
     chk2::<f32>(transform_ndc2world, 4, 4, device).unwrap();
     //
     match device {
@@ -51,8 +51,8 @@ pub fn pix2tri_by_raycast(
                 slice_mut!(pix2tri, u32).unwrap(),
                 slice!(tri2vtx, u32).unwrap().as_chunks::<3>().0,
                 slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
-                slice!(bvhnodes, u32).unwrap().as_chunks::<3>().0,
-                slice!(bvhnode2aabb, f32).unwrap().as_chunks::<6>().0,
+                slice!(node2tri_btree, u32).unwrap().as_chunks::<3>().0,
+                slice!(node2aabb, f32).unwrap().as_chunks::<6>().0,
                 (img_shape[0] as usize, img_shape[1] as usize),
                 arrayref::array_ref![slice!(transform_ndc2world, f32).unwrap(), 0, 16],
             );
@@ -79,8 +79,8 @@ pub fn pix2tri_by_raycast(
             builder.arg_u32(img_shape[0] as u32);
             builder.arg_u32(img_shape[1] as u32);
             builder.arg_data(&transform_ndc2world.data);
-            builder.arg_data(&bvhnodes.data);
-            builder.arg_data(&bvhnode2aabb.data);
+            builder.arg_data(&node2tri_btree.data);
+            builder.arg_data(&node2aabb.data);
             builder
                 .launch_kernel(
                     func,

@@ -7,8 +7,8 @@ pub struct Content {
     pub tri2vtx: Vec<[usize; 3]>,
     pub vtx2xyz: Vec<[f32; 3]>,
     pub vtx2uv: Vec<[f32; 2]>,
-    pub bvhnodes: Vec<[usize; 3]>,
-    pub aabbs: Vec<[f32; 6]>,
+    pub node2tri_btree: Vec<[usize; 3]>,
+    pub node2aabb: Vec<[f32; 6]>,
     pub tex_shape: (usize, usize),
     pub tex_data: Vec<f32>,
 }
@@ -20,9 +20,13 @@ impl Content {
             obj.load("asset/spot/spot_triangulated.obj").unwrap();
             obj.unified_xyz_uv_as_trimesh()
         };
-        let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-        let aabbs = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-            0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+        let node2tri_btree = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+        let node2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+            0,
+            &node2tri_btree,
+            &tri2vtx,
+            &vtx2xyz,
+            None,
         );
         //println!("{:?}",img.color());
         let (tex_data, tex_shape, _bitdepth) =
@@ -32,8 +36,8 @@ impl Content {
             tri2vtx,
             vtx2xyz,
             vtx2uv,
-            bvhnodes,
-            aabbs,
+            node2tri_btree,
+            node2aabb,
             tex_data,
             tex_shape,
         }
@@ -56,8 +60,8 @@ impl del_gl_winit_glutin::viewer3d_for_image_generator::ImageGeneratorFrom3dCamP
             &mut pix2tri,
             &self.tri2vtx,
             &self.vtx2xyz,
-            &self.bvhnodes,
-            &self.aabbs,
+            &self.node2tri_btree,
+            &self.node2aabb,
             img_shape,
             &transform_ndc2world,
         );

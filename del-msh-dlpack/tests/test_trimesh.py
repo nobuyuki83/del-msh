@@ -63,17 +63,17 @@ def test_02():
     tri2vtx, vtx2xyz = del_msh_dlpack.TriMesh3.torch.sphere(0.8, 64, 32)
     tri2vtx = tri2vtx.numpy()
     vtx2xyz = vtx2xyz.numpy()
-    bvhnodes, bvhnode2aabb = del_msh_dlpack.TriMesh3.numpy.make_bvhnodes_bvhnode2aabb(
-        tri2vtx, vtx2xyz
+    node2tri_btree, node2aabb = (
+        del_msh_dlpack.TriMesh3.numpy.make_bvhnodes_bvhnode2aabb(tri2vtx, vtx2xyz)
     )
-    assert bvhnodes.shape[1] == 3
-    assert bvhnode2aabb.shape[1] == 6
+    assert node2tri_btree.shape[1] == 3
+    assert node2aabb.shape[1] == 6
     #
     transform_ndc2world = numpy.eye(4, dtype=numpy.float32)
     pix2tri = numpy.ndarray(shape=(300, 300), dtype=numpy.uint32)
     pix2tri.fill(numpy.iinfo(numpy.uint32).max)
     update_pix2tri(
-        tri2vtx, vtx2xyz, bvhnodes, bvhnode2aabb, transform_ndc2world, pix2tri
+        tri2vtx, vtx2xyz, node2tri_btree, node2aabb, transform_ndc2world, pix2tri
     )
     mask = pix2tri != numpy.iinfo(numpy.uint32).max
     num_true = numpy.count_nonzero(mask)
@@ -90,11 +90,11 @@ def test_02():
         pix2depth,
         tri2vtx=tri2vtx,
         vtx2xyz=vtx2xyz,
-        bvhnodes=bvhnodes,
-        bvhnode2aabb=bvhnode2aabb,
+        node2tri_btree=node2tri_btree,
+        node2aabb=node2aabb,
         transform_ndc2world = transform_ndc2world)
     img = Image.fromarray((pix2depth * 255.).astype(numpy.uint8))
-    img.save("../target/del_msh_numpy__pix2depth.png")
+    img.save("../target/del_msh_dlpack__pix2depth.png")
     """
 
 

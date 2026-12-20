@@ -1,5 +1,6 @@
 import numpy as np
 from .. import util_numpy
+from .. import _CapsuleAsDLPack
 
 
 def make_tri2centroid(tri2vtx: np.ndarray, vtx2xyz: np.ndarray) -> np.ndarray:
@@ -76,10 +77,10 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
     idx2tri = idx2tri.astype(np.uint32)
     from ..Mortons.numpy import make_bvhnodes_from_sorted_mortons
 
-    bvhnodes = make_bvhnodes_from_sorted_mortons(idx2tri, idx2morton)
-    num_bvhnodes = bvhnodes.shape[0]
+    node2tri_btree = make_bvhnodes_from_sorted_mortons(idx2tri, idx2morton)
+    num_node = node2tri_btree.shape[0]
     #
-    bvhnode2aabb = np.ndarray(shape=(num_bvhnodes, 6), dtype=np.float32)
+    node2aabb = np.ndarray(shape=(num_node, 6), dtype=np.float32)
     vtx2xyz1 = np.zeros(shape=(0, 3), dtype=np.float32)
     from .. import TriMesh3
 
@@ -87,10 +88,10 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
         tri2vtx.__dlpack__(),
         vtx2xyz.__dlpack__(),
         vtx2xyz1.__dlpack__(),
-        bvhnodes.__dlpack__(),
-        bvhnode2aabb.__dlpack__(),
+        node2tri_btree.__dlpack__(),
+        node2aabb.__dlpack__(),
     )
-    return bvhnodes, bvhnode2aabb
+    return node2tri_btree, node2aabb
 
 
 def cotangent_laplacian(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
@@ -122,3 +123,109 @@ def cotangent_laplacian(tri2vtx: np.ndarray, vtx2xyz: np.ndarray):
         np.from_dlpack(_CapsuleAsDLPack(cap)).copy() for cap in caps
     )
     return row2idx, idx2col, idx2val, row2val
+
+
+def capsule(
+    radius: float = 1.0,
+    length: float = 1.0,
+    ndiv_circumference: int = 32,
+    ndiv_longtitude: int = 32,
+    ndiv_length: int = 32,
+):
+    """Generate a capsule along the y axis, centered at the origin.
+
+    Args:
+        radius: radius of the cylinder and of the hemispherical caps
+        length: length of the cylindrical part
+        ndiv_circumference: number of divisions around the y axis (>= 3)
+        ndiv_longtitude: number of divisions of each cap from its pole to the cylinder (>= 1)
+        ndiv_length: number of divisions along the cylindrical part (>= 1)
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.capsule(
+        radius, length, ndiv_circumference, ndiv_longtitude, ndiv_length
+    )
+    return tuple(np.from_dlpack(_CapsuleAsDLPack(c)).copy() for c in caps)
+
+
+def cylinder(
+    radius: float = 1.0,
+    length: float = 1.0,
+    ndiv_circumference: int = 32,
+    ndiv_length: int = 8,
+    is_closed_end: bool = True,
+    is_center: bool = True,
+):
+    """Generate a cylinder along the y axis.
+
+    Args:
+        radius: radius of the cylinder
+        length: length of the cylinder
+        ndiv_circumference: number of divisions around the y axis (>= 3)
+        ndiv_length: number of divisions along the y axis (>= 1)
+        is_closed_end: if True, both ends are capped
+        is_center: if True, centered at the origin; otherwise it spans 0 <= y <= length
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.cylinder(
+        radius, length, ndiv_circumference, ndiv_length, is_closed_end, is_center
+    )
+    return tuple(np.from_dlpack(_CapsuleAsDLPack(c)).copy() for c in caps)
+
+
+def hemisphere(
+    radius: float = 1.0, ndiv_longtitude: int = 32, ndiv_latitude: int = 32
+):
+    """Generate the upper hemisphere (z >= 0) centered at the origin, without the bottom disk.
+
+    Args:
+        radius: radius of the hemisphere
+        ndiv_longtitude: number of divisions from the pole to the equator (>= 1)
+        ndiv_latitude: number of divisions around the z axis (>= 3)
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.hemisphere(radius, ndiv_longtitude, ndiv_latitude)
+    return tuple(np.from_dlpack(_CapsuleAsDLPack(c)).copy() for c in caps)
+
+
+def extend_avoid_intersection(
+    tri2vtx: np.ndarray, vtx2xyz: np.ndarray, step: float, num_iter: int
+) -> np.ndarray:
+    """Move every vertex away from the mesh.
+
+    Each vertex first moves by `step` along its normal, then `num_iter - 1` more steps
+    away from the triangles, so the moved vertices do not cross the mesh. The mesh
+    itself is not changed. The computation is done in float64.
+
+    Args:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 or float64 - vertex positions
+        step: length of each step
+        num_iter: number of steps (>= 1)
+    Returns:
+        vtx2xyz: (num_vtx, 3) - moved vertex positions, same dtype as the input
+    """
+    assert tri2vtx.dtype == np.uint32 and tri2vtx.ndim == 2 and tri2vtx.shape[1] == 3
+    assert vtx2xyz.dtype in (np.float32, np.float64)
+    assert vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+    from .. import TriMesh3
+
+    cap = TriMesh3.extend_avoid_intersection(
+        np.ascontiguousarray(tri2vtx).__dlpack__(),
+        np.ascontiguousarray(vtx2xyz).__dlpack__(),
+        step,
+        num_iter,
+    )
+    return np.from_dlpack(_CapsuleAsDLPack(cap)).copy()

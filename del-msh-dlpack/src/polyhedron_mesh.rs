@@ -17,6 +17,19 @@ pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<
         m
     )?)?;
     m.add_function(pyo3::wrap_pyfunction!(polyhedron_mesh_subdivide, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(polyhedron_mesh_extract_boundary, m)?)?;
+    // Local vertex IDs indexed by cell size, face and corner. A -1 pads triangles
+    // and unused faces so Torch can gather all cell types in one CUDA operation.
+    let mut face_nodes = [[[-1i32; 4]; 6]; 9];
+    for (n, num_faces) in [(4, 4), (5, 5), (6, 5), (8, 6)] {
+        for (i, row) in face_nodes[n].iter_mut().take(num_faces).enumerate() {
+            let nodes = del_msh_cpu::polyhedron_mesh::node_in_face(n, i);
+            for (dst, &node) in row.iter_mut().zip(nodes) {
+                *dst = node as i32;
+            }
+        }
+    }
+    m.add("_polyhedron_face_nodes", face_nodes)?;
     m.add_function(pyo3::wrap_pyfunction!(
         polyhedron_mesh_interpolate_values_at_points,
         m
@@ -162,37 +175,34 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
     elem2idx_offset: &Bound<'_, PyAny>,
     idx2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
-    bvhnodes: &Bound<'_, PyAny>,
-    bvhnode2aabb: &Bound<'_, PyAny>,
+    node2elem_btree: &Bound<'_, PyAny>,
+    node2aabb: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
     let elem2idx_offset = get_tensor(elem2idx_offset)?;
     let idx2vtx = get_tensor(idx2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
-    let bvhnodes = get_tensor(bvhnodes)?;
-    let bvhnode2aabb = get_tensor(bvhnode2aabb)?;
+    let node2elem_btree = get_tensor(node2elem_btree)?;
+    let node2aabb = get_tensor(node2aabb)?;
     //
     let device = elem2idx_offset.ctx.device_type;
     let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
     let num_idx = shape(idx2vtx, 0).unwrap();
     let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_bvhnode = shape(bvhnodes, 0).unwrap();
+    let num_node = shape(node2elem_btree, 0).unwrap();
     //
     chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
     chk1::<u32>(idx2vtx, num_idx, device).unwrap();
     chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<u32>(bvhnodes, num_bvhnode, 3, device).unwrap();
-    chk2::<f32>(bvhnode2aabb, num_bvhnode, 6, device).unwrap();
+    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
+    chk2::<f32>(node2aabb, num_node, 6, device).unwrap();
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh::<u32, f32>(
-                slice_mut!(bvhnode2aabb, f32)
-                    .unwrap()
-                    .as_chunks_mut::<6>()
-                    .0,
+                slice_mut!(node2aabb, f32).unwrap().as_chunks_mut::<6>().0,
                 0,
-                slice!(bvhnodes, u32).unwrap().as_chunks::<3>().0,
+                slice!(node2elem_btree, u32).unwrap().as_chunks::<3>().0,
                 slice!(elem2idx_offset, u32).unwrap(),
                 slice!(idx2vtx, u32).unwrap(),
                 slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
@@ -205,7 +215,7 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
             cuda_check!(cu::cuInit(0)).unwrap();
             let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
             let num_branch = num_elem - 1;
-            let bvhbranch2flag =
+            let branch2flag =
                 del_cudarc_sys::CuVec::<u32>::alloc_zeros(num_branch as usize, stream).unwrap();
             let func = del_cudarc_sys::cache_func::get_function_cached(
                 "del_msh::bvhnode2aabb",
@@ -214,10 +224,10 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
             )
             .unwrap();
             let mut builder = del_cudarc_sys::Builder::new(stream);
-            builder.arg_data(&bvhnode2aabb.data);
-            builder.arg_dptr(bvhbranch2flag.dptr);
-            builder.arg_u32(num_bvhnode as u32);
-            builder.arg_data(&bvhnodes.data);
+            builder.arg_data(&node2aabb.data);
+            builder.arg_dptr(branch2flag.dptr);
+            builder.arg_u32(num_node as u32);
+            builder.arg_data(&node2elem_btree.data);
             builder.arg_u32(num_elem as u32);
             builder.arg_data(&elem2idx_offset.data);
             builder.arg_data(&idx2vtx.data);
@@ -249,8 +259,8 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
 #[allow(clippy::too_many_arguments)]
 fn polyhedron_mesh_search_elem_contain_points(
     _py: Python<'_>,
-    bvhnodes: &Bound<'_, PyAny>,
-    bvhnode2aabb: &Bound<'_, PyAny>,
+    node2elem_btree: &Bound<'_, PyAny>,
+    node2aabb: &Bound<'_, PyAny>,
     elem2idx_offset: &Bound<'_, PyAny>,
     idx2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
@@ -259,8 +269,8 @@ fn polyhedron_mesh_search_elem_contain_points(
     wtx2param: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let bvhnodes = get_tensor(bvhnodes)?;
-    let bvhnode2aabb = get_tensor(bvhnode2aabb)?;
+    let node2elem_btree = get_tensor(node2elem_btree)?;
+    let node2aabb = get_tensor(node2aabb)?;
     let elem2idx_offset = get_tensor(elem2idx_offset)?;
     let idx2vtx = get_tensor(idx2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
@@ -268,15 +278,15 @@ fn polyhedron_mesh_search_elem_contain_points(
     let wtx2elem = get_tensor(wtx2elem)?;
     let wtx2param = get_tensor(wtx2param)?;
     //
-    let device = bvhnodes.ctx.device_type;
-    let num_bvhnode = shape(bvhnodes, 0).unwrap();
+    let device = node2elem_btree.ctx.device_type;
+    let num_node = shape(node2elem_btree, 0).unwrap();
     let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
     let num_idx = shape(idx2vtx, 0).unwrap();
     let num_vtx = shape(vtx2xyz, 0).unwrap();
     let num_wtx = shape(wtx2xyz, 0).unwrap();
     //
-    chk2::<u32>(bvhnodes, num_bvhnode, 3, device).unwrap();
-    chk2::<f32>(bvhnode2aabb, num_bvhnode, 6, device).unwrap();
+    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
+    chk2::<f32>(node2aabb, num_node, 6, device).unwrap();
     chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
     chk1::<u32>(idx2vtx, num_idx, device).unwrap();
     chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
@@ -287,8 +297,8 @@ fn polyhedron_mesh_search_elem_contain_points(
     match device {
         dlpack::device_type_codes::CPU => {
             let (res_elem, res_param) = del_msh_cpu::polyhedron_mesh::search_elem_contain_points(
-                slice!(bvhnodes, u32).unwrap(),
-                slice!(bvhnode2aabb, f32).unwrap(),
+                slice!(node2elem_btree, u32).unwrap(),
+                slice!(node2aabb, f32).unwrap(),
                 slice!(elem2idx_offset, u32).unwrap(),
                 slice!(idx2vtx, u32).unwrap(),
                 slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
@@ -325,8 +335,8 @@ fn polyhedron_mesh_search_elem_contain_points(
             builder.arg_data(&elem2idx_offset.data);
             builder.arg_data(&idx2vtx.data);
             builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&bvhnodes.data);
-            builder.arg_data(&bvhnode2aabb.data);
+            builder.arg_data(&node2elem_btree.data);
+            builder.arg_data(&node2aabb.data);
             builder.arg_u32(num_wtx as u32);
             builder.arg_data(&wtx2xyz.data);
             builder.arg_data(&wtx2elem.data);
@@ -385,6 +395,57 @@ fn polyhedron_mesh_subdivide(
         _ => {
             todo!()
         }
+    }
+}
+
+/// Extract the boundary surface of a mixed polyhedron mesh as a polygon mesh.
+/// Returns two dlpack capsules: (face2idx_offset, idx2vtx) of the surface polygons.
+#[pyfunction]
+fn polyhedron_mesh_extract_boundary(
+    py: Python<'_>,
+    elem2idx_offset: &Bound<'_, PyAny>,
+    idx2vtx: &Bound<'_, PyAny>,
+    num_vtx: usize,
+    #[allow(unused_variables)] stream_ptr: u64,
+) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
+    let elem2idx_offset = get_tensor(elem2idx_offset)?;
+    let idx2vtx = get_tensor(idx2vtx)?;
+    //
+    let device = elem2idx_offset.ctx.device_type;
+    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
+    let num_idx = shape(idx2vtx, 0).unwrap();
+    //
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
+    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
+    //
+    match device {
+        dlpack::device_type_codes::CPU => {
+            let elem2idx_offset = slice!(elem2idx_offset, u32).unwrap();
+            let idx2vtx = slice!(idx2vtx, u32).unwrap();
+            let (vtx2kdx_offset, kdx2elem) =
+                del_msh_cpu::vtx2elem::from_polygon_mesh(elem2idx_offset, idx2vtx, num_vtx);
+            let (elem2jdx_offset, jdx2elem) = del_msh_cpu::polyhedron_mesh::elem2elem_with_vtx2elem(
+                elem2idx_offset,
+                idx2vtx,
+                &vtx2kdx_offset,
+                &kdx2elem,
+            );
+            let (face2ldx_offset, ldx2vtx) = del_msh_cpu::polyhedron_mesh::extract_boundary(
+                elem2idx_offset,
+                idx2vtx,
+                &elem2jdx_offset,
+                &jdx2elem,
+            );
+            let num_face = face2ldx_offset.len() - 1;
+            let num_ldx = ldx2vtx.len();
+            let cap0 =
+                del_dlpack::make_capsule_from_vec(py, vec![num_face as i64 + 1], face2ldx_offset);
+            let cap1 = del_dlpack::make_capsule_from_vec(py, vec![num_ldx as i64], ldx2vtx);
+            Ok((cap0, cap1))
+        }
+        _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
+            "only CPU is supported",
+        )),
     }
 }
 

@@ -18,7 +18,7 @@ class Elastic:
 Model = Union[ScreenedPoisson, Elastic]
 
 
-def filter_brute_force(
+def filter_bruteforce(
     vtx2co: DLPackCapsule,
     vtx2rhs: DLPackCapsule,
     wtx2co: DLPackCapsule,

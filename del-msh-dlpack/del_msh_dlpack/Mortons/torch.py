@@ -50,13 +50,13 @@ def make_bvhnodes_from_sorted_mortons(idx2obj: torch.Tensor, idx2morton: torch.T
     """Build a BVH tree from sorted Morton codes.
 
     Constructs a binary BVH with `2*n - 1` nodes from `n` objects sorted by
-    their Morton codes. Each node stores (left_child, right_child, parent).
+    their Morton codes. Each node stores (parent, left_child, right_child).
 
     Args:
         idx2obj: (n,) uint32 - object indices sorted by Morton code
         idx2morton: (n,) uint32 - corresponding sorted Morton codes
     Returns:
-        bvhnodes: (2*n-1, 3) uint32 - BVH node data (left, right, parent) per node
+        node2obj_btree: (2*n-1, 3) uint32 - BVH node data (parent, left, right) per node
     """
     n = idx2obj.shape[0]
     device = idx2obj.device
@@ -67,7 +67,7 @@ def make_bvhnodes_from_sorted_mortons(idx2obj: torch.Tensor, idx2morton: torch.T
     assert len(idx2morton.shape) == 1
     assert idx2obj.shape == idx2morton.shape
     #
-    bvhnodes = torch.empty((n * 2 - 1, 3), device=device, dtype=torch.uint32)
+    node2obj_btree = torch.empty((n * 2 - 1, 3), device=device, dtype=torch.uint32)
     stream_ptr = 0
     if device.type == "cuda":
         torch.cuda.set_device(device)
@@ -77,6 +77,6 @@ def make_bvhnodes_from_sorted_mortons(idx2obj: torch.Tensor, idx2morton: torch.T
     Mortons.make_bvhnodes_from_sorted_mortons(
         util_torch.to_dlpack_safe(idx2obj, stream_ptr),
         util_torch.to_dlpack_safe(idx2morton, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnodes, stream_ptr),
+        util_torch.to_dlpack_safe(node2obj_btree, stream_ptr),
     )
-    return bvhnodes
+    return node2obj_btree

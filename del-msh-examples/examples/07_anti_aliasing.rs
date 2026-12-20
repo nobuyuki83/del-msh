@@ -69,11 +69,11 @@ fn main() -> anyhow::Result<()> {
     };
      */
 
-    let bvhnodes =
+    let node2tri_btree =
         del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&trimesh3.tri2vtx, &trimesh3.vtx2xyz);
-    let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+    let node2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
         0,
-        &bvhnodes,
+        &node2tri_btree,
         &trimesh3.tri2vtx,
         &trimesh3.vtx2xyz,
         None,
@@ -104,8 +104,8 @@ fn main() -> anyhow::Result<()> {
         &mut pix2tri,
         &trimesh3.tri2vtx,
         &trimesh3.vtx2xyz,
-        &bvhnodes,
-        &bvhnode2aabb,
+        &node2tri_btree,
+        &node2aabb,
         img_shape,
         &transform_ndc2world,
     );

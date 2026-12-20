@@ -4,8 +4,8 @@ pub fn pix2tri_by_raycast<Index>(
     pix2tri: &mut [Index],
     tri2vtx: &[[Index; 3]],
     vtx2xyz: &[[f32; 3]],
-    bvhnodes: &[[Index; 3]],
-    bvhnode2aabb: &[[f32; 6]],
+    node2tri_btree: &[[Index; 3]],
+    node2aabb: &[[f32; 6]],
     img_shape: (usize, usize), // (width, height)
     transform_ndc2world: &[f32; 16],
 ) where
@@ -29,8 +29,8 @@ pub fn pix2tri_by_raycast<Index>(
             &crate::search_bvh3::TriMesh3WithBvhRef {
                 tri2vtx,
                 vtx2xyz,
-                bvhnode2tri_btree: bvhnodes,
-                bvhnode2aabb,
+                node2tri_btree,
+                node2aabb,
             },
             0,
             f32::INFINITY,
@@ -252,9 +252,14 @@ fn test_pix2tri() {
     let (tri2vtx, vtx2xyz) =
         crate::io_wavefront_obj::load_tri_mesh(path_dir_asset.join("bunny_50k.obj"), Some(1.0))
             .unwrap();
-    let bvhnodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-    let bvhnode2aabb =
-        crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(0, &bvhnodes, &tri2vtx, &vtx2xyz, None);
+    let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &vtx2xyz,
+        None,
+    );
     const NUM_ITR: usize = 4;
     for i_itr in 0..NUM_ITR {
         let transform_world2ndc = {
@@ -275,8 +280,8 @@ fn test_pix2tri() {
                 &mut pix2tri,
                 &tri2vtx,
                 &vtx2xyz,
-                &bvhnodes,
-                &bvhnode2aabb,
+                &node2tri_btree,
+                &node2aabb,
                 img_shape,
                 &transform_ndc2world,
             );
@@ -494,9 +499,13 @@ fn test_interpolate() {
             .iter()
             .map(|v| [v[0] as f32, v[1] as f32, v[2] as f32])
             .collect();
-        let bvhnodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz0);
-        let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-            0, &bvhnodes, &tri2vtx, &vtx2xyz0, None,
+        let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz0);
+        let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+            0,
+            &node2tri_btree,
+            &tri2vtx,
+            &vtx2xyz0,
+            None,
         );
         let mut pix2tri = vec![u32::MAX; IMG_RES * IMG_RES];
         let transform_ndc2world: [f32; 16] = std::array::from_fn(|i| transform_ndc2world[i] as f32);
@@ -504,8 +513,8 @@ fn test_interpolate() {
             &mut pix2tri,
             &tri2vtx,
             &vtx2xyz0,
-            &bvhnodes,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
             img_shape,
             &transform_ndc2world,
         );

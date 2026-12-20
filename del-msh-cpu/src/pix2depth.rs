@@ -151,8 +151,8 @@ pub fn render_depth_bvh(
     transform_ndc2world: &[f32; 16],
     tri2vtx: &[[usize; 3]],
     vtx2xyz: &[[f32; 3]],
-    bvhnodes: &[[usize; 3]],
-    bvhnode2aabb: &[[f32; 6]],
+    node2tri_btree: &[[usize; 3]],
+    node2aabb: &[[f32; 6]],
 ) {
     let transform_world2ndc: [f32; 16] =
         del_geo_core::mat4_col_major::try_inverse(transform_ndc2world).unwrap();
@@ -173,8 +173,8 @@ pub fn render_depth_bvh(
                 &crate::search_bvh3::TriMesh3WithBvhRef {
                     tri2vtx,
                     vtx2xyz,
-                    bvhnode2tri_btree: bvhnodes,
-                    bvhnode2aabb,
+                    node2tri_btree,
+                    node2aabb,
                 },
                 0,
             );
@@ -237,9 +237,13 @@ fn test_depthmap() {
         .unwrap();
         let aabb3 = crate::vtx2xyz::aabb3(&vtx2xyz, 0.);
         dbg!(aabb3);
-        let bvhnodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-        let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-            0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+        let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+        let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+            0,
+            &node2tri_btree,
+            &tri2vtx,
+            &vtx2xyz,
+            None,
         );
         let img_shape = (300, 300);
         let mut pix2depth = vec![0f32; img_shape.0 * img_shape.1];
@@ -251,8 +255,8 @@ fn test_depthmap() {
             &transform_ndc2world,
             &tri2vtx,
             &vtx2xyz,
-            &bvhnodes,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
         );
         pix2depth.iter_mut().for_each(|v| *v += 0.0);
         del_canvas::write_png_from_float_image(

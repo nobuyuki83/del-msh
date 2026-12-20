@@ -182,7 +182,7 @@ def filter(
             stream_ptr,
         )
     else:
-        NBody.filter_brute_force(
+        NBody.filter_bruteforce(
             util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
             util_torch.to_dlpack_safe(vtx2rhs, stream_ptr),
             util_torch.to_dlpack_safe(wtx2xyz, stream_ptr),

@@ -6,9 +6,9 @@ use num_traits::AsPrimitive;
 /// if 'elem2vtx' is None, bvh stores the vertex index directly
 /// if 'vtx2xyz1' is Some, compute AABB for Continuous-Collision Detection (CCD)
 pub fn update_for_uniform_mesh_with_bvh<Index, Real>(
-    bvhnode2aabb: &mut [[Real; 4]],
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    node2aabb: &mut [[Real; 4]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2vtx: Option<(&[Index], usize)>,
     vtx2xy0: &[[Real; 2]],
     vtx2xy1: Option<&[[Real; 2]]>,
@@ -17,18 +17,18 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real>(
     Index: num_traits::PrimInt + AsPrimitive<usize>,
 {
     use del_geo_core::vec2::Vec2;
-    assert_eq!(bvhnode2aabb.len(), bvhnodes.len());
-    assert!(i_bvhnode < bvhnodes.len());
+    assert_eq!(node2aabb.len(), node2elem_btree.len());
+    assert!(i_node < node2elem_btree.len());
     assert!(if let Some(vtx2xyz1) = vtx2xy1 {
         vtx2xyz1.len() == vtx2xy0.len()
     } else {
         true
     });
-    let i_bvhnode_child0 = bvhnodes[i_bvhnode][1];
-    let i_bvhnode_child1 = bvhnodes[i_bvhnode][2];
-    if i_bvhnode_child1 == Index::max_value() {
+    let i_node_child0 = node2elem_btree[i_node][1];
+    let i_node_child1 = node2elem_btree[i_node][2];
+    if i_node_child1 == Index::max_value() {
         // leaf node
-        let i_elem: usize = i_bvhnode_child0.as_();
+        let i_elem: usize = i_node_child0.as_();
         let aabb = if let Some((elem2vtx, num_noel)) = elem2vtx {
             // element index is provided
             let aabb0 = crate::vtx2xy::aabb2_indexed(
@@ -56,36 +56,36 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real>(
                 aabb0
             }
         };
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     } else {
-        let i_bvhnode_child0: usize = i_bvhnode_child0.as_().as_();
-        let i_bvhnode_child1: usize = i_bvhnode_child1.as_().as_();
+        let i_node_child0: usize = i_node_child0.as_().as_();
+        let i_node_child1: usize = i_node_child1.as_().as_();
         // branch node
-        assert_eq!(bvhnodes[i_bvhnode_child0][0].as_(), i_bvhnode);
-        assert_eq!(bvhnodes[i_bvhnode_child1][0].as_(), i_bvhnode);
+        assert_eq!(node2elem_btree[i_node_child0][0].as_(), i_node);
+        assert_eq!(node2elem_btree[i_node_child1][0].as_(), i_node);
         // build right tree
         update_for_uniform_mesh_with_bvh(
-            bvhnode2aabb,
-            i_bvhnode_child0,
-            bvhnodes,
+            node2aabb,
+            i_node_child0,
+            node2elem_btree,
             elem2vtx,
             vtx2xy0,
             vtx2xy1,
         );
         // build left tree
         update_for_uniform_mesh_with_bvh(
-            bvhnode2aabb,
-            i_bvhnode_child1,
-            bvhnodes,
+            node2aabb,
+            i_node_child1,
+            node2elem_btree,
             elem2vtx,
             vtx2xy0,
             vtx2xy1,
         );
         let aabb = del_geo_core::aabb2::from_two_aabbs(
-            &bvhnode2aabb[i_bvhnode_child0],
-            &bvhnode2aabb[i_bvhnode_child1],
+            &node2aabb[i_node_child0],
+            &node2aabb[i_node_child1],
         );
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     }
 }
 
@@ -96,8 +96,8 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real>(
 /// leaf nodes (containing elements/vertices) up to the root.
 ///
 /// # Arguments
-/// * `i_bvhnode` - Root BVH node index to start building from (typically 0)
-/// * `bvhnodes` - BVH tree structure (3 indices per node: parent, child0, child1)
+/// * `i_node` - Root BVH node index to start building from (typically 0)
+/// * `node2elem_btree` - BVH tree structure (3 indices per node: parent, child0, child1)
 /// * `elem2vtx` - Optional element-to-vertex mapping (vertex_indices, num_nodes_per_element).
 ///   If None, BVH directly stores vertex indices (no element indirection)
 /// * `vtx2xyz0` - Vertex coordinates at time t=0 (required)
@@ -111,10 +111,10 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real>(
 /// # Notes
 /// * AABBs are computed bottom-up: leaf nodes first, then branch nodes merge child AABBs
 /// * For CCD, the AABB represents the union of geometry at both start and end positions
-/// * All nodes are processed, even if not reachable from i_bvhnode (complete tree coverage)
+/// * All nodes are processed, even if not reachable from i_node (complete tree coverage)
 pub fn from_uniform_mesh_with_bvh<Index, Real>(
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2vtx: Option<(&[Index], usize)>,
     vtx2xyz0: &[[Real; 2]],
     vtx2xyz1: Option<&[[Real; 2]]>,
@@ -124,17 +124,17 @@ where
     Index: num_traits::PrimInt + AsPrimitive<usize>,
 {
     // Calculate total number of BVH nodes (each node stores 3 indices)
-    let num_bvhnode = bvhnodes.len();
+    let num_bvhnode = node2elem_btree.len();
     // Allocate AABB storage: 4 values per node (x_min, y_min, x_max, y_max)
-    let mut bvhnode2aabb = vec![[Real::zero(); 4]; num_bvhnode];
+    let mut node2aabb = vec![[Real::zero(); 4]; num_bvhnode];
     // Recursively compute AABBs for entire tree from root node
     update_for_uniform_mesh_with_bvh::<Index, Real>(
-        &mut bvhnode2aabb,
-        i_bvhnode,
-        bvhnodes,
+        &mut node2aabb,
+        i_node,
+        node2elem_btree,
         elem2vtx,
         vtx2xyz0,
         vtx2xyz1,
     );
-    bvhnode2aabb
+    node2aabb
 }

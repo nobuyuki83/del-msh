@@ -57,7 +57,7 @@ where
     assert!(ndiv_circumference > 2);
     let (num_tri, num_vtx) = cylinder_open_end_number_of_tri_and_vtx(ndiv_circumference, ndiv_side);
     //
-    let mut vtx2xyz = vec![[T::zero(); 3]; num_vtx * 3];
+    let mut vtx2xyz = vec![[T::zero(); 3]; num_vtx];
     let two = T::one() + T::one();
     let half = T::one() / two;
     let pi: T = T::PI();
@@ -82,7 +82,13 @@ where
 #[test]
 fn test_cylinder_open_end_tri3() {
     cylinder_open_end_yup::<f32>(32, 16, 1f32, 1f32, true);
-    cylinder_open_end_yup::<f64>(32, 16, 1f64, 1f64, true);
+    let (tri2vtx, vtx2xyz) = cylinder_open_end_yup::<f64>(32, 16, 1f64, 1f64, true);
+    assert_eq!(vtx2xyz.len(), 32 * 17);
+    assert_eq!(tri2vtx.len(), 32 * 16 * 2);
+    // every vertex is on the side surface
+    for p in &vtx2xyz {
+        assert!(((p[0] * p[0] + p[2] * p[2]).sqrt() - 1.0).abs() < 1.0e-10);
+    }
 }
 
 // -------------------------------------

@@ -9,10 +9,10 @@ def test_01():
     """
     test Vtx2Vtx for numpy
     """
-    import del_msh_numpy.TriMesh
+    import del_msh_dlpack.TriMesh3.torch
 
-    tri2vtx, vtx2xyz = del_msh_numpy.TriMesh.torus(1.0, 0.3, 64, 32)
-    tri2vtx = tri2vtx.astype(numpy.uint32)
+    tri2vtx, vtx2xyz = del_msh_dlpack.TriMesh3.torch.torus(1.0, 0.3, 64, 32)
+    tri2vtx, vtx2xyz = tri2vtx.numpy(), vtx2xyz.numpy()
     vtx2vtx = del_msh_dlpack.Vtx2Vtx.numpy.from_uniform_mesh(
         tri2vtx, vtx2xyz.shape[0], False
     )
@@ -40,12 +40,10 @@ def test_02():
     """
     test Vtx2Vtx for pytorch
     """
-    import del_msh_numpy.TriMesh
+    import del_msh_dlpack.TriMesh3.torch
     import del_msh_dlpack.Vtx2Vtx.torch
 
-    tri2vtx, vtx2xyz = del_msh_numpy.TriMesh.torus(1.0, 0.3, 64, 32)
-    tri2vtx = torch.from_numpy(tri2vtx).to(torch.uint32)
-    vtx2xyz = torch.from_numpy(vtx2xyz)
+    tri2vtx, vtx2xyz = del_msh_dlpack.TriMesh3.torch.torus(1.0, 0.3, 64, 32)
     vtx2vtx = del_msh_dlpack.Vtx2Vtx.torch.from_uniform_mesh(
         tri2vtx, vtx2xyz.shape[0], False
     )
@@ -86,12 +84,10 @@ def test_03():
     """
     test Vtx2Vtx for pytorch
     """
-    import del_msh_numpy.TriMesh
+    import del_msh_dlpack.TriMesh3.torch
     import del_msh_dlpack.Vtx2Vtx.torch
 
-    tri2vtx, vtx2xyz = del_msh_numpy.TriMesh.torus(1.0, 0.3, 3, 3)
-    tri2vtx = torch.from_numpy(tri2vtx).to(torch.uint32)
-    vtx2xyz = torch.from_numpy(vtx2xyz)
+    tri2vtx, vtx2xyz = del_msh_dlpack.TriMesh3.torch.torus(1.0, 0.3, 3, 3)
     #
     h_vtx2vtx = del_msh_dlpack.Vtx2Vtx.torch.from_uniform_mesh(
         tri2vtx, vtx2xyz.shape[0], False

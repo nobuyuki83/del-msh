@@ -144,17 +144,22 @@ mod tests {
             &edge2tri,
         );
         let pix2tri = {
-            let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-            let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-                0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+            let node2tri_btree =
+                del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+            let node2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+                0,
+                &node2tri_btree,
+                &tri2vtx,
+                &vtx2xyz,
+                None,
             );
             let mut pix2tri = vec![u32::MAX; IMG_RES * IMG_RES];
             del_msh_cpu::pix2tri::pix2tri_by_raycast(
                 &mut pix2tri,
                 &tri2vtx,
                 &vtx2xyz,
-                &bvhnodes,
-                &bvhnode2aabb,
+                &node2tri_btree,
+                &node2aabb,
                 img_shape,
                 &transform_ndc2world,
             );
@@ -346,17 +351,22 @@ mod tests {
             &transform_world2ndc,
         );
         let pix2tri = {
-            let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-            let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-                0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+            let node2tri_btree =
+                del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+            let node2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+                0,
+                &node2tri_btree,
+                &tri2vtx,
+                &vtx2xyz,
+                None,
             );
             let mut pix2tri = vec![u32::MAX; IMG_RES * IMG_RES];
             del_msh_cpu::pix2tri::pix2tri_by_raycast(
                 &mut pix2tri,
                 &tri2vtx,
                 &vtx2xyz,
-                &bvhnodes,
-                &bvhnode2aabb,
+                &node2tri_btree,
+                &node2aabb,
                 img_shape,
                 &transform_ndc2world,
             );

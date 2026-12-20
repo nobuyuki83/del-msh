@@ -79,50 +79,98 @@ pub fn search_with_bvh_between_branches<T>(
     pairs: &mut Vec<IntersectingPair<T>>,
     tri2vtx: &[[usize; 3]],
     vtx2xyz: &[[T; 3]],
-    ibvh0: usize,
-    ibvh1: usize,
-    bvhnodes: &[[usize; 3]],
-    aabbs: &[[T; 6]],
+    i_node0: usize,
+    i_node1: usize,
+    node2tri_btree: &[[usize; 3]],
+    node2aabb: &[[T; 6]],
 ) where
     T: num_traits::Float + Copy + std::fmt::Debug + std::fmt::Display,
 {
-    assert!(ibvh0 < aabbs.len());
-    assert!(ibvh1 < aabbs.len());
-    if !del_geo_core::aabb3::is_intersect(&aabbs[ibvh0], &aabbs[ibvh1]) {
+    assert!(i_node0 < node2aabb.len());
+    assert!(i_node1 < node2aabb.len());
+    if !del_geo_core::aabb3::is_intersect(&node2aabb[i_node0], &node2aabb[i_node1]) {
         return;
     }
-    let ichild0_0 = bvhnodes[ibvh0][1];
-    let ichild0_1 = bvhnodes[ibvh0][2];
-    let ichild1_0 = bvhnodes[ibvh1][1];
-    let ichild1_1 = bvhnodes[ibvh1][2];
+    let ichild0_0 = node2tri_btree[i_node0][1];
+    let ichild0_1 = node2tri_btree[i_node0][2];
+    let ichild1_0 = node2tri_btree[i_node1][1];
+    let ichild1_1 = node2tri_btree[i_node1][2];
     let is_leaf0 = ichild0_1 == usize::MAX;
     let is_leaf1 = ichild1_1 == usize::MAX;
     if !is_leaf0 && !is_leaf1 {
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_0, ichild1_0, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_0,
+            ichild1_0,
+            node2tri_btree,
+            node2aabb,
         );
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_1, ichild1_0, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_1,
+            ichild1_0,
+            node2tri_btree,
+            node2aabb,
         );
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_0, ichild1_1, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_0,
+            ichild1_1,
+            node2tri_btree,
+            node2aabb,
         );
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_1, ichild1_1, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_1,
+            ichild1_1,
+            node2tri_btree,
+            node2aabb,
         );
     } else if !is_leaf0 && is_leaf1 {
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_0, ibvh1, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_0,
+            i_node1,
+            node2tri_btree,
+            node2aabb,
         );
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ichild0_1, ibvh1, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            ichild0_1,
+            i_node1,
+            node2tri_btree,
+            node2aabb,
         );
     } else if is_leaf0 && !is_leaf1 {
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ibvh0, ichild1_0, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            i_node0,
+            ichild1_0,
+            node2tri_btree,
+            node2aabb,
         );
         search_with_bvh_between_branches(
-            pairs, tri2vtx, vtx2xyz, ibvh0, ichild1_1, bvhnodes, aabbs,
+            pairs,
+            tri2vtx,
+            vtx2xyz,
+            i_node0,
+            ichild1_1,
+            node2tri_btree,
+            node2aabb,
         );
     } else if is_leaf0 && is_leaf1 {
         let i_tri = ichild0_0;
@@ -145,25 +193,45 @@ pub fn search_with_bvh_inside_branch<T>(
     tripairs: &mut Vec<IntersectingPair<T>>,
     tri2vtx: &[[usize; 3]],
     vtx2xyz: &[[T; 3]],
-    ibvh: usize,
-    bvhnodes: &[[usize; 3]],
-    aabbs: &[[T; 6]],
+    i_node: usize,
+    node2tri_btree: &[[usize; 3]],
+    node2aabb: &[[T; 6]],
 ) where
     T: num_traits::Float + Copy + std::fmt::Display + std::fmt::Debug,
 {
-    let ichild0 = bvhnodes[ibvh][1];
-    let ichild1 = bvhnodes[ibvh][2];
+    let ichild0 = node2tri_btree[i_node][1];
+    let ichild1 = node2tri_btree[i_node][2];
     if ichild1 == usize::MAX {
         return;
     }
     search_with_bvh_between_branches(
-        tripairs, tri2vtx, vtx2xyz, ichild0, ichild1, bvhnodes, aabbs,
+        tripairs,
+        tri2vtx,
+        vtx2xyz,
+        ichild0,
+        ichild1,
+        node2tri_btree,
+        node2aabb,
     );
-    search_with_bvh_inside_branch(tripairs, tri2vtx, vtx2xyz, ichild0, bvhnodes, aabbs);
-    search_with_bvh_inside_branch(tripairs, tri2vtx, vtx2xyz, ichild1, bvhnodes, aabbs);
+    search_with_bvh_inside_branch(
+        tripairs,
+        tri2vtx,
+        vtx2xyz,
+        ichild0,
+        node2tri_btree,
+        node2aabb,
+    );
+    search_with_bvh_inside_branch(
+        tripairs,
+        tri2vtx,
+        vtx2xyz,
+        ichild1,
+        node2tri_btree,
+        node2aabb,
+    );
 }
 
-pub fn search_brute_force<T>(tri2vtx: &[[usize; 3]], vtx2xyz: &[[T; 3]]) -> Vec<IntersectingPair<T>>
+pub fn search_bruteforce<T>(tri2vtx: &[[usize; 3]], vtx2xyz: &[[T; 3]]) -> Vec<IntersectingPair<T>>
 where
     T: num_traits::Float + std::fmt::Display + std::fmt::Debug,
 {
@@ -198,7 +266,7 @@ mod tests {
     fn test0() {
         let trimesh3 = crate::trimesh3_primitive::sphere_yup(1.0, 16, 32);
         let pairs =
-            crate::trimesh3_intersection::search_brute_force(&trimesh3.tri2vtx, &trimesh3.vtx2xyz);
+            crate::trimesh3_intersection::search_bruteforce(&trimesh3.tri2vtx, &trimesh3.vtx2xyz);
         assert_eq!(pairs.len(), 0);
         let (face2idx, idx2node) = elem2elem::face2node_of_polygon_element(3);
         let tri2tri = elem2elem::from_uniform_mesh::<_, 3, 3>(
@@ -211,17 +279,17 @@ mod tests {
             &trimesh3.tri2vtx,
             &trimesh3.vtx2xyz,
         );
-        let bvhnodes =
+        let node2tri_btree =
             crate::bvhnodes_topdown_trimesh3::from_uniform_mesh_with_elem2elem_elem2center(
                 &tri2tri,
                 &tri2center,
             );
-        let mut aabb = Vec::<[f32; 6]>::new();
-        aabb.resize(bvhnodes.len(), [0.; 6]);
+        let mut node2aabb = Vec::<[f32; 6]>::new();
+        node2aabb.resize(node2tri_btree.len(), [0.; 6]);
         crate::bvhnode2aabb3::update_for_uniform_mesh_with_bvh(
-            &mut aabb,
+            &mut node2aabb,
             0,
-            &bvhnodes,
+            &node2tri_btree,
             &trimesh3.tri2vtx,
             &trimesh3.vtx2xyz,
             None,
@@ -232,8 +300,8 @@ mod tests {
             &trimesh3.tri2vtx,
             &trimesh3.vtx2xyz,
             0,
-            &bvhnodes,
-            &aabb,
+            &node2tri_btree,
+            &node2aabb,
         );
         assert_eq!(pairs.len(), 0);
     }

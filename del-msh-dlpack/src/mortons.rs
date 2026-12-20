@@ -93,24 +93,27 @@ fn mortons_make_bvhnodes_from_sorted_mortons(
     _py: Python<'_>,
     idx2obj: &Bound<'_, PyAny>,
     idx2morton: &Bound<'_, PyAny>,
-    bhvnodes: &Bound<'_, PyAny>,
+    node2obj_btree: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
     let idx2obj = get_tensor(idx2obj)?;
     let idx2morton = get_tensor(idx2morton)?;
-    let bvhnodes = get_tensor(bhvnodes)?;
+    let node2obj_btree = get_tensor(node2obj_btree)?;
     //
     let n = shape(idx2obj, 0).unwrap();
     let device = idx2obj.ctx.device_type;
     //
     chk1::<u32>(idx2obj, n, device).unwrap();
     chk1::<u32>(idx2morton, n, device).unwrap();
-    chk2::<u32>(bvhnodes, 2 * n - 1, 3, device).unwrap();
+    chk2::<u32>(node2obj_btree, 2 * n - 1, 3, device).unwrap();
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::bvhnodes_morton::update_bvhnodes(
-                slice_mut!(bvhnodes, u32).unwrap().as_chunks_mut::<3>().0,
+                slice_mut!(node2obj_btree, u32)
+                    .unwrap()
+                    .as_chunks_mut::<3>()
+                    .0,
                 slice!(idx2obj, u32).unwrap(),
                 slice!(idx2morton, u32).unwrap(),
             );
@@ -130,7 +133,7 @@ fn mortons_make_bvhnodes_from_sorted_mortons(
             {
                 let mut builder = del_cudarc_sys::Builder::new(stream);
                 builder.arg_u32(n as u32);
-                builder.arg_dptr(bvhnodes.data as cu::CUdeviceptr);
+                builder.arg_dptr(node2obj_btree.data as cu::CUdeviceptr);
                 builder.arg_dptr(idx2morton.data as cu::CUdeviceptr);
                 builder.arg_dptr(idx2obj.data as cu::CUdeviceptr);
                 builder

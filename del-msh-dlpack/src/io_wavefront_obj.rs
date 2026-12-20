@@ -1,11 +1,65 @@
-use del_dlpack::dlpack;
+use del_dlpack::{dlpack, make_capsule_from_vec as capsule};
 use pyo3::prelude::PyModule;
-use pyo3::{pyfunction, Bound, PyAny, PyResult, Python};
+use pyo3::{pyfunction, Bound, Py, PyAny, PyResult, Python};
 
 pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     use pyo3::prelude::PyModuleMethods;
+    m.add_function(pyo3::wrap_pyfunction!(io_wavefront_obj_load, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(io_wavefront_obj_save_tri_mesh, m)?)?;
     Ok(())
+}
+
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+pub fn io_wavefront_obj_load(
+    py: Python<'_>,
+    path_file: std::path::PathBuf,
+) -> PyResult<(
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Py<PyAny>,
+    Vec<String>,
+    Py<PyAny>,
+    Vec<String>,
+    String,
+)> {
+    let mut obj = del_msh_cpu::io_wavefront_obj::WavefrontObj::<u32, f32>::new();
+    obj.load(&path_file).map_err(|e| {
+        pyo3::exceptions::PyIOError::new_err(format!("{}: {e:#}", path_file.display()))
+    })?;
+
+    let indices = |data: Vec<u32>| capsule(py, vec![data.len() as i64], data);
+    Ok((
+        capsule(
+            py,
+            vec![obj.vtx2xyz.len() as i64, 3],
+            obj.vtx2xyz.into_flattened(),
+        ),
+        capsule(
+            py,
+            vec![obj.vtx2uv.len() as i64, 2],
+            obj.vtx2uv.into_flattened(),
+        ),
+        capsule(
+            py,
+            vec![obj.vtx2nrm.len() as i64, 3],
+            obj.vtx2nrm.into_flattened(),
+        ),
+        indices(obj.elem2idx),
+        indices(obj.idx2vtx_xyz),
+        indices(obj.idx2vtx_uv),
+        indices(obj.idx2vtx_nrm),
+        indices(obj.elem2group),
+        obj.group2name,
+        indices(obj.elem2mtl),
+        obj.mtl2name,
+        obj.mtl_file_name,
+    ))
 }
 
 #[pyfunction]

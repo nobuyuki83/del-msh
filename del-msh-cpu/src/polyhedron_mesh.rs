@@ -484,25 +484,25 @@ pub fn test_elem2volume() {
 #[allow(clippy::too_many_arguments)]
 fn search_elem_contains_query_using_bvh(
     query: &[f32; 3],
-    bvhnodes: &[u32],
-    bvhnode2aabb: &[f32],
+    node2elem_btree: &[u32],
+    node2aabb: &[f32],
     elem2idx_offset: &[u32],
     idx2vtx: &[u32],
     vtx2xyz: &[[f32; 3]],
-    i_bvhnode: usize,
+    i_node: usize,
     best_elem: &mut usize,
     best_param: &mut [f32; 3],
 ) {
     if *best_elem != usize::MAX {
         return; // already found a containing element
     }
-    let aabb = arrayref::array_ref!(bvhnode2aabb, i_bvhnode * 6, 6);
+    let aabb = arrayref::array_ref!(node2aabb, i_node * 6, 6);
     if !del_geo_core::aabb3::is_contain(aabb, query) {
         return;
     }
-    if bvhnodes[i_bvhnode * 3 + 2] == u32::MAX {
+    if node2elem_btree[i_node * 3 + 2] == u32::MAX {
         // leaf node
-        let i_elem = bvhnodes[i_bvhnode * 3 + 1] as usize;
+        let i_elem = node2elem_btree[i_node * 3 + 1] as usize;
         let i0 = elem2idx_offset[i_elem] as usize;
         let i1 = elem2idx_offset[i_elem + 1] as usize;
         if let Some(bc) = parametric_coord(query, &idx2vtx[i0..i1], vtx2xyz.as_flattened()) {
@@ -510,12 +510,12 @@ fn search_elem_contains_query_using_bvh(
             *best_param = bc;
         }
     } else {
-        let i_child0 = bvhnodes[i_bvhnode * 3 + 1] as usize;
-        let i_child1 = bvhnodes[i_bvhnode * 3 + 2] as usize;
+        let i_child0 = node2elem_btree[i_node * 3 + 1] as usize;
+        let i_child1 = node2elem_btree[i_node * 3 + 2] as usize;
         search_elem_contains_query_using_bvh(
             query,
-            bvhnodes,
-            bvhnode2aabb,
+            node2elem_btree,
+            node2aabb,
             elem2idx_offset,
             idx2vtx,
             vtx2xyz,
@@ -525,8 +525,8 @@ fn search_elem_contains_query_using_bvh(
         );
         search_elem_contains_query_using_bvh(
             query,
-            bvhnodes,
-            bvhnode2aabb,
+            node2elem_btree,
+            node2aabb,
             elem2idx_offset,
             idx2vtx,
             vtx2xyz,
@@ -543,8 +543,8 @@ fn search_elem_contains_query_using_bvh(
 /// - `wtx2param`: (N×6, flat) - shape function weights within the nearest element;
 ///   padded with zeros for element types with fewer than 6 nodes
 pub fn search_elem_contain_points(
-    bvhnodes: &[u32],
-    bvhnode2aabb: &[f32],
+    node2elem_btree: &[u32],
+    node2aabb: &[f32],
     elem2idx_offset: &[u32],
     idx2vtx: &[u32],
     vtx2xyz: &[[f32; 3]],
@@ -565,8 +565,8 @@ pub fn search_elem_contain_points(
 
             search_elem_contains_query_using_bvh(
                 query,
-                bvhnodes,
-                bvhnode2aabb,
+                node2elem_btree,
+                node2aabb,
                 elem2idx_offset,
                 idx2vtx,
                 vtx2xyz,
@@ -717,30 +717,34 @@ where
 }
 
 /// Extract the boundary surface of a mixed polyhedron mesh as a polygon mesh in CSR form.
-/// A face is on the boundary when its adjacency entry in `jdx2elem` is `usize::MAX`.
+/// A face is on the boundary when its adjacency entry in `jdx2elem` is `INDEX::max_value()`.
 /// Returns `(oelem2ldx_offset, ldx2vtx)`.
-pub fn extract_boundary(
-    elem2idx_offset: &[usize],
-    idx2vtx: &[usize],
-    elem2jdx_offset: &[usize],
-    jdx2elem: &[usize],
-) -> (Vec<usize>, Vec<usize>) {
+pub fn extract_boundary<INDEX>(
+    elem2idx_offset: &[INDEX],
+    idx2vtx: &[INDEX],
+    elem2jdx_offset: &[INDEX],
+    jdx2elem: &[INDEX],
+) -> (Vec<INDEX>, Vec<INDEX>)
+where
+    INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: AsPrimitive<INDEX>,
+{
     let num_elem = elem2idx_offset.len() - 1;
-    let mut oelem2ldx = vec![0usize; 1];
-    let mut ldx2vtx = Vec::<usize>::new();
+    let mut oelem2ldx = vec![INDEX::zero(); 1];
+    let mut ldx2vtx = Vec::<INDEX>::new();
     for i_elem in 0..num_elem {
-        let num_noel = elem2idx_offset[i_elem + 1] - elem2idx_offset[i_elem];
-        let num_face = elem2jdx_offset[i_elem + 1] - elem2jdx_offset[i_elem];
+        let num_noel: usize = (elem2idx_offset[i_elem + 1] - elem2idx_offset[i_elem]).as_();
+        let num_face: usize = (elem2jdx_offset[i_elem + 1] - elem2jdx_offset[i_elem]).as_();
         for i_face in 0..num_face {
-            let j_elem = jdx2elem[elem2jdx_offset[i_elem] + i_face];
-            if j_elem != usize::MAX {
+            let j_elem = jdx2elem[elem2jdx_offset[i_elem].as_() + i_face];
+            if j_elem != INDEX::max_value() {
                 continue;
             }
             let nofa = node_in_face(num_noel, i_face);
-            let num_nofa = nofa.len();
-            oelem2ldx.push(oelem2ldx.last().unwrap() + num_nofa);
+            let num_nofa: INDEX = nofa.len().as_();
+            oelem2ldx.push(*oelem2ldx.last().unwrap() + num_nofa);
             nofa.iter().for_each(|i_node| {
-                let i_vtx = idx2vtx[elem2idx_offset[i_elem] + i_node];
+                let i_vtx = idx2vtx[elem2idx_offset[i_elem].as_() + i_node];
                 ldx2vtx.push(i_vtx);
             });
         }

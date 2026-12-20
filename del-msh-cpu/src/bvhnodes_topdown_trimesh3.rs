@@ -57,8 +57,8 @@ fn dominant_direction_aabb(remaining_elems: &[usize], elem2center: &[f32]) -> ([
 
 fn divide_list_of_elements<Real, const NFACE: usize>(
     i_node_root: usize,
-    elem2bvhnode: &mut [usize],
-    bvhnodes: &mut Vec<[usize; 3]>,
+    elem2node: &mut [usize],
+    node2elem_btree: &mut Vec<[usize; 3]>,
     remaining_elems: &[usize],
     elem2elem: &[[usize; NFACE]],
     elem2center: &[[Real; 3]],
@@ -68,19 +68,19 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
     f64: AsPrimitive<Real>,
 {
     use del_geo_core::vec3::Vec3;
-    let inode_ch0 = bvhnodes.len();
-    let inode_ch1 = inode_ch0 + 1;
-    bvhnodes.resize(bvhnodes.len() + 2, [usize::MAX; 3]);
-    bvhnodes[inode_ch0][0] = i_node_root;
-    bvhnodes[inode_ch1][0] = i_node_root;
-    bvhnodes[i_node_root][1] = inode_ch0;
-    bvhnodes[i_node_root][2] = inode_ch1;
+    let i_node_child0 = node2elem_btree.len();
+    let i_node_child1 = i_node_child0 + 1;
+    node2elem_btree.resize(node2elem_btree.len() + 2, [usize::MAX; 3]);
+    node2elem_btree[i_node_child0][0] = i_node_root;
+    node2elem_btree[i_node_child1][0] = i_node_root;
+    node2elem_btree[i_node_root][1] = i_node_child0;
+    node2elem_btree[i_node_root][2] = i_node_child1;
     let list_ch0 = {
         let mut list_ch0 = vec![0_usize; 0];
         if remaining_elems.len() == 2 {
             let i_tri0 = remaining_elems[0];
             list_ch0.push(i_tri0);
-            elem2bvhnode[i_tri0] = inode_ch0;
+            elem2node[i_tri0] = i_node_child0;
         } else {
             // extract the triangles in the child node 0
             assert!(remaining_elems.len() > 1);
@@ -103,7 +103,7 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
                 i_elem_ker
             };
             // triangles connected to `itri_ker` and in the direction of `dir`
-            elem2bvhnode[i_elem_ker] = inode_ch0;
+            elem2node[i_elem_ker] = i_node_child0;
             list_ch0.push(i_elem_ker);
             let mut elem_stack = vec![0_usize; 0];
             elem_stack.push(i_elem_ker);
@@ -112,7 +112,7 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
                     if j_elem == usize::MAX {
                         continue;
                     }
-                    if elem2bvhnode[j_elem] != i_node_root {
+                    if elem2node[j_elem] != i_node_root {
                         continue;
                     }
                     let cntr = &elem2center[j_elem];
@@ -120,7 +120,7 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
                         continue;
                     }
                     elem_stack.push(j_elem);
-                    elem2bvhnode[j_elem] = inode_ch0;
+                    elem2node[j_elem] = i_node_child0;
                     list_ch0.push(j_elem);
                 }
             }
@@ -132,24 +132,24 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
     // exclude the triangles that is included in the child node 0
     let mut list_ch1 = vec![0_usize; 0];
     for &i_tri in remaining_elems {
-        if elem2bvhnode[i_tri] == inode_ch0 {
+        if elem2node[i_tri] == i_node_child0 {
             continue;
         }
-        assert_eq!(elem2bvhnode[i_tri], i_node_root);
-        elem2bvhnode[i_tri] = inode_ch1;
+        assert_eq!(elem2node[i_tri], i_node_root);
+        elem2node[i_tri] = i_node_child1;
         list_ch1.push(i_tri);
     }
     assert!(!list_ch1.is_empty());
     // ---------------------------
     if list_ch0.len() == 1 {
-        bvhnodes[inode_ch0][1] = list_ch0[0];
-        bvhnodes[inode_ch0][2] = usize::MAX;
+        node2elem_btree[i_node_child0][1] = list_ch0[0];
+        node2elem_btree[i_node_child0][2] = usize::MAX;
     } else {
         // subdivide child node 0
         divide_list_of_elements(
-            inode_ch0,
-            elem2bvhnode,
-            bvhnodes,
+            i_node_child0,
+            elem2node,
+            node2elem_btree,
             &list_ch0,
             elem2elem,
             elem2center,
@@ -157,14 +157,14 @@ fn divide_list_of_elements<Real, const NFACE: usize>(
     }
     // -----------------------------
     if list_ch1.len() == 1 {
-        bvhnodes[inode_ch1][1] = list_ch1[0];
-        bvhnodes[inode_ch1][2] = usize::MAX;
+        node2elem_btree[i_node_child1][1] = list_ch1[0];
+        node2elem_btree[i_node_child1][2] = usize::MAX;
     } else {
         // subdivide the child node 1
         divide_list_of_elements(
-            inode_ch1,
-            elem2bvhnode,
-            bvhnodes,
+            i_node_child1,
+            elem2node,
+            node2elem_btree,
             &list_ch1,
             elem2elem,
             elem2center,
@@ -184,16 +184,16 @@ where
     let nelem = elem2center.len();
     let remaining_elems: Vec<usize> = (0..nelem).collect();
     let mut elem2node = vec![0; nelem];
-    let mut nodes = vec![[usize::MAX; 3]; 1];
+    let mut node2elem_btree = vec![[usize::MAX; 3]; 1];
     divide_list_of_elements(
         0,
         &mut elem2node,
-        &mut nodes,
+        &mut node2elem_btree,
         &remaining_elems,
         elem2elem,
         elem2center,
     );
-    nodes
+    node2elem_btree
 }
 
 pub fn from_triangle_mesh<Real>(tri2vtx: &[[usize; 3]], vtx2xyz: &[[Real; 3]]) -> Vec<[usize; 3]>

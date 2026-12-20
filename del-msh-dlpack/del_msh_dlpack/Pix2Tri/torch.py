@@ -8,8 +8,8 @@ from typing import Tuple
 def by_raycasting(
     tri2vtx: torch.Tensor,
     vtx2xyz: torch.Tensor,
-    bvhnodes: torch.Tensor,
-    bvhnode2aabb: torch.Tensor,
+    node2tri_btree: torch.Tensor,
+    node2aabb: torch.Tensor,
     transform_ndc2world: torch.Tensor,
     img_shape: Tuple[int, int],
 ) -> torch.Tensor:
@@ -18,17 +18,17 @@ def by_raycasting(
     #
     num_tri = tri2vtx.shape[0]
     num_vtx = vtx2xyz.shape[0]
-    num_bvhnode = bvhnodes.shape[0]
+    num_node = node2tri_btree.shape[0]
     device = tri2vtx.device
     #
-    assert num_bvhnode == num_tri * 2 - 1
+    assert num_node == num_tri * 2 - 1
     util_torch.assert_shape_dtype_device(tri2vtx, (num_tri, 3), torch.uint32, device)
     util_torch.assert_shape_dtype_device(vtx2xyz, (num_vtx, 3), torch.float32, device)
     util_torch.assert_shape_dtype_device(
-        bvhnodes, (num_bvhnode, 3), torch.uint32, device
+        node2tri_btree, (num_node, 3), torch.uint32, device
     )
     util_torch.assert_shape_dtype_device(
-        bvhnode2aabb, (num_bvhnode, 6), torch.float32, device
+        node2aabb, (num_node, 6), torch.float32, device
     )
     util_torch.assert_shape_dtype_device(
         transform_ndc2world, (4, 4), torch.float32, device
@@ -51,8 +51,8 @@ def by_raycasting(
     update_pix2tri(
         util_torch.to_dlpack_safe(tri2vtx, stream_ptr),
         util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnodes, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnode2aabb, stream_ptr),
+        util_torch.to_dlpack_safe(node2tri_btree, stream_ptr),
+        util_torch.to_dlpack_safe(node2aabb, stream_ptr),
         util_torch.to_dlpack_safe(transform_ndc2world.T.contiguous(), stream_ptr),
         util_torch.to_dlpack_safe(pix2tri, stream_ptr),
         stream_ptr=stream_ptr,

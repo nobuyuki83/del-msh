@@ -23,22 +23,22 @@ pub fn binary_radix_tree_and_depth<Index>(
         let i_split = crate::mortons::split_of_binary_radix_tree_node(idx2morton, range.0, range.1);
         assert_ne!(i_split, usize::MAX);
         if range.0 == i_split {
-            let i_bvhnode_a = num_bnode + i_split; // leaf node
-            bnode2idx_tree[i_bnode][1] = i_bvhnode_a.as_();
+            let i_node_a = num_bnode + i_split; // leaf node
+            bnode2idx_tree[i_bnode][1] = i_node_a.as_();
         } else {
-            let i_bvhnode_a = i_split;
-            bnode2idx_tree[i_bnode][1] = i_bvhnode_a.as_();
-            bnode2idx_tree[i_bvhnode_a][0] = i_bnode.as_();
+            let i_node_a = i_split;
+            bnode2idx_tree[i_bnode][1] = i_node_a.as_();
+            bnode2idx_tree[i_node_a][0] = i_bnode.as_();
         }
         // ----
         if range.1 == i_split + 1 {
             // leaf node
-            let i_bvhnode_b = num_bnode + i_split + 1;
-            bnode2idx_tree[i_bnode][2] = i_bvhnode_b.as_();
+            let i_node_b = num_bnode + i_split + 1;
+            bnode2idx_tree[i_bnode][2] = i_node_b.as_();
         } else {
-            let i_bvhnode_b = i_split + 1;
-            bnode2idx_tree[i_bnode][2] = i_bvhnode_b.as_();
-            bnode2idx_tree[i_bvhnode_b][0] = i_bnode.as_();
+            let i_node_b = i_split + 1;
+            bnode2idx_tree[i_bnode][2] = i_node_b.as_();
+            bnode2idx_tree[i_node_b][0] = i_bnode.as_();
         }
         // ---
         let delta_split = (idx2morton[i_split] ^ idx2morton[i_split + 1]).leading_zeros();

@@ -6,9 +6,13 @@ fn main() -> anyhow::Result<()> {
         (tri2vtx, obj.vtx2xyz)
     };
     // let (tri2vtx, vtx2xyz) = del_msh_cpu::trimesh3_primitive::sphere_yup(0.8, 64, 64);
-    let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-    let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-        0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+    let node2tri_btree = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &vtx2xyz,
+        None,
     );
     //
     let img_shape = {
@@ -38,8 +42,8 @@ fn main() -> anyhow::Result<()> {
             &transform_world2ndc,
             &edge2vtx,
             &edge2tri,
-            &bvhnodes,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
         )
     };
     println!("# of edge in silhouette: {}", edge2vtx_silhouette.len());
@@ -53,8 +57,8 @@ fn main() -> anyhow::Result<()> {
             &mut pix2tri,
             &tri2vtx,
             &vtx2xyz,
-            &bvhnodes,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
             img_shape,
             &transform_ndc2world,
         );

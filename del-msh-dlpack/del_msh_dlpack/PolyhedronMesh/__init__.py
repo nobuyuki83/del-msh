@@ -17,19 +17,19 @@ def elem2center(elem2idx_offset, idx2vtx, vtx2xyz, elem2center, stream_ptr=0):
 
 
 def bvhnode2aabb_from_bvhnodes(
-    elem2idx_offset, idx2vtx, vtx2xyz, bvhnodes, bvhnode2aabb, stream_ptr=0
+    elem2idx_offset, idx2vtx, vtx2xyz, node2elem_btree, node2aabb, stream_ptr=0
 ):
     #
     from ..del_msh_dlpack import polyhedron_mesh_bvhnode2aabb_from_bvhnodes
 
     polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
-        elem2idx_offset, idx2vtx, vtx2xyz, bvhnodes, bvhnode2aabb, stream_ptr
+        elem2idx_offset, idx2vtx, vtx2xyz, node2elem_btree, node2aabb, stream_ptr
     )
 
 
 def search_elem_contain_points(
-    bvhnodes,
-    bvhnode2aabb,
+    node2elem_btree,
+    node2aabb,
     elem2idx_offset,
     idx2vtx,
     vtx2xyz,
@@ -42,8 +42,8 @@ def search_elem_contain_points(
     from ..del_msh_dlpack import polyhedron_mesh_search_elem_contain_points
 
     polyhedron_mesh_search_elem_contain_points(
-        bvhnodes,
-        bvhnode2aabb,
+        node2elem_btree,
+        node2aabb,
         elem2idx_offset,
         idx2vtx,
         vtx2xyz,
@@ -59,6 +59,13 @@ def subdivide(elem2idx_offset, idx2vtx, vtx2xyz, stream_ptr=0):
     from ..del_msh_dlpack import polyhedron_mesh_subdivide
 
     return polyhedron_mesh_subdivide(elem2idx_offset, idx2vtx, vtx2xyz, stream_ptr)
+
+
+def extract_boundary(elem2idx_offset, idx2vtx, num_vtx, stream_ptr=0):
+    #
+    from ..del_msh_dlpack import polyhedron_mesh_extract_boundary
+
+    return polyhedron_mesh_extract_boundary(elem2idx_offset, idx2vtx, num_vtx, stream_ptr)
 
 
 def interpolate_values_at_points(

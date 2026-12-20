@@ -14,30 +14,30 @@ pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<
 #[pyo3::pyfunction]
 pub fn bvhnode2aabb_update_aabb(
     _py: Python<'_>,
-    bvhnode2aabb: &Bound<'_, PyAny>,
-    i_bvhnode: usize,
-    bvhnodes: &Bound<'_, PyAny>,
+    node2aabb: &Bound<'_, PyAny>,
+    i_node: usize,
+    node2elem_btree: &Bound<'_, PyAny>,
     elem2vtx: &Bound<'_, PyAny>,
     vtx2xyz0: &Bound<'_, PyAny>,
     vtx2xyz1: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    let bvhnode2aabb = get_tensor(bvhnode2aabb)?;
-    let bvhnodes = get_tensor(bvhnodes)?;
+    let node2aabb = get_tensor(node2aabb)?;
+    let node2elem_btree = get_tensor(node2elem_btree)?;
     let elem2vtx = get_tensor(elem2vtx)?;
     let vtx2xyz0 = get_tensor(vtx2xyz0)?;
     let vtx2xyz1 = get_tensor(vtx2xyz1)?;
     //
-    let device = bvhnode2aabb.ctx.device_type;
+    let device = node2aabb.ctx.device_type;
     let num_vtx0 = shape(vtx2xyz0, 0).unwrap();
     let num_vtx1 = shape(vtx2xyz1, 0).unwrap();
     let num_dim = shape(vtx2xyz0, 1).unwrap();
-    let num_bvhnode = shape(bvhnode2aabb, 0).unwrap();
+    let num_node = shape(node2aabb, 0).unwrap();
     let num_elem = shape(elem2vtx, 0).unwrap();
     let num_noel = shape(elem2vtx, 1).unwrap();
     //
-    chk2::<f32>(bvhnode2aabb, num_bvhnode, num_dim * 2, device).unwrap();
-    chk2::<u32>(bvhnodes, num_bvhnode, 3, device).unwrap();
+    chk2::<f32>(node2aabb, num_node, num_dim * 2, device).unwrap();
+    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
     chk2::<f32>(vtx2xyz0, num_vtx0, num_dim, device).unwrap();
     chk2::<f32>(vtx2xyz1, num_vtx1, num_dim, device).unwrap();
     chk2::<u32>(elem2vtx, num_elem, num_noel, device).unwrap();
@@ -54,12 +54,9 @@ pub fn bvhnode2aabb_update_aabb(
             match (num_dim, num_noel) {
                 (3, 3) => {
                     del_msh_cpu::bvhnode2aabb3::update_for_uniform_mesh_with_bvh::<u32, f32, 3>(
-                        slice_mut!(bvhnode2aabb, f32)
-                            .unwrap()
-                            .as_chunks_mut::<6>()
-                            .0,
-                        i_bvhnode,
-                        slice!(bvhnodes, u32).unwrap().as_chunks::<3>().0,
+                        slice_mut!(node2aabb, f32).unwrap().as_chunks_mut::<6>().0,
+                        i_node,
+                        slice!(node2elem_btree, u32).unwrap().as_chunks::<3>().0,
                         slice!(elem2vtx, u32).unwrap().as_chunks::<3>().0,
                         vtx2xyz0,
                         vtx2xyz1,
@@ -78,7 +75,7 @@ pub fn bvhnode2aabb_update_aabb(
             let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
             //
             let num_branch = num_elem - 1;
-            let bvhbranch2flag =
+            let branch2flag =
                 del_cudarc_sys::CuVec::<u32>::alloc_zeros(num_branch as usize, stream).unwrap();
             //
             let func = del_cudarc_sys::cache_func::get_function_cached(
@@ -88,10 +85,10 @@ pub fn bvhnode2aabb_update_aabb(
             )
             .unwrap();
             let mut builder = del_cudarc_sys::Builder::new(stream);
-            builder.arg_data(&bvhnode2aabb.data);
-            builder.arg_dptr(bvhbranch2flag.dptr);
-            builder.arg_u32(num_bvhnode as u32);
-            builder.arg_data(&bvhnodes.data);
+            builder.arg_data(&node2aabb.data);
+            builder.arg_dptr(branch2flag.dptr);
+            builder.arg_u32(num_node as u32);
+            builder.arg_data(&node2elem_btree.data);
             builder.arg_u32(num_elem as u32);
             builder.arg_data(&elem2vtx.data);
             builder.arg_data(&vtx2xyz0.data);

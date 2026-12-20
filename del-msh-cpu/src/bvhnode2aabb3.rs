@@ -1,74 +1,72 @@
 use num_traits::{AsPrimitive, PrimInt};
 
-/// build aabb for uniform mesh
-/// if 'elem2vtx' is None, bvh stores the vertex index directly
+/// Build AABBs for a binary tree whose leaves reference vertices.
 /// if 'vtx2xyz1' is Some, compute AABB for Continuous-Collision Detection (CCD)
 pub fn update_for_points_with_bvh<Index, Real>(
-    bvhnode2aabb: &mut [[Real; 6]],
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    node2aabb: &mut [[Real; 6]],
+    i_node: usize,
+    node2vtx_btree: &[[Index; 3]],
     vtx2xyz0: &[[Real; 3]],
     vtx2xyz1: Option<&[[Real; 3]]>,
 ) where
     Real: num_traits::Float,
     Index: PrimInt + AsPrimitive<usize>,
 {
-    // aabbs.resize();
-    assert_eq!(bvhnode2aabb.len(), bvhnodes.len());
-    assert!(i_bvhnode < bvhnodes.len());
+    // node2aabb.resize();
+    assert_eq!(node2aabb.len(), node2vtx_btree.len());
+    assert!(i_node < node2vtx_btree.len());
     assert!(if let Some(vtx2xyz1) = vtx2xyz1 {
         vtx2xyz1.len() == vtx2xyz0.len()
     } else {
         true
     });
-    if bvhnodes[i_bvhnode][2] == Index::max_value() {
+    if node2vtx_btree[i_node][2] == Index::max_value() {
         // leaf node
-        let i_elem: usize = bvhnodes[i_bvhnode][1].as_();
-        let aabb0 = crate::vtx2xyz::to_xyz(vtx2xyz0.as_flattened(), i_elem).aabb();
+        let i_vtx: usize = node2vtx_btree[i_node][1].as_();
+        let aabb0 = crate::vtx2xyz::to_xyz(vtx2xyz0.as_flattened(), i_vtx).aabb();
         let aabb = if let Some(vtx2xyz1) = vtx2xyz1 {
-            let aabb1 = crate::vtx2xyz::to_xyz(vtx2xyz1.as_flattened(), i_elem).aabb();
+            let aabb1 = crate::vtx2xyz::to_xyz(vtx2xyz1.as_flattened(), i_vtx).aabb();
             del_geo_core::aabb3::from_two_aabbs(&aabb0, &aabb1)
         } else {
             aabb0
         };
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     } else {
-        let i_bvhnode_child0: usize = bvhnodes[i_bvhnode][1].as_();
-        let i_bvhnode_child1: usize = bvhnodes[i_bvhnode][2].as_();
+        let i_node_child0: usize = node2vtx_btree[i_node][1].as_();
+        let i_node_child1: usize = node2vtx_btree[i_node][2].as_();
         // branch node
-        assert_eq!(bvhnodes[i_bvhnode_child0][0].as_(), i_bvhnode);
-        assert_eq!(bvhnodes[i_bvhnode_child1][0].as_(), i_bvhnode);
+        assert_eq!(node2vtx_btree[i_node_child0][0].as_(), i_node);
+        assert_eq!(node2vtx_btree[i_node_child1][0].as_(), i_node);
         // build right tree
         update_for_points_with_bvh::<Index, Real>(
-            bvhnode2aabb,
-            i_bvhnode_child0,
-            bvhnodes,
+            node2aabb,
+            i_node_child0,
+            node2vtx_btree,
             vtx2xyz0,
             vtx2xyz1,
         );
         // build left tree
         update_for_points_with_bvh::<Index, Real>(
-            bvhnode2aabb,
-            i_bvhnode_child1,
-            bvhnodes,
+            node2aabb,
+            i_node_child1,
+            node2vtx_btree,
             vtx2xyz0,
             vtx2xyz1,
         );
         let aabb = del_geo_core::aabb3::from_two_aabbs(
-            &bvhnode2aabb[i_bvhnode_child0],
-            &bvhnode2aabb[i_bvhnode_child1],
+            &node2aabb[i_node_child0],
+            &node2aabb[i_node_child1],
         );
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     }
 }
 
-/// build aabb for uniform mesh
-/// if 'elem2vtx' is None, bvh stores the vertex index directly
+/// Build AABBs for a binary tree whose leaves reference vertices.
 /// if 'vtx2xyz1' is Some, compute AABB for Continuous-Collision Detection (CCD)
 pub fn update_for_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
-    bvhnode2aabb: &mut [[Real; 6]],
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    node2aabb: &mut [[Real; 6]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2vtx: &[[Index; NNOEL]],
     vtx2xyz0: &[[Real; 3]],
     vtx2xyz1: Option<&[[Real; 3]]>,
@@ -76,17 +74,17 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
     Real: num_traits::Float,
     Index: PrimInt + AsPrimitive<usize>,
 {
-    // aabbs.resize();
-    assert_eq!(bvhnode2aabb.len(), bvhnodes.len());
-    assert!(i_bvhnode < bvhnodes.len());
+    // node2aabb.resize();
+    assert_eq!(node2aabb.len(), node2elem_btree.len());
+    assert!(i_node < node2elem_btree.len());
     assert!(if let Some(vtx2xyz1) = vtx2xyz1 {
         vtx2xyz1.len() == vtx2xyz0.len()
     } else {
         true
     });
-    if bvhnodes[i_bvhnode][2] == Index::max_value() {
+    if node2elem_btree[i_node][2] == Index::max_value() {
         // leaf node
-        let i_elem: usize = bvhnodes[i_bvhnode][1].as_();
+        let i_elem: usize = node2elem_btree[i_node][1].as_();
         let aabb = {
             // element index is provided
             let aabb0 =
@@ -102,36 +100,36 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
                 aabb0
             }
         };
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     } else {
-        let i_bvhnode_child0: usize = bvhnodes[i_bvhnode][1].as_();
-        let i_bvhnode_child1: usize = bvhnodes[i_bvhnode][2].as_();
+        let i_node_child0: usize = node2elem_btree[i_node][1].as_();
+        let i_node_child1: usize = node2elem_btree[i_node][2].as_();
         // branch node
-        assert_eq!(bvhnodes[i_bvhnode_child0][0].as_(), i_bvhnode);
-        assert_eq!(bvhnodes[i_bvhnode_child1][0].as_(), i_bvhnode);
+        assert_eq!(node2elem_btree[i_node_child0][0].as_(), i_node);
+        assert_eq!(node2elem_btree[i_node_child1][0].as_(), i_node);
         // build right tree
         update_for_uniform_mesh_with_bvh::<Index, Real, NNOEL>(
-            bvhnode2aabb,
-            i_bvhnode_child0,
-            bvhnodes,
+            node2aabb,
+            i_node_child0,
+            node2elem_btree,
             elem2vtx,
             vtx2xyz0,
             vtx2xyz1,
         );
         // build left tree
         update_for_uniform_mesh_with_bvh::<Index, Real, NNOEL>(
-            bvhnode2aabb,
-            i_bvhnode_child1,
-            bvhnodes,
+            node2aabb,
+            i_node_child1,
+            node2elem_btree,
             elem2vtx,
             vtx2xyz0,
             vtx2xyz1,
         );
         let aabb = del_geo_core::aabb3::from_two_aabbs(
-            &bvhnode2aabb[i_bvhnode_child0],
-            &bvhnode2aabb[i_bvhnode_child1],
+            &node2aabb[i_node_child0],
+            &node2aabb[i_node_child1],
         );
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     }
 }
 
@@ -142,8 +140,8 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
 /// leaf nodes (containing elements/vertices) up to the root.
 ///
 /// # Arguments
-/// * `i_bvhnode` - Root BVH node index to start building from (typically 0)
-/// * `bvhnodes` - BVH tree structure (3 indices per node: parent, child0, child1)
+/// * `i_node` - Root BVH node index to start building from (typically 0)
+/// * `node2elem_btree` - BVH tree structure (3 indices per node: parent, child0, child1)
 /// * `elem2vtx` - Optional element-to-vertex mapping (vertex_indices, num_nodes_per_element).
 ///   If None, BVH directly stores vertex indices (no element indirection)
 /// * `vtx2xyz0` - Vertex coordinates at time t=0 (required, 3 values per vertex)
@@ -157,11 +155,11 @@ pub fn update_for_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
 /// # Notes
 /// * AABBs are computed bottom-up: leaf nodes first, then branch nodes merge child AABBs
 /// * For CCD, the AABB represents the union of 3D geometry at both start and end positions
-/// * All nodes are processed, even if not reachable from i_bvhnode (complete tree coverage)
+/// * All nodes are processed, even if not reachable from i_node (complete tree coverage)
 /// * This is the 3D variant; see `bvhnode2aabb2.rs` for 2D AABBs
 pub fn from_uniform_mesh_with_bvh<Index, Real, const NNOEL: usize>(
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2vtx: &[[Index; NNOEL]],
     vtx2xyz0: &[[Real; 3]],
     vtx2xyz1: Option<&[[Real; 3]]>,
@@ -171,25 +169,25 @@ where
     Index: PrimInt + AsPrimitive<usize>,
 {
     // Calculate total number of BVH nodes (each node stores 3 indices)
-    let num_bvhnode = bvhnodes.len();
+    let num_bvhnode = node2elem_btree.len();
     // Allocate 3D AABB storage: 6 values per node (x_min, y_min, z_min, x_max, y_max, z_max)
-    let mut bvhnode2aabb = vec![[Real::zero(); 6]; num_bvhnode];
+    let mut node2aabb = vec![[Real::zero(); 6]; num_bvhnode];
     // Recursively compute AABBs for entire tree from root node
     update_for_uniform_mesh_with_bvh::<Index, Real, NNOEL>(
-        &mut bvhnode2aabb,
-        i_bvhnode,
-        bvhnodes,
+        &mut node2aabb,
+        i_node,
+        node2elem_btree,
         elem2vtx,
         vtx2xyz0,
         vtx2xyz1,
     );
-    bvhnode2aabb
+    node2aabb
 }
 
 pub fn update_for_polygon_polyhedron_mesh_with_bvh<Index, Real>(
-    bvhnode2aabb: &mut [[Real; 6]],
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    node2aabb: &mut [[Real; 6]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2idx: &[Index],
     idx2vtx: &[Index],
     vtx2xyz: &[[Real; 3]],
@@ -197,12 +195,12 @@ pub fn update_for_polygon_polyhedron_mesh_with_bvh<Index, Real>(
     Real: num_traits::Float,
     Index: PrimInt + AsPrimitive<usize>,
 {
-    // aabbs.resize();
-    assert_eq!(bvhnode2aabb.len(), bvhnodes.len());
-    assert!(i_bvhnode < bvhnodes.len());
-    if bvhnodes[i_bvhnode][2] == Index::max_value() {
+    // node2aabb.resize();
+    assert_eq!(node2aabb.len(), node2elem_btree.len());
+    assert!(i_node < node2elem_btree.len());
+    if node2elem_btree[i_node][2] == Index::max_value() {
         // leaf node
-        let i_elem: usize = bvhnodes[i_bvhnode][1].as_();
+        let i_elem: usize = node2elem_btree[i_node][1].as_();
         let aabb = {
             let zero = Real::zero();
             let idx0: usize = elem2idx[i_elem].as_();
@@ -215,42 +213,42 @@ pub fn update_for_polygon_polyhedron_mesh_with_bvh<Index, Real>(
             }
             aabb3
         };
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     } else {
-        let i_bvhnode_child0: usize = bvhnodes[i_bvhnode][1].as_();
-        let i_bvhnode_child1: usize = bvhnodes[i_bvhnode][2].as_();
+        let i_node_child0: usize = node2elem_btree[i_node][1].as_();
+        let i_node_child1: usize = node2elem_btree[i_node][2].as_();
         // branch node
-        assert_eq!(bvhnodes[i_bvhnode_child0][0].as_(), i_bvhnode);
-        assert_eq!(bvhnodes[i_bvhnode_child1][0].as_(), i_bvhnode);
+        assert_eq!(node2elem_btree[i_node_child0][0].as_(), i_node);
+        assert_eq!(node2elem_btree[i_node_child1][0].as_(), i_node);
         // build right tree
         update_for_polygon_polyhedron_mesh_with_bvh::<Index, Real>(
-            bvhnode2aabb,
-            i_bvhnode_child0,
-            bvhnodes,
+            node2aabb,
+            i_node_child0,
+            node2elem_btree,
             elem2idx,
             idx2vtx,
             vtx2xyz,
         );
         // build left tree
         update_for_polygon_polyhedron_mesh_with_bvh::<Index, Real>(
-            bvhnode2aabb,
-            i_bvhnode_child1,
-            bvhnodes,
+            node2aabb,
+            i_node_child1,
+            node2elem_btree,
             elem2idx,
             idx2vtx,
             vtx2xyz,
         );
         let aabb = del_geo_core::aabb3::from_two_aabbs(
-            &bvhnode2aabb[i_bvhnode_child0],
-            &bvhnode2aabb[i_bvhnode_child1],
+            &node2aabb[i_node_child0],
+            &node2aabb[i_node_child1],
         );
-        bvhnode2aabb[i_bvhnode] = aabb;
+        node2aabb[i_node] = aabb;
     }
 }
 
 pub fn from_polygon_polyhedron_mesh_with_bvh<Index, Real>(
-    i_bvhnode: usize,
-    bvhnodes: &[[Index; 3]],
+    i_node: usize,
+    node2elem_btree: &[[Index; 3]],
     elem2idx: &[Index],
     idx2vtx: &[Index],
     vtx2xyz: &[[Real; 3]],
@@ -259,15 +257,15 @@ where
     Real: num_traits::Float,
     Index: PrimInt + AsPrimitive<usize>,
 {
-    let num_bvhnode = bvhnodes.len();
-    let mut bvhnode2aabb = vec![[Real::zero(); 6]; num_bvhnode];
+    let num_bvhnode = node2elem_btree.len();
+    let mut node2aabb = vec![[Real::zero(); 6]; num_bvhnode];
     update_for_polygon_polyhedron_mesh_with_bvh(
-        &mut bvhnode2aabb,
-        i_bvhnode,
-        bvhnodes,
+        &mut node2aabb,
+        i_node,
+        node2elem_btree,
         elem2idx,
         idx2vtx,
         vtx2xyz,
     );
-    bvhnode2aabb
+    node2aabb
 }

@@ -383,42 +383,42 @@ pub fn update_sorted_morton_code<Index, const NDIM: usize>(
     }
 }
 
-pub fn check_binary_radix_tree(bnodes: &[[u32; 3]], idx2morton: &[u32]) {
+pub fn check_binary_radix_tree(node2idx_btree: &[[u32; 3]], idx2morton: &[u32]) {
     let num_vtx = idx2morton.len();
-    assert_eq!(bnodes.len(), num_vtx - 1);
+    assert_eq!(node2idx_btree.len(), num_vtx - 1);
     pub fn increment_leaf_binary_radix_tree<INDEX>(
-        bvhnodes: &[[INDEX; 3]],
+        node2idx_btree: &[[INDEX; 3]],
         i_node: usize,
         idx2flag: &mut [usize],
     ) where
         INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     {
         let num_idx = idx2flag.len();
-        assert_eq!(bvhnodes.len(), num_idx - 1);
+        assert_eq!(node2idx_btree.len(), num_idx - 1);
         assert!(i_node < num_idx - 1);
-        let i0_node = bvhnodes[i_node][1].as_();
+        let i0_node = node2idx_btree[i_node][1].as_();
         if i0_node >= num_idx - 1 {
             let idx = i0_node - (num_idx - 1);
             idx2flag[idx] += 1;
         } else {
-            increment_leaf_binary_radix_tree(bvhnodes, i0_node, idx2flag);
+            increment_leaf_binary_radix_tree(node2idx_btree, i0_node, idx2flag);
         }
-        let i1_node = bvhnodes[i_node][2].as_();
+        let i1_node = node2idx_btree[i_node][2].as_();
         if i1_node >= num_idx - 1 {
             let idx = i1_node - (num_idx - 1);
             idx2flag[idx] += 1;
         } else {
-            increment_leaf_binary_radix_tree(bvhnodes, i1_node, idx2flag);
+            increment_leaf_binary_radix_tree(node2idx_btree, i1_node, idx2flag);
         }
     }
 
     // check binary radix tree
     let mut idx2flag = vec![0usize; num_vtx];
-    increment_leaf_binary_radix_tree(bnodes, 0, &mut idx2flag);
+    increment_leaf_binary_radix_tree(node2idx_btree, 0, &mut idx2flag);
     assert_eq!(idx2flag, vec!(1; num_vtx));
     #[allow(clippy::needless_range_loop)]
     for i_branch in 0..num_vtx - 1 {
-        let i_left = bnodes[i_branch][1] as usize;
+        let i_left = node2idx_btree[i_branch][1] as usize;
         let i_split = if i_left >= num_vtx - 1 {
             i_left - (num_vtx - 1)
         } else {

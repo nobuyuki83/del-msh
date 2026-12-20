@@ -234,8 +234,8 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
         tri2vtx: (num_tri, 3) uint32 - triangle connectivity
         vtx2xyz: (num_vtx, 3) float32 - vertex positions
     Returns:
-        bvhnodes: (2*num_tri-1, 3) uint32 - BVH node data (left, right, parent)
-        bvhnode2aabb: (2*num_tri-1, 6) float32 - axis-aligned bounding box per node
+        node2tri_btree: (2*num_tri-1, 3) uint32 - BVH node data (parent, left, right)
+        node2aabb: (2*num_tri-1, 6) float32 - axis-aligned bounding box per node
     """
     from ..Mat44.torch import from_fit_vtx2xyz_into_unit_cube
     from ..Mortons.torch import make_vtx2morton_from_vtx2co
@@ -256,10 +256,10 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
     transform_co2unit = from_fit_vtx2xyz_into_unit_cube(tri2centroid)
     tri2morton = make_vtx2morton_from_vtx2co(tri2centroid, transform_co2unit)
     idx2tri, idx2morton = argsort(tri2morton)
-    bvhnodes = make_bvhnodes_from_sorted_mortons(idx2tri, idx2morton)
-    num_bvhnodes = bvhnodes.shape[0]
+    node2tri_btree = make_bvhnodes_from_sorted_mortons(idx2tri, idx2morton)
+    num_node = node2tri_btree.shape[0]
     #
-    bvhnode2aabb = torch.empty((num_bvhnodes, 6), dtype=torch.float32, device=device)
+    node2aabb = torch.empty((num_node, 6), dtype=torch.float32, device=device)
     vtx2xyz1 = torch.zeros((0, 3), dtype=torch.float32, device=device)
     #
     stream_ptr = 0
@@ -273,11 +273,11 @@ def make_bvhnodes_bvhnode2aabb(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
         util_torch.to_dlpack_safe(tri2vtx, stream_ptr),
         util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
         util_torch.to_dlpack_safe(vtx2xyz1, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnodes, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnode2aabb, stream_ptr),
+        util_torch.to_dlpack_safe(node2tri_btree, stream_ptr),
+        util_torch.to_dlpack_safe(node2aabb, stream_ptr),
         stream_ptr=stream_ptr,
     )
-    return bvhnodes, bvhnode2aabb
+    return node2tri_btree, node2aabb
 
 
 def make_edge2vtx(tri2vtx: torch.Tensor, num_vtx: int):
@@ -388,3 +388,110 @@ def make_cotangent_laplacian(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor):
     from ..SparseSquare.torch import Matrix
 
     return Matrix(*(torch.from_dlpack(_CapsuleAsDLPack(cap)) for cap in caps))
+
+
+def capsule(
+    radius: float = 1.0,
+    length: float = 1.0,
+    ndiv_circumference: int = 32,
+    ndiv_longtitude: int = 32,
+    ndiv_length: int = 32,
+):
+    """Generate a capsule along the y axis, centered at the origin.
+
+    Args:
+        radius: radius of the cylinder and of the hemispherical caps
+        length: length of the cylindrical part
+        ndiv_circumference: number of divisions around the y axis (>= 3)
+        ndiv_longtitude: number of divisions of each cap from its pole to the cylinder (>= 1)
+        ndiv_length: number of divisions along the cylindrical part (>= 1)
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.capsule(
+        radius, length, ndiv_circumference, ndiv_longtitude, ndiv_length
+    )
+    return tuple(torch.from_dlpack(_CapsuleAsDLPack(c)) for c in caps)
+
+
+def cylinder(
+    radius: float = 1.0,
+    length: float = 1.0,
+    ndiv_circumference: int = 32,
+    ndiv_length: int = 8,
+    is_closed_end: bool = True,
+    is_center: bool = True,
+):
+    """Generate a cylinder along the y axis.
+
+    Args:
+        radius: radius of the cylinder
+        length: length of the cylinder
+        ndiv_circumference: number of divisions around the y axis (>= 3)
+        ndiv_length: number of divisions along the y axis (>= 1)
+        is_closed_end: if True, both ends are capped
+        is_center: if True, centered at the origin; otherwise it spans 0 <= y <= length
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.cylinder(
+        radius, length, ndiv_circumference, ndiv_length, is_closed_end, is_center
+    )
+    return tuple(torch.from_dlpack(_CapsuleAsDLPack(c)) for c in caps)
+
+
+def hemisphere(
+    radius: float = 1.0, ndiv_longtitude: int = 32, ndiv_latitude: int = 32
+):
+    """Generate the upper hemisphere (z >= 0) centered at the origin, without the bottom disk.
+
+    Args:
+        radius: radius of the hemisphere
+        ndiv_longtitude: number of divisions from the pole to the equator (>= 1)
+        ndiv_latitude: number of divisions around the z axis (>= 3)
+    Returns:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 - vertex positions
+    """
+    from .. import TriMesh3
+
+    caps = TriMesh3.hemisphere(radius, ndiv_longtitude, ndiv_latitude)
+    return tuple(torch.from_dlpack(_CapsuleAsDLPack(c)) for c in caps)
+
+
+def extend_avoid_intersection(
+    tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor, step: float, num_iter: int
+) -> torch.Tensor:
+    """Move every vertex away from the mesh (CPU only, not differentiable).
+
+    Each vertex first moves by `step` along its normal, then `num_iter - 1` more steps
+    away from the triangles, so the moved vertices do not cross the mesh. The mesh
+    itself is not changed. The computation is done in float64.
+
+    Args:
+        tri2vtx: (num_tri, 3) uint32 - triangle connectivity
+        vtx2xyz: (num_vtx, 3) float32 or float64 - vertex positions
+        step: length of each step
+        num_iter: number of steps (>= 1)
+    Returns:
+        vtx2xyz: (num_vtx, 3) - moved vertex positions, same dtype as the input
+    """
+    assert tri2vtx.device.type == "cpu" and vtx2xyz.device.type == "cpu"
+    assert tri2vtx.dtype == torch.uint32 and tri2vtx.ndim == 2 and tri2vtx.shape[1] == 3
+    assert vtx2xyz.dtype in (torch.float32, torch.float64)
+    assert vtx2xyz.ndim == 2 and vtx2xyz.shape[1] == 3
+    from .. import TriMesh3
+
+    cap = TriMesh3.extend_avoid_intersection(
+        tri2vtx.contiguous().__dlpack__(),
+        vtx2xyz.detach().contiguous().__dlpack__(),
+        step,
+        num_iter,
+    )
+    return torch.from_dlpack(_CapsuleAsDLPack(cap))

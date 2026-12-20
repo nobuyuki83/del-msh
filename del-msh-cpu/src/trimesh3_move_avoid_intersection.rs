@@ -150,7 +150,7 @@ pub fn match_vtx2xyz_while_avoid_collision(
 ) -> Vec<f64> {
     {
         // there should be no self-intersection in the vtx2xyz_start mesh
-        let tripairs = crate::trimesh3_intersection::search_brute_force(
+        let tripairs = crate::trimesh3_intersection::search_bruteforce(
             tri2vtx.as_chunks::<3>().0,
             vtx2xyz_start.as_chunks::<3>().0,
         );
@@ -185,7 +185,7 @@ pub fn match_vtx2xyz_while_avoid_collision(
         //
         let time_max = {
             let (intersection_pair, intersection_time) =
-                crate::trimesh3_intersection_time::search_brute_force(
+                crate::trimesh3_intersection_time::search_bruteforce(
                     edge2vtx.as_chunks::<2>().0,
                     tri2vtx.as_chunks::<3>().0,
                     vtx2xyz.as_chunks::<3>().0,
@@ -208,7 +208,7 @@ pub fn match_vtx2xyz_while_avoid_collision(
                 .map(|(v, r)| v + r * time_max * coeff)
                 .collect();
             {
-                let tripairs = crate::trimesh3_intersection::search_brute_force(
+                let tripairs = crate::trimesh3_intersection::search_bruteforce(
                     tri2vtx.as_chunks::<3>().0,
                     vtx2xyz_cand.as_chunks::<3>().0,
                 );

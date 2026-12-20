@@ -148,9 +148,14 @@ where
 {
     let transform_ndc2world =
         del_geo_core::mat4_col_major::try_inverse_with_pivot(transform_world2ndc).unwrap();
-    let bvhnodes = crate::bvhnodes_morton::from_triangle_mesh(tri2vtx, vtx2xyz);
-    let bvhnode2aabb =
-        crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(0, &bvhnodes, tri2vtx, vtx2xyz, None);
+    let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(tri2vtx, vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+        0,
+        &node2tri_btree,
+        tri2vtx,
+        vtx2xyz,
+        None,
+    );
     let fn_pix2val = |i_pix: usize| -> f32 {
         let mut sampler = S::initialize(i_pix);
         let i_h = i_pix / img_shape.0;
@@ -170,8 +175,8 @@ where
                 &crate::search_bvh3::TriMesh3WithBvhRef {
                     tri2vtx,
                     vtx2xyz,
-                    bvhnode2tri_btree: &bvhnodes,
-                    bvhnode2aabb: &bvhnode2aabb,
+                    node2tri_btree: &node2tri_btree,
+                    node2aabb: &node2aabb,
                 },
                 0,
                 f32::INFINITY,

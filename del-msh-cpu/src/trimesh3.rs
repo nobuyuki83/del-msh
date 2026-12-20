@@ -231,6 +231,23 @@ pub fn bwd_tri2normal<INDEX>(
     }
 }
 
+/// Circumcenter of each triangle
+pub fn tri2circumcenter<Index>(tri2vtx: &[[Index; 3]], vtx2xyz: &[[f32; 3]]) -> Vec<[f32; 3]>
+where
+    Index: AsPrimitive<usize>,
+{
+    tri2vtx
+        .iter()
+        .map(|t| {
+            del_geo_core::tri3::circumcenter(
+                &vtx2xyz[t[0].as_()],
+                &vtx2xyz[t[1].as_()],
+                &vtx2xyz[t[2].as_()],
+            )
+        })
+        .collect()
+}
+
 pub fn tri2area(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> Vec<f32> {
     let num_tri = tri2vtx.len();
     let mut tri2area = Vec::<f32>::with_capacity(num_tri);
@@ -262,6 +279,49 @@ pub fn extend_avoid_intersection(
     }
     let q = q.add(&dq.normalize().scale(step));
     [q[0], q[1], q[2]]
+}
+
+/// Move every vertex away from the mesh while avoiding the mesh itself.
+/// Each vertex first moves by `step` along its normal, then `num_iter - 1` more steps
+/// along `extend_avoid_intersection`. With `num_iter == 0` it moves only along the normal.
+/// Returns the new positions; the mesh itself is not changed.
+pub fn vtx2xyz_extended_avoid_intersection(
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[f64; 3]],
+    step: f64,
+    num_iter: usize,
+) -> Vec<[f64; 3]> {
+    use del_geo_core::vec3::Vec3;
+    let vtx2nrm = vtx2normal(TriMesh3Ref { tri2vtx, vtx2xyz });
+    vtx2xyz
+        .iter()
+        .zip(vtx2nrm.iter())
+        .map(|(p, n)| {
+            let mut q = p.add(&n.scale(step));
+            for _ in 1..num_iter {
+                q = extend_avoid_intersection(tri2vtx, vtx2xyz, &q, step);
+            }
+            q
+        })
+        .collect()
+}
+
+#[test]
+fn test_vtx2xyz_extended_avoid_intersection() {
+    let mesh = crate::trimesh3_primitive::sphere_yup::<usize, f64>(1.0, 16, 8);
+    let step = 0.05;
+    for num_iter in [1, 4] {
+        let vtx2xyz1 =
+            vtx2xyz_extended_avoid_intersection(&mesh.tri2vtx, &mesh.vtx2xyz, step, num_iter);
+        assert_eq!(vtx2xyz1.len(), mesh.vtx2xyz.len());
+        // every step moves the vertex outward by about `step` on a sphere
+        for (p0, p1) in mesh.vtx2xyz.iter().zip(vtx2xyz1.iter()) {
+            let r0 = del_geo_core::vec3::norm(p0);
+            let r1 = del_geo_core::vec3::norm(p1);
+            assert!(r1 > r0);
+            assert!((r1 - r0 - step * num_iter as f64).abs() < 0.3 * step * num_iter as f64);
+        }
+    }
 }
 
 pub fn mean_edge_length(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> f32 {

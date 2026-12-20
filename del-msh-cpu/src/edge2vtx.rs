@@ -242,8 +242,8 @@ where
 /// * `transform_world2ndc` - World-to-NDC transformation matrix
 /// * `edge2vtx` - Edge connectivity
 /// * `edge2tri` - Edge-to-triangle adjacency
-/// * `bvhnodes` - BVH acceleration structure nodes
-/// * `bvhnode2aabb` - BVH node bounding boxes
+/// * `node2tri_btree` - BVH acceleration structure nodes
+/// * `node2aabb` - BVH node bounding boxes
 ///
 /// # Returns
 /// * `Vec<usize>` - Visible contour edge connectivity
@@ -253,8 +253,8 @@ pub fn occluding_contour_for_triangle_mesh(
     transform_world2ndc: &[f32; 16],
     edge2vtx: &[[usize; 2]],
     edge2tri: &[[usize; 2]],
-    bvhnode2tri_tree: &[[usize; 3]],
-    bvhnode2aabb: &[[f32; 6]],
+    node2tri_btree: &[[usize; 3]],
+    node2aabb: &[[f32; 6]],
 ) -> Vec<[usize; 2]> {
     use del_geo_core::{mat4_col_major, vec3};
     let transform_ndc2world = mat4_col_major::try_inverse(transform_world2ndc).unwrap();
@@ -300,8 +300,8 @@ pub fn occluding_contour_for_triangle_mesh(
             &ray_org,
             &ray_dir,
             &crate::search_bvh3::TriMesh3WithBvhRef {
-                bvhnode2tri_btree: bvhnode2tri_tree,
-                bvhnode2aabb,
+                node2tri_btree,
+                node2aabb,
                 tri2vtx,
                 vtx2xyz,
             },
@@ -327,8 +327,8 @@ pub fn occluding_contour_for_triangle_mesh(
 /// * `transform_world2ndc` - World-to-NDC transformation matrix
 /// * `edge2vtx` - Edge connectivity
 /// * `edge2tri` - Edge-to-triangle adjacency
-/// * `bvhnodes` - BVH acceleration structure nodes
-/// * `bvhnode2aabb` - BVH node bounding boxes
+/// * `node2tri_btree` - BVH acceleration structure nodes
+/// * `node2aabb` - BVH node bounding boxes
 ///
 /// # Returns
 /// * `Vec<usize>` - Silhouette edge connectivity
@@ -338,8 +338,8 @@ pub fn silhouette_for_triangle_mesh(
     transform_world2ndc: &[f32; 16],
     edge2vtx: &[[usize; 2]],
     edge2tri: &[[usize; 2]],
-    bvhnode2tri_tree: &[[usize; 3]],
-    bvhnode2aabb: &[[f32; 6]],
+    node2tri_btree: &[[usize; 3]],
+    node2aabb: &[[f32; 6]],
 ) -> Vec<[usize; 2]> {
     use del_geo_core::{mat4_col_major, vec3};
     let transform_ndc2world = mat4_col_major::try_inverse(transform_world2ndc).unwrap();
@@ -380,8 +380,8 @@ pub fn silhouette_for_triangle_mesh(
             &ray_org,
             &ray_dir,
             &crate::search_bvh3::TriMesh3WithBvhRef {
-                bvhnode2tri_btree: bvhnode2tri_tree,
-                bvhnode2aabb,
+                node2tri_btree,
+                node2aabb,
                 tri2vtx,
                 vtx2xyz,
             },
@@ -412,10 +412,10 @@ pub fn test_contour() {
         del_geo_core::mat4_col_major::transpose(&t)
     };
     //
-    let bvhnode2tri_tree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-    let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+    let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
         0,
-        &bvhnode2tri_tree,
+        &node2tri_btree,
         &tri2vtx,
         &vtx2xyz,
         None,
@@ -430,8 +430,8 @@ pub fn test_contour() {
             &transform_world2ndc,
             &edge2vtx,
             &edge2tri,
-            &bvhnode2tri_tree,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
         );
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
             path_dir_out.join("edge2vtx_countour.obj"),
@@ -447,8 +447,8 @@ pub fn test_contour() {
             &transform_world2ndc,
             &edge2vtx,
             &edge2tri,
-            &bvhnode2tri_tree,
-            &bvhnode2aabb,
+            &node2tri_btree,
+            &node2aabb,
         );
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
             path_dir_out.join("edge2vtx_silhouette.obj"),

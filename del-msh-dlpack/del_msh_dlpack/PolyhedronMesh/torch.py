@@ -124,29 +124,29 @@ def make_bvhnodes_bvhnode2aabb(
     idx2elem, idx2morton = argsort(elem2morton)
     from ..Mortons.torch import make_bvhnodes_from_sorted_mortons
 
-    bvhnodes = make_bvhnodes_from_sorted_mortons(idx2elem, idx2morton)
-    num_bvhnodes = bvhnodes.shape[0]
+    node2elem_btree = make_bvhnodes_from_sorted_mortons(idx2elem, idx2morton)
+    num_node = node2elem_btree.shape[0]
     #
-    bvhnode2aabb = torch.empty((num_bvhnodes, 6), dtype=torch.float32, device=device)
+    node2aabb = torch.empty((num_node, 6), dtype=torch.float32, device=device)
     from .. import PolyhedronMesh
 
     PolyhedronMesh.bvhnode2aabb_from_bvhnodes(
         util_torch.to_dlpack_safe(elem2idx_offset, stream_ptr),
         util_torch.to_dlpack_safe(idx2vtx, stream_ptr),
         util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnodes, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnode2aabb, stream_ptr),
+        util_torch.to_dlpack_safe(node2elem_btree, stream_ptr),
+        util_torch.to_dlpack_safe(node2aabb, stream_ptr),
         stream_ptr,
     )
-    return bvhnodes, bvhnode2aabb
+    return node2elem_btree, node2aabb
 
 
 def search_elem_contain_points(
     elem2idx_offset: torch.Tensor,
     idx2vtx: torch.Tensor,
     vtx2xyz: torch.Tensor,
-    bvhnodes: torch.Tensor,
-    bvhnode2aabb: torch.Tensor,
+    node2elem_btree: torch.Tensor,
+    node2aabb: torch.Tensor,
     wtx2xyz: torch.Tensor,
 ):
     """For each query point find the nearest polyhedron element and its interpolation weights.
@@ -155,8 +155,8 @@ def search_elem_contain_points(
         elem2idx_offset: (num_elem+1,) uint32 - CSR offset array
         idx2vtx: (num_idx,) uint32 - concatenated vertex indices for all elements
         vtx2xyz: (num_vtx, 3) float32 - vertex positions
-        bvhnodes: (num_bvhnode, 3) uint32 - BVH node data
-        bvhnode2aabb: (num_bvhnode, 6) float32 - AABB per BVH node
+        node2elem_btree: (num_node, 3) uint32 - BVH node data
+        node2aabb: (num_node, 6) float32 - AABB per BVH node
         wtx2xyz: (num_wtx, 3) float32 - query points
     Returns:
         wtx2elem: (num_wtx,) uint32 - nearest element index per query point
@@ -181,8 +181,8 @@ def search_elem_contain_points(
     from .. import PolyhedronMesh
 
     PolyhedronMesh.search_elem_contain_points(
-        util_torch.to_dlpack_safe(bvhnodes, stream_ptr),
-        util_torch.to_dlpack_safe(bvhnode2aabb, stream_ptr),
+        util_torch.to_dlpack_safe(node2elem_btree, stream_ptr),
+        util_torch.to_dlpack_safe(node2aabb, stream_ptr),
         util_torch.to_dlpack_safe(elem2idx_offset, stream_ptr),
         util_torch.to_dlpack_safe(idx2vtx, stream_ptr),
         util_torch.to_dlpack_safe(vtx2xyz, stream_ptr),
@@ -293,4 +293,66 @@ def subdivide(
         torch.from_dlpack(_CapsuleAsDLPack(cap0)),
         torch.from_dlpack(_CapsuleAsDLPack(cap1)),
         torch.from_dlpack(_CapsuleAsDLPack(cap2)),
+    )
+
+
+def _extract_boundary_cuda(elem2idx_offset: torch.Tensor, idx2vtx: torch.Tensor):
+    from ..del_msh_dlpack import _polyhedron_face_nodes
+
+    offsets = elem2idx_offset.long()
+    table = torch.tensor(_polyhedron_face_nodes, device=offsets.device)
+    local = table[offsets.diff()]
+    # Discard unused face slots, retaining element order and local winding.
+    elem, face = torch.where(local[:, :, 0] >= 0)
+    corners = local[elem, face]
+    indices = offsets[elem, None] + corners.clamp_min(0)
+    faces = idx2vtx.long()[indices].masked_fill_(corners < 0, -1)
+
+    # A sorted copy identifies shared faces regardless of winding.
+    _, inverse, counts = torch.unique(
+        faces.sort(dim=1).values, dim=0, return_inverse=True, return_counts=True
+    )
+    boundary = faces[counts[inverse] == 1]
+    valid = boundary >= 0
+    face_offsets = torch.cat([offsets.new_zeros(1), valid.sum(dim=1).cumsum(0)])
+    return face_offsets.to(torch.uint32), boundary[valid].to(torch.uint32)
+
+
+def extract_boundary(
+    elem2idx_offset: torch.Tensor, idx2vtx: torch.Tensor, num_vtx: int
+):
+    """Extract the boundary surface of a mixed polyhedron mesh as a polygon mesh.
+
+    A face of an element is on the boundary if no other element shares it.
+    The polygons are triangles or quads, in the node order of the element's face.
+
+    Args:
+        elem2idx_offset: (num_elem+1,) uint32 - CSR offset array
+        idx2vtx: (num_idx,) uint32 - concatenated vertex indices for all elements
+        num_vtx: number of vertices
+    Returns:
+        face2idx_offset: (num_face+1,) uint32 - CSR offset array of the surface polygons
+        idx2vtx: (num_face_idx,) uint32 - concatenated vertex indices of the surface polygons
+    """
+    num_elem = elem2idx_offset.shape[0] - 1
+    num_idx = idx2vtx.shape[0]
+    device = elem2idx_offset.device
+    #
+    util_torch.assert_shape_dtype_device(
+        elem2idx_offset, (num_elem + 1,), torch.uint32, device
+    )
+    util_torch.assert_shape_dtype_device(idx2vtx, (num_idx,), torch.uint32, device)
+    if device.type == "cuda":
+        return _extract_boundary_cuda(elem2idx_offset, idx2vtx)
+    from .. import PolyhedronMesh
+
+    cap0, cap1 = PolyhedronMesh.extract_boundary(
+        util_torch.to_dlpack_safe(elem2idx_offset, 0),
+        util_torch.to_dlpack_safe(idx2vtx, 0),
+        num_vtx,
+        0,
+    )
+    return (
+        torch.from_dlpack(_CapsuleAsDLPack(cap0)),
+        torch.from_dlpack(_CapsuleAsDLPack(cap1)),
     )

@@ -37,6 +37,10 @@ fn gen_fatbin(src: &Path, out_dir: &Path, include_dir: &[&Path]) {
                                                     // 追加で -use_fast_math や -lineinfo なども可
     );
 
+    // Match Rust's float operations when deciding between equally close faces.
+    if name == "polygon_mesh3" {
+        args.push("--fmad=false".to_string());
+    }
     if !include_dir.is_empty() {
         args.push("-I".to_string());
         for dir in include_dir {
@@ -77,11 +81,11 @@ fn main() {
     del_geo_cpp_headers::HEADERS.write_files(&geo_out_dir);
 
     // cuda/ 以下の .cu をすべて fatbin 化
+    println!("cargo:rerun-if-changed=cuda");
     let mut items = vec![];
     for e in WalkDir::new("cuda") {
         let e = e.unwrap();
         if e.file_type().is_file() && e.path().extension().and_then(|s| s.to_str()) == Some("cu") {
-            println!("cargo:rerun-if-changed={}", e.path().display());
             //gen_fatbin(e.path(), &out_dir, &vec!());
             gen_fatbin(e.path(), &out_dir, &vec!(out_dir.as_path()));
             let stem = e.path().file_stem().unwrap().to_string_lossy().to_string();

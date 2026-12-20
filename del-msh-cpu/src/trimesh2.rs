@@ -35,10 +35,13 @@ pub fn tri2area(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 2]]) -> Vec<f32> {
     tri2area
 }
 
-pub fn tri2circumcenter(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 2]]) -> Vec<[f32; 2]> {
+pub fn tri2circumcenter<Index>(tri2vtx: &[[Index; 3]], vtx2xyz: &[[f32; 2]]) -> Vec<[f32; 2]>
+where
+    Index: AsPrimitive<usize>,
+{
     let mut tri2cc = Vec::<[f32; 2]>::with_capacity(tri2vtx.len());
     for node2vtx in tri2vtx {
-        let (i0, i1, i2) = (node2vtx[0], node2vtx[1], node2vtx[2]);
+        let (i0, i1, i2) = (node2vtx[0].as_(), node2vtx[1].as_(), node2vtx[2].as_());
         tri2cc.push(del_geo_core::tri2::circumcenter(
             &vtx2xyz[i0],
             &vtx2xyz[i1],

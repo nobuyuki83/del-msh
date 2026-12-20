@@ -2,6 +2,13 @@ import pathlib
 
 import torch
 
+from . import _load_arrays
+
+
+def load(path_file: str | pathlib.Path):
+    """Return the 12 fields of IoWavefrontObj.load with float32 and uint32 CPU tensors."""
+    return _load_arrays(path_file, torch.from_dlpack)
+
 
 def save_trimesh3(tri2vtx: torch.Tensor, vtx2xyz: torch.Tensor, path_file: str):
     """Save a triangle mesh to a Wavefront OBJ file.

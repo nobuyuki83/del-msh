@@ -720,17 +720,21 @@ mod tests {
         );
 
         {
-            let bvhnodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-            let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-                0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+            let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+            let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+                0,
+                &node2tri_btree,
+                &tri2vtx,
+                &vtx2xyz,
+                None,
             );
             let mut pix2tri = vec![u32::MAX; img_shape.0 * img_shape.1];
             crate::pix2tri::pix2tri_by_raycast(
                 &mut pix2tri,
                 &tri2vtx,
                 &vtx2xyz,
-                &bvhnodes,
-                &bvhnode2aabb,
+                &node2tri_btree,
+                &node2aabb,
                 img_shape,
                 &transform_ndc2world,
             );

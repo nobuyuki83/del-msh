@@ -15,21 +15,28 @@ mod io_nastran;
 mod io_off;
 mod io_vtk;
 mod io_wavefront_obj;
+mod kdtree;
 mod mix_mesh;
 mod mortons;
 mod nbody;
 mod offset_array;
 mod pix2depth;
 mod pix2tri;
+mod polygon_mesh;
+mod polygon_mesh3;
 mod polyhedron_mesh;
+mod polyline;
+mod polyloop;
 mod quad_oct_tree;
 mod sparse_solver;
 mod trimesh;
 mod trimesh3;
 mod trimesh3_bem;
 mod trimesh3_primitive;
+mod uniform_mesh;
 mod vtx2elem;
 mod vtx2vtx;
+mod vtx2xy;
 
 #[pyo3::pymodule]
 #[pyo3(name = "del_msh_dlpack")]
@@ -46,11 +53,16 @@ fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     edge2elem::add_functions(_py, m)?;
     vtx2vtx::add_functions(_py, m)?;
     vtx2elem::add_functions(_py, m)?;
+    kdtree::add_functions(_py, m)?;
     mix_mesh::add_functions(_py, m)?;
     mortons::add_functions(_py, m)?;
     array1d::add_functions(_py, m)?;
     quad_oct_tree::add_functions(_py, m)?;
     polyhedron_mesh::add_functions(_py, m)?;
+    polygon_mesh::add_functions(_py, m)?;
+    polygon_mesh3::add_functions(_py, m)?;
+    polyline::add_functions(_py, m)?;
+    polyloop::add_functions(_py, m)?;
     offset_array::add_functions(_py, m)?;
     bvhnode2aabb::add_functions(_py, m)?;
     differentiable_antialias::add_functions(_py, m)?;
@@ -63,6 +75,7 @@ fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     edgegrad::add_functions(_py, m)?;
     grid2_partially_fixed::add_functions(_py, m)?;
     trimesh3_bem::add_functions(_py, m)?;
+    uniform_mesh::add_functions(_py, m)?;
     Ok(())
 }
 

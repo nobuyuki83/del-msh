@@ -34,12 +34,12 @@ def make_bvhnodes_from_sorted_mortons(
     assert idx2morton.dtype == np.uint32 and idx2morton.ndim == 1
     assert idx2obj.shape == idx2morton.shape
     #
-    bvhnodes = np.empty((n * 2 - 1, 3), dtype=np.uint32)
+    node2obj_btree = np.empty((n * 2 - 1, 3), dtype=np.uint32)
     from .. import Mortons
 
     Mortons.make_bvhnodes_from_sorted_mortons(
         idx2obj.__dlpack__(),
         idx2morton.__dlpack__(),
-        bvhnodes.__dlpack__(),
+        node2obj_btree.__dlpack__(),
     )
-    return bvhnodes
+    return node2obj_btree

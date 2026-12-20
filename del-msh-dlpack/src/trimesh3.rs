@@ -10,6 +10,10 @@ pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(trimesh3_tri2normal, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(trimesh3_bwd_tri2normal, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(trimesh3_cotangent_laplacian, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(
+        trimesh3_extend_avoid_intersection,
+        m
+    )?)?;
     Ok(())
 }
 
@@ -192,4 +196,72 @@ pub fn trimesh3_cotangent_laplacian(
         capsule(py, vec![num_idx], mat.idx2val),
         capsule(py, vec![num_vtx as i64], mat.row2val),
     ))
+}
+
+/// Move every vertex away from the mesh while avoiding the mesh itself: first by `step`
+/// along the vertex normal, then `num_iter - 1` more steps away from the triangles.
+/// `vtx2xyz` is (num_vtx, 3) float32 or float64; the result has the same shape and dtype.
+/// The computation is done in float64.
+#[pyfunction]
+pub fn trimesh3_extend_avoid_intersection(
+    py: Python<'_>,
+    tri2vtx: &Bound<'_, PyAny>,
+    vtx2xyz: &Bound<'_, PyAny>,
+    step: f64,
+    num_iter: usize,
+) -> PyResult<PyArray> {
+    use crate::vtx2xy::Float64;
+    use pyo3::exceptions::PyValueError;
+    if num_iter == 0 {
+        return Err(PyValueError::new_err("num_iter must be at least 1"));
+    }
+    let tri2vtx = get_tensor(tri2vtx)?;
+    let vtx2xyz = get_tensor(vtx2xyz)?;
+    let cpu = dlpack::device_type_codes::CPU;
+    let num_tri = shape(tri2vtx, 0).map_err(PyValueError::new_err)?;
+    let num_vtx = shape(vtx2xyz, 0).map_err(PyValueError::new_err)?;
+    chk2::<u32>(tri2vtx, num_tri, 3, cpu).map_err(PyValueError::new_err)?;
+    let is_f64 = del_dlpack::is_equal::<Float64>(&vtx2xyz.dtype);
+    let vtx2xyz: Vec<[f64; 3]> = if is_f64 {
+        chk2::<Float64>(vtx2xyz, num_vtx, 3, cpu).map_err(PyValueError::new_err)?;
+        let v = slice!(vtx2xyz, f64).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+        v.as_chunks::<3>().0.to_vec()
+    } else {
+        chk2::<f32>(vtx2xyz, num_vtx, 3, cpu).map_err(PyValueError::new_err)?;
+        let v = slice!(vtx2xyz, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+        v.as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| p.map(f64::from))
+            .collect()
+    };
+    let tri2vtx: Vec<[usize; 3]> = slice!(tri2vtx, u32)
+        .ok_or_else(|| PyValueError::new_err("invalid tri2vtx"))?
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| i as usize))
+        .collect();
+    if tri2vtx.as_flattened().iter().any(|&i| i >= vtx2xyz.len()) {
+        return Err(PyValueError::new_err(
+            "tri2vtx has a vertex index >= the number of vertices",
+        ));
+    }
+    let vtx2xyz1 = del_msh_cpu::trimesh3::vtx2xyz_extended_avoid_intersection(
+        &tri2vtx, &vtx2xyz, step, num_iter,
+    )
+    .into_flattened();
+    Ok(if is_f64 {
+        capsule(
+            py,
+            vec![num_vtx, 3],
+            vtx2xyz1.into_iter().map(Float64).collect(),
+        )
+    } else {
+        capsule(
+            py,
+            vec![num_vtx, 3],
+            vtx2xyz1.into_iter().map(|x| x as f32).collect(),
+        )
+    })
 }
