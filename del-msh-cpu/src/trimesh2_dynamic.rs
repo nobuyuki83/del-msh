@@ -157,10 +157,7 @@ where
     let cc = del_geo_core::tri2::circumcenter(&pi0, &pi1, &pi2);
     let rad = del_geo_core::edge2::squared_length(&cc, &pi0);
     let dist = del_geo_core::edge2::squared_length(&cc, &pj0);
-    if dist >= rad {
-        return false;
-    }
-    true
+    dist < rad
 }
 
 pub fn delaunay_around_point<T>(

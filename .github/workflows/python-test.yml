@@ -38,4 +38,5 @@ jobs:
           pip3 install pytest
           pip3 install pillow
           pip3 install torch
+          pip3 install numpy
           python3 -m pytest

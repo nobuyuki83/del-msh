@@ -101,12 +101,7 @@ fn scatter_intersection_gradient(
 
 fn fn_inside(b: Option<[f32; 3]>) -> bool {
     if let Some(b0) = b {
-        if (b0[0] >= 0. && b0[1] >= 0. && b0[2] >= 0.)
-            || (b0[0] <= 0. && b0[1] <= 0. && b0[2] <= 0.)
-        {
-            return true;
-        }
-        false
+        (b0[0] >= 0. && b0[1] >= 0. && b0[2] >= 0.) || (b0[0] <= 0. && b0[1] <= 0. && b0[2] <= 0.)
     } else {
         true
     }

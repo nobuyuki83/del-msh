@@ -202,8 +202,8 @@ where
         col2idx.resize(self.num_blk, usize::MAX);
         for i_node in 0..NNODE {
             let i_vtx = node2vtx[i_node];
-            for idx in self.row2idx[i_vtx]..self.row2idx[i_vtx + 1] {
-                let j_vtx = self.idx2col[idx];
+            let idx_range = self.row2idx[i_vtx]..self.row2idx[i_vtx + 1];
+            for (&j_vtx, idx) in self.idx2col[idx_range.clone()].iter().zip(idx_range) {
                 col2idx[j_vtx] = idx;
             }
             for j_node in 0..NNODE {
@@ -222,8 +222,7 @@ where
                     );
                 }
             }
-            for idx in self.row2idx[i_vtx]..self.row2idx[i_vtx + 1] {
-                let j_vtx = self.idx2col[idx];
+            for &j_vtx in &self.idx2col[self.row2idx[i_vtx]..self.row2idx[i_vtx + 1]] {
                 col2idx[j_vtx] = usize::MAX;
             }
         }
@@ -257,8 +256,8 @@ where
         col2idx.resize(self.num_blk, usize::MAX);
         for i_node in 0..NNODE {
             let i_vtx = node2vtx[i_node];
-            for idx in self.row2idx[i_vtx]..self.row2idx[i_vtx + 1] {
-                let j_vtx = self.idx2col[idx];
+            let idx_range = self.row2idx[i_vtx]..self.row2idx[i_vtx + 1];
+            for (&j_vtx, idx) in self.idx2col[idx_range.clone()].iter().zip(idx_range) {
                 col2idx[j_vtx] = idx;
             }
             for j_node in 0..NNODE {
@@ -277,8 +276,7 @@ where
                     );
                 }
             }
-            for idx in self.row2idx[i_vtx]..self.row2idx[i_vtx + 1] {
-                let j_vtx = self.idx2col[idx];
+            for &j_vtx in &self.idx2col[self.row2idx[i_vtx]..self.row2idx[i_vtx + 1]] {
                 col2idx[j_vtx] = usize::MAX;
             }
         }

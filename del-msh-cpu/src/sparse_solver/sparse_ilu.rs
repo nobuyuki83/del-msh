@@ -82,8 +82,8 @@ where
     pub fn initialize_full(&mut self, num_row: usize) {
         self.num_blk = num_row;
         self.row2idx.resize(num_row + 1, 0_usize);
-        for i_row in 0..num_row + 1 {
-            self.row2idx[i_row] = i_row * (num_row - 1);
+        for (i_row, idx) in self.row2idx.iter_mut().enumerate() {
+            *idx = i_row * (num_row - 1);
         }
         self.idx2col = vec![0_usize; num_row * (num_row - 1)];
         for i_row in 0..num_row {
@@ -372,8 +372,8 @@ where
     pub fn initialize_full(&mut self, num_row: usize) {
         self.num_blk = num_row;
         self.row2idx.resize(num_row + 1, 0_usize);
-        for i_row in 0..num_row + 1 {
-            self.row2idx[i_row] = i_row * (num_row - 1);
+        for (i_row, idx) in self.row2idx.iter_mut().enumerate() {
+            *idx = i_row * (num_row - 1);
         }
         self.idx2col = vec![0_usize; num_row * (num_row - 1)];
         for i_row in 0..num_row {

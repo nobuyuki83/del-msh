@@ -23,10 +23,7 @@ where
     let wn = winding_number(vtx2xy, p);
     let one = Real::one();
     let thres = one / (one + one + one + one + one);
-    if (wn - one).abs() < thres {
-        return true;
-    }
-    false
+    (wn - one).abs() < thres
 }
 
 pub fn is_include_polyloop2<Real>(vtx2xy_outside: &[[Real; 2]], vtx2xy_inside: &[[Real; 2]]) -> bool
