@@ -1,5 +1,37 @@
+import pytest
 import torch
 import del_msh_dlpack.NBody.torch
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize(
+    "model",
+    [del_msh_dlpack.NBody.Elastic(0.2), del_msh_dlpack.NBody.ScreenedPoisson(10000.0)],
+)
+def test_adaptive_far_field(device, model):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    from del_msh_dlpack.NBody.torch import TreeAccelerator, filter
+
+    # Opposite corners have equal weights. The unweighted forces sum to zero.
+    axis = torch.tensor([-1.0, 1.0], device=device)
+    xyz = torch.cartesian_prod(axis, axis, axis).contiguous()
+    sign = xyz[:, 0] * xyz[:, 1]
+    radius = 0.625 + 0.375 * sign
+    rhs = sign[:, None] * torch.tensor([1.0, 2.0, 3.0], device=device)
+    queries = torch.tensor([[100.0, 0.0, 0.0], [200.0, 0.0, 0.0]], device=device)
+    tree = TreeAccelerator()
+    tree.initialize(xyz)
+
+    direct = filter(xyz, rhs, model, queries, None, radius)
+    far = filter(xyz, rhs, model, queries, (tree, 0.6), radius)
+    torch.testing.assert_close(far, direct, rtol=1e-3, atol=0.0)
+    if isinstance(model, del_msh_dlpack.NBody.Elastic):
+        torch.testing.assert_close(far[0], 2 * far[1], rtol=1e-5, atol=0.0)
+
+    # With tree approximation disabled, leaves must still apply each radius once.
+    leaves = filter(xyz, rhs, model, xyz, (tree, 0.0), radius)
+    torch.testing.assert_close(leaves, filter(xyz, rhs, model, xyz, None, radius))
 
 
 def test_spoisson_3d():

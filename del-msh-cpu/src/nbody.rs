@@ -23,11 +23,19 @@ impl NBodyModel {
     }
 
     fn eval(&self, r: &[f32; 3], rhs_j: &[f32; 3], eps: f32) -> [f32; 3] {
+        self.eval_kernel(r, rhs_j, eps, false)
+    }
+
+    fn eval_kernel(&self, r: &[f32; 3], rhs_j: &[f32; 3], eps: f32, preweighted: bool) -> [f32; 3] {
         match self {
             NBodyModel::ScreenedPoison { sqrt_lambda, .. } => {
                 let dist_squared = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
                 let r_eps = (dist_squared + eps * eps).sqrt();
-                let norm = eps / (-eps / sqrt_lambda).exp(); // normalization factor
+                let norm = if preweighted {
+                    1.
+                } else {
+                    eps / (-eps / sqrt_lambda).exp()
+                };
                 let k = norm * (-r_eps / sqrt_lambda).exp() / r_eps;
                 del_geo_core::vec3::scale(rhs_j, k)
             }
@@ -36,7 +44,7 @@ impl NBodyModel {
                 let r_eps = (r2 + eps * eps).sqrt();
                 let r_eps_inv = 1. / r_eps;
                 let r_eps3_inv = 1. / (r_eps * r_eps * r_eps);
-                let norm = eps / (1.5 * a - b);
+                let norm = (if preweighted { 1. } else { eps }) / (1.5 * a - b);
                 let coeff_i = norm * ((a - b) * r_eps_inv + 0.5 * a * eps * eps * r_eps3_inv);
                 let coeff_rr_t = norm * b * r_eps3_inv;
                 let dot_rg = r[0] * rhs_j[0] + r[1] * rhs_j[1] + r[2] * rhs_j[2];
@@ -129,12 +137,11 @@ impl Radius<'_> {
         }
     }
 
-    /// radius of an aggregated far-field tree node at world-space distance `dist_world`
-    /// from the query point
-    pub fn far_field(&self, dist_world: f32) -> f32 {
+    /// Adaptive nodes use the unregularized kernel with preweighted source sums.
+    pub fn far_field(&self, _dist_world: f32) -> f32 {
         match self {
             Radius::Fixed(rad) => *rad,
-            Radius::PerVertex(_) => dist_world * 0.001,
+            Radius::PerVertex(_) => 0.,
         }
     }
 }
@@ -175,6 +182,10 @@ pub struct Octree<'a> {
     pub onode2depth: &'a [u32],
 }
 
+/// For fixed radii, sum the original source vectors in `onode2rhs`.
+/// For per-vertex radii, weight each vector before summing by its radius
+/// (elastic) or by `radius * exp(radius / sqrt(lambda))` (screened Poisson).
+/// Leaf interactions always use the original `vtx2rhs`.
 #[allow(clippy::too_many_arguments)]
 pub fn filter_acceleration(
     model: &NBodyModel,
@@ -244,7 +255,12 @@ pub fn filter_acceleration(
             let pos_relative_world = del_geo_core::vec3::sub(pos_i_world, &pos_cog_world);
             let dist_world = del_geo_core::vec3::norm(&pos_relative_world);
             let rhs_j = &onode2rhs[j_onode];
-            let force_i = model.eval(&pos_relative_world, rhs_j, radius.far_field(dist_world));
+            let force_i = model.eval_kernel(
+                &pos_relative_world,
+                rhs_j,
+                radius.far_field(dist_world),
+                matches!(radius, Radius::PerVertex(_)),
+            );
             lhs_i[0] += force_i[0];
             lhs_i[1] += force_i[1];
             lhs_i[2] += force_i[2];

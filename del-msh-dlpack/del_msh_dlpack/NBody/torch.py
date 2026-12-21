@@ -1,3 +1,5 @@
+import math
+
 import torch
 from .. import util_torch
 import del_msh_dlpack.QuadOctTree.torch
@@ -97,8 +99,8 @@ def filter(
             None evaluates the exact sum by brute force.
         kernel_distribution_radius: float or (num_vtx,) float32 tensor - regularization radius
             eps of the kernel, either shared by all source points or one per source point.
-            With per-source-point radii and `accelerator`, an aggregated far tree node uses
-            0.1% of its distance to the query point as its radius.
+            With per-source-point radii, distant tree nodes use zero regularization.
+            Their sums include each source's radius-dependent normalization.
     Returns:
         wtx2lhs: (num_wtx, 3) float32 - filter output per query point
     No gradient flows through this function.
@@ -112,6 +114,11 @@ def filter(
     util_torch.assert_shape_dtype_device(wtx2xyz, (num_wtx, 3), torch.float32, device)
     util_torch.assert_shape_dtype_device(vtx2rhs, (num_vtx, 3), torch.float32, device)
     wtx2lhs = torch.zeros((num_wtx, 3), dtype=torch.float32, device=device)
+    if isinstance(kernel_distribution_radius, torch.Tensor):
+        util_torch.assert_shape_dtype_device(
+            kernel_distribution_radius, (num_vtx,), torch.float32, device
+        )
+        kernel_distribution_radius = kernel_distribution_radius.detach().contiguous()
 
     if accelerator is not None:
         tree = accelerator[0]
@@ -136,8 +143,15 @@ def filter(
             tree.tree2idx.onode2center, (num_onode, 3), torch.float32, device
         )
         #
+        # Only the far-field sum needs preweighting. Leaves use the original RHS.
+        node_rhs = vtx2rhs
+        if isinstance(kernel_distribution_radius, torch.Tensor):
+            weight = kernel_distribution_radius
+            if isinstance(model, NBody.ScreenedPoisson):
+                weight = weight * torch.exp(weight / math.sqrt(model.lambda_))
+            node_rhs = vtx2rhs.detach() * weight[:, None]
         idx2aggrhs = del_msh_dlpack.OffsetArray.torch.aggregate(
-            tree.idx2jdx_offset, tree.jdx2vtx, vtx2rhs
+            tree.idx2jdx_offset, tree.jdx2vtx, node_rhs
         )
         onode2aggrhs = tree.tree2idx.aggregate(idx2aggrhs)
     #
@@ -146,14 +160,9 @@ def filter(
         torch.cuda.set_device(device)
         stream_ptr = torch.cuda.current_stream(device).cuda_stream
     #
-    from .. import NBody
-
     if isinstance(kernel_distribution_radius, torch.Tensor):
-        util_torch.assert_shape_dtype_device(
-            kernel_distribution_radius, (num_vtx,), torch.float32, device
-        )
         kernel_distribution_radius = util_torch.to_dlpack_safe(
-            kernel_distribution_radius.detach().contiguous(), stream_ptr
+            kernel_distribution_radius, stream_ptr
         )
     else:
         kernel_distribution_radius = float(kernel_distribution_radius)

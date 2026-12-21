@@ -8,20 +8,23 @@
 
 // Kernel distribution radius of the source points (mirrors `del_msh_cpu::nbody::Radius`).
 // `at(j_vtx)`: radius of the `j_vtx`-th source point
-// `far_field(dist_world)`: radius of an aggregated far tree node at world-space distance `dist_world`
+// `far_field()`: regularization radius of an aggregated far tree node.
 
 // the same radius for all the source points
 struct FixedRad {
     float rad;
+    static constexpr bool preweighted_nodes = false;
     __device__ float at(uint32_t /*j_vtx*/) const { return rad; }
-    __device__ float far_field(float /*dist_world*/) const { return rad; }
+    __device__ float far_field() const { return rad; }
 };
 
 // one radius per source point
 struct PerVertexRad {
     const float* vtx2rad;
+    // The radius-dependent weights are included in onode2rhs before summation.
+    static constexpr bool preweighted_nodes = true;
     __device__ float at(uint32_t j_vtx) const { return vtx2rad[j_vtx]; }
-    __device__ float far_field(float dist_world) const { return dist_world * 0.001f; }
+    __device__ float far_field() const { return 0.f; }  // Monopole approximation with zero regularization.
 };
 
 template <typename Model, typename Radius>
@@ -97,8 +100,8 @@ __device__ void filter_acceleration(
         if( is_far ){
             const auto cg_world = mat4_col_major::transform_homogeneous(transform_unit2world, cg_unit);
             const auto rel_world = vec3::sub(pos_i_world, cg_world.data());
-            const float dist_world = vec3::norm(rel_world.data());
-            const auto res = model.eval(rel_world.data(), onode2rhs + j_onode * 3, radius.far_field(dist_world));
+            const auto res = model.eval(rel_world.data(), onode2rhs + j_onode * 3,
+                                        radius.far_field(), Radius::preweighted_nodes);
             vec3::add_inplace(lhs, res.data());
         }
         else{
@@ -139,10 +142,10 @@ public:
     }
 
     __device__
-    auto eval(const float* rel_pos, const float* rhs_j, float eps) const -> cuda::std::array<float,3> {
+    auto eval(const float* rel_pos, const float* rhs_j, float eps, bool preweighted = false) const -> cuda::std::array<float,3> {
         const float r2 = vec3::dot(rel_pos, rel_pos);
         const float r_eps = sqrtf(r2 + eps * eps);
-        const float norm = eps / __expf(-eps / sqrt_lambda);  // normalization factor
+        const float norm = preweighted ? 1.f : eps / __expf(-eps / sqrt_lambda);
         const float k = norm * __expf(-r_eps / sqrt_lambda) / r_eps;
         return vec3::scale(rhs_j, k);
     }
@@ -162,12 +165,12 @@ public:
     }
 
     __device__
-    auto eval(const float* rel_pos, const float* rhs_j, float eps) const -> cuda::std::array<float,3> {
+    auto eval(const float* rel_pos, const float* rhs_j, float eps, bool preweighted = false) const -> cuda::std::array<float,3> {
         const float r2 = vec3::dot(rel_pos, rel_pos);
         const float r_eps = sqrtf(r2 + eps * eps);
         const float r_eps_inv = 1.f / r_eps;
         const float r_eps3_inv = 1.f / (r_eps * r_eps * r_eps);
-        const float norm = eps / (1.5f * a - b);
+        const float norm = (preweighted ? 1.f : eps) / (1.5f * a - b);
         const float coeff_i = norm * ((this->a - this->b) * r_eps_inv + 0.5f * this->a * eps * eps * r_eps3_inv);
         const float coeff_rr_t = norm * this->b * r_eps3_inv;
         const float dot_rg = vec3::dot(rel_pos, rhs_j);

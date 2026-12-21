@@ -65,8 +65,12 @@ def filter_with_acceleration(
     kernel_distribution_radius: DLPackCapsule | float,
     stream_ptr: int,
 ) -> None:
-    """The radius is a number (shared by all the source points) or a per-source-point
-    array (DLPack capsule); the Rust side tells them apart."""
+    """For a shared radius, onode2rhs sums the original source vectors.
+
+    For per-source radii, weight each source before summing by its radius
+    (elastic) or radius * exp(radius / sqrt(lambda)) (screened Poisson).
+    Keep vtx2rhs unweighted for direct interactions.
+    """
     match model:
         case ScreenedPoisson(lambda_=model_param):
             from ..del_msh_dlpack import nbody_acceleration_spoisson as filter_fn

@@ -1,7 +1,7 @@
 import pytest
 import torch
 import del_msh_dlpack.TriMesh3.torch
-import del_msh_dlpack.TriMesh3_Bem.torch
+from del_msh_dlpack.TriMesh3_Bem.torch import eval_kelvinlet
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is not available")
@@ -12,10 +12,10 @@ def test_eval_kelvinlet_bruteforce_cuda():
     # points both on and off the surface
     wtx2xyz = torch.cat([vtx2xyz[::7], vtx2xyz[::11] * 1.7])
     mu, nu = 1.3, 0.3
-    wtx2lhs0 = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_bruteforce(
-        tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu
+    wtx2lhs0 = eval_kelvinlet(
+        tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu, accelerator=None
     )
-    wtx2lhs1 = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_bruteforce(
+    wtx2lhs1 = eval_kelvinlet(
         tri2vtx.cuda(), vtx2xyz.cuda(), vtx2rhs.cuda(), wtx2xyz.cuda(), mu, nu
     ).cpu()
     scale = wtx2lhs0.norm(dim=1).max().item()
@@ -30,7 +30,7 @@ def test_eval_kelvinlet_barnes_hut():
     # points both on and off the surface
     wtx2xyz = torch.cat([vtx2xyz[::7], vtx2xyz[::11] * 1.7])
     mu, nu = 1.3, 0.3
-    wtx2lhs0 = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_bruteforce(
+    wtx2lhs0 = eval_kelvinlet(
         tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu
     )
     bvhnodes, _ = del_msh_dlpack.TriMesh3.torch.make_bvhnodes_bvhnode2aabb(
@@ -39,8 +39,8 @@ def test_eval_kelvinlet_barnes_hut():
     scale = wtx2lhs0.norm(dim=1).max().item()
 
     def max_err(theta):
-        wtx2lhs1 = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_barnes_hut(
-            tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu, bvhnodes, theta
+        wtx2lhs1 = eval_kelvinlet(
+            tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu, (bvhnodes, theta)
         )
         return (wtx2lhs0 - wtx2lhs1).norm(dim=1).max().item() / scale
 
@@ -64,17 +64,17 @@ def test_eval_kelvinlet_barnes_hut_cuda():
     d_bvhnodes, _ = del_msh_dlpack.TriMesh3.torch.make_bvhnodes_bvhnode2aabb(
         d_tri2vtx, d_vtx2xyz
     )
-    wtx2lhs_exact = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_bruteforce(
+    wtx2lhs_exact = eval_kelvinlet(
         d_tri2vtx, d_vtx2xyz, d_vtx2rhs, d_wtx2xyz, mu, nu
     ).cpu()
     scale = wtx2lhs_exact.norm(dim=1).max().item()
     for theta in [0.0, 0.2, 0.5]:
         # the same BVH on CPU and GPU
-        wtx2lhs_cpu = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_barnes_hut(
-            tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu, d_bvhnodes.cpu(), theta
+        wtx2lhs_cpu = eval_kelvinlet(
+            tri2vtx, vtx2xyz, vtx2rhs, wtx2xyz, mu, nu, (d_bvhnodes.cpu(), theta)
         )
-        wtx2lhs_gpu = del_msh_dlpack.TriMesh3_Bem.torch.eval_kelvinlet_barnes_hut(
-            d_tri2vtx, d_vtx2xyz, d_vtx2rhs, d_wtx2xyz, mu, nu, d_bvhnodes, theta
+        wtx2lhs_gpu = eval_kelvinlet(
+            d_tri2vtx, d_vtx2xyz, d_vtx2rhs, d_wtx2xyz, mu, nu, (d_bvhnodes, theta)
         ).cpu()
         err_cpu = (wtx2lhs_cpu - wtx2lhs_gpu).norm(dim=1).max().item() / scale
         err_exact = (wtx2lhs_exact - wtx2lhs_gpu).norm(dim=1).max().item() / scale
