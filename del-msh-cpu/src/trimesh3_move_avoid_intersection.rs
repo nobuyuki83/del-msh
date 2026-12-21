@@ -183,22 +183,15 @@ pub fn match_vtx2xyz_while_avoid_collision(
             .map(|(v, r)| v + r)
             .collect();
         //
-        let time_max = {
-            let (intersection_pair, intersection_time) =
-                crate::trimesh3_intersection_time::search_bruteforce(
-                    edge2vtx.as_chunks::<2>().0,
-                    tri2vtx.as_chunks::<3>().0,
-                    vtx2xyz.as_chunks::<3>().0,
-                    vtx2xyz_dist.as_chunks::<3>().0,
-                    f64::EPSILON,
-                );
-            assert_eq!(intersection_pair.len(), intersection_time.len());
-            dbg!(intersection_pair.len(), intersection_time.len());
-            let time_max = intersection_time
-                .iter()
-                .fold(f64::INFINITY, |a, &b| a.min(b));
-            time_max.clamp(0., 1.)
-        };
+        let time_max = crate::trimesh3_intersection_time::first_intersection_time_with_bvh(
+            edge2vtx.as_chunks::<2>().0,
+            tri2vtx.as_chunks::<3>().0,
+            vtx2xyz.as_chunks::<3>().0,
+            vtx2xyz_dist.as_chunks::<3>().0,
+            None,
+            f64::EPSILON,
+        )
+        .unwrap_or(1.0);
 
         let mut coeff = 0.9;
         for _itr in 0..10 {
