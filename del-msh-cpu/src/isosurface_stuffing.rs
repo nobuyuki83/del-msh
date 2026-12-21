@@ -458,8 +458,8 @@ where
 /// `0.3` times the length of the shortest crossed edge. The other crossed edges get a new vertex
 /// at the crossing.
 ///
-/// Returns `(tet2vtx, vtx2xyz, vtx2is_on_surface)`. The vertices are the lattice points inside or
-/// moved onto the surface (in the order of the lattice) followed by the new vertices on the edges.
+/// Returns `(tet2vtx, vtx2xyz, vtx2is_on_surface)`. The vertices are the retained lattice points
+/// (in the order of the lattice) followed by the new vertices on the edges.
 pub fn from_lattice<Real>(
     lattice_tet2vtx: &[[usize; 4]],
     lattice_vtx2xyz: &[[Real; 3]],
@@ -513,12 +513,20 @@ where
         xyz_lat[ip] = pos;
         flag[ip] = 0;
     }
-    // output vertices: the lattice points not outside, then the points on the crossed edges
+    // Output the retained lattice points, then the points on the crossed edges.
     let mut lat2vtx = vec![usize::MAX; num_lat];
     let mut vtx2xyz = Vec::new();
     let mut vtx2is_on_surface = Vec::new();
     for ip in 0..num_lat {
         if flag[ip] == 1 {
+            continue;
+        }
+        // Clipping discards every incident tetrahedron if a warped point has no inside neighbor.
+        if flag[ip] == 0
+            && !idx2vtx[vtx2idx[ip]..vtx2idx[ip + 1]]
+                .iter()
+                .any(|&jp| flag[jp] == 2)
+        {
             continue;
         }
         lat2vtx[ip] = vtx2xyz.len();
@@ -762,4 +770,61 @@ fn test_adaptive_sphere() {
             &vtx2xyz,
         );
     }
+}
+
+#[test]
+fn test_adaptive_bunny_1k() {
+    use crate::trimesh3_proximity::{signed_distance_with_bvh, PseudoNormals};
+    // Leave a margin around the mesh in the unit cube.
+    let (tri2vtx, xyz) =
+        crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>("../asset/bunny_1k.obj", Some(0.8))
+            .unwrap();
+    let pseudo = PseudoNormals::new(&tri2vtx, &xyz);
+    let bvhnodes = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &xyz);
+    let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
+        0, &bvhnodes, &tri2vtx, &xyz, None,
+    );
+    let sdf = |points: &[[f64; 3]]| {
+        signed_distance_with_bvh(&tri2vtx, &xyz, &pseudo, &bvhnodes, &bvhnode2aabb, points)
+    };
+
+    let ndiv = 6;
+    let elen = 1.0 / ndiv as f64;
+    let level_srf = 3;
+    let (lat_tet2vtx, lat_vtx2xyz) =
+        adaptive_bcc_lattice(ndiv, elen, &[-0.5; 3], |p, width, level| {
+            if level > level_srf {
+                return false;
+            }
+            let s = sdf(std::slice::from_ref(p))[0];
+            -s < width * 3.0 && level <= level_by_distance_to_surface(s, elen, level_srf, 1)
+        });
+    let (tet2vtx, vtx2xyz, vtx2is_on_surface) =
+        from_lattice(&lat_tet2vtx, &lat_vtx2xyz, &sdf(&lat_vtx2xyz));
+
+    let (vol, boundary) = check_tet_mesh(&tet2vtx, &vtx2xyz);
+    assert!(!boundary.is_empty());
+    assert!(boundary.iter().flatten().all(|&i| vtx2is_on_surface[i]));
+    let surface: Vec<_> = vtx2xyz
+        .iter()
+        .zip(&vtx2is_on_surface)
+        .filter_map(|(&p, &on_surface)| on_surface.then_some(p))
+        .collect();
+    let elen_srf = elen / (1 << level_srf) as f64;
+    for d in sdf(&surface) {
+        assert!(d.abs() < elen_srf, "surface distance: {d}");
+    }
+    // Sum signed volumes of the triangles coned to the origin.
+    let vol_ref: f64 = tri2vtx
+        .iter()
+        .map(|&[a, b, c]| del_geo_core::tet::volume(&[0.; 3], &xyz[a], &xyz[b], &xyz[c]))
+        .sum();
+    let err = (vol - vol_ref) / vol_ref;
+    println!(
+        "bunny_1k #tet:{} #vtx:{} vol_err:{err:.2e}",
+        tet2vtx.len(),
+        vtx2xyz.len()
+    );
+    assert!(err.abs() < 0.02, "{err}");
+    write_vtk("isosurface_stuffing_adaptive_bunny_1k", &tet2vtx, &vtx2xyz);
 }
