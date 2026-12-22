@@ -133,7 +133,7 @@ def test_interpolate_linear_field_at_points():
     assert (wtx2elem[wtxo2wtx] == torch.iinfo(torch.uint32).max).all()
 
     # boundary surface of the polyhedron mesh (triangles and quads)
-    face2jdx_offset, jdx2vtx = PolyhedronMesh.extract_boundary(
+    face2jdx_offset, jdx2vtx, face2elem = PolyhedronMesh.extract_boundary(
         elem2idx_offset, idx2vtx, vtx2xyz.shape[0]
     )
     # BVH over the surface polygons (the builder works on any CSR polygon/polyhedron mesh)
@@ -152,6 +152,17 @@ def test_interpolate_linear_field_at_points():
     assert (wtxo2face.long() < face2jdx_offset.shape[0] - 1).all()
     assert ((wtxo2uv >= 0.0) & (wtxo2uv <= 1.0)).all()
 
+    wtxo2elem, wtxo2param = PolyhedronMesh.face_uv_to_elem_param(
+        elem2idx_offset,
+        idx2vtx,
+        face2jdx_offset,
+        jdx2vtx,
+        face2elem,
+        wtxo2face,
+        wtxo2uv,
+    )
+    assert torch.equal(wtxo2elem, face2elem[wtxo2face.long()])
+
     wtxo2value = PolygonMesh3.interpolate_values_at_points(
         face2jdx_offset, jdx2vtx, vtx2value, wtxo2face, wtxo2uv
     )
@@ -160,6 +171,12 @@ def test_interpolate_linear_field_at_points():
         face2jdx_offset, jdx2vtx, vtx2xyz, wtxo2face, wtxo2uv
     )
     torch.testing.assert_close(wtxo2value, linear_field(wtxo2xyz), atol=1e-5, rtol=1e-5)
+    # The same projection expressed in the owning volume element.
+    for values, expected in [(vtx2xyz, wtxo2xyz), (vtx2value, wtxo2value)]:
+        actual = PolyhedronMesh.interpolate_values_at_points(
+            elem2idx_offset, idx2vtx, values, wtxo2elem, wtxo2param
+        )
+        torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-6)
 
     if torch.cuda.is_available():
         d_wtxo2wtx = torch.nonzero(
@@ -167,11 +184,14 @@ def test_interpolate_linear_field_at_points():
         ).flatten()
         assert torch.equal(d_wtxo2wtx.cpu(), wtxo2wtx)
         d_wtxo2xyz_query = d_wtx2xyz[d_wtxo2wtx]
-        d_face2jdx_offset, d_jdx2vtx = PolyhedronMesh.extract_boundary(
+        d_face2jdx_offset, d_jdx2vtx, d_face2elem = PolyhedronMesh.extract_boundary(
             d_elem2idx_offset, d_idx2vtx, d_vtx2xyz.shape[0]
         )
         assert torch.equal(d_face2jdx_offset.cpu(), face2jdx_offset)
         assert torch.equal(d_jdx2vtx.cpu(), jdx2vtx)
+        assert d_face2elem.device == d_face2jdx_offset.device
+        assert d_face2elem.dtype == torch.uint32
+        assert torch.equal(d_face2elem.cpu(), face2elem)
         d_bvhnodefs, d_bvhnodef2aabb = PolyhedronMesh.make_bvhnodes_bvhnode2aabb(
             d_face2jdx_offset, d_jdx2vtx, d_vtx2xyz
         )
@@ -182,6 +202,17 @@ def test_interpolate_linear_field_at_points():
         )
         assert torch.equal(d_wtxo2face.cpu(), wtxo2face)
         torch.testing.assert_close(d_wtxo2uv.cpu(), wtxo2uv, atol=1e-6, rtol=1e-6)
+        d_wtxo2elem, d_wtxo2param = PolyhedronMesh.face_uv_to_elem_param(
+            d_elem2idx_offset,
+            d_idx2vtx,
+            d_face2jdx_offset,
+            d_jdx2vtx,
+            d_face2elem,
+            d_wtxo2face,
+            d_wtxo2uv,
+        )
+        assert torch.equal(d_wtxo2elem.cpu(), wtxo2elem)
+        torch.testing.assert_close(d_wtxo2param.cpu(), wtxo2param, atol=1e-6, rtol=1e-6)
         d_wtxo2value = PolygonMesh3.interpolate_values_at_points(
             d_face2jdx_offset, d_jdx2vtx, d_vtx2value, d_wtxo2face, d_wtxo2uv
         )
@@ -190,6 +221,62 @@ def test_interpolate_linear_field_at_points():
         )
         torch.testing.assert_close(d_wtxo2value.cpu(), wtxo2value, atol=1e-6, rtol=1e-6)
         torch.testing.assert_close(d_wtxo2xyz.cpu(), wtxo2xyz, atol=1e-6, rtol=1e-6)
+        for values, expected in [(d_vtx2xyz, d_wtxo2xyz), (d_vtx2value, d_wtxo2value)]:
+            actual = PolyhedronMesh.interpolate_values_at_points(
+                d_elem2idx_offset, d_idx2vtx, values, d_wtxo2elem, d_wtxo2param
+            )
+            torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
+)
+def test_face_uv_to_elem_param(device):
+    # Separate elements expose every face of a tet, pyramid, prism and hex.
+    elem2idx_offset = torch.tensor([0, 4, 9, 15, 23], dtype=torch.uint32, device=device)
+    idx2vtx = torch.arange(22, -1, -1, device=device).to(torch.uint32)
+    face2jdx_offset, jdx2vtx, face2elem = PolyhedronMesh.extract_boundary(
+        elem2idx_offset, idx2vtx, 23
+    )
+    assert face2elem.numel() == 4 + 5 + 5 + 6
+    samples = torch.tensor(
+        [[0.2, 0.3], [0.01, 0.05], [0.25, 0.75], [0, 0], [1, 0], [0, 1]], device=device
+    )
+    faces = torch.arange(face2elem.numel(), device=device).repeat_interleave(
+        len(samples)
+    )
+    wtx2face = torch.cat([faces, faces.new_tensor([0xFFFFFFFF])]).to(torch.uint32)
+    wtx2uv = torch.cat([samples.repeat(face2elem.numel(), 1), samples[:1]])
+    mesh = elem2idx_offset, idx2vtx, face2jdx_offset, jdx2vtx, face2elem
+    wtx2elem, wtx2param = PolyhedronMesh.face_uv_to_elem_param(*mesh, wtx2face, wtx2uv)
+    assert torch.equal(wtx2elem[:-1].long(), face2elem.long()[faces])
+    assert (wtx2param.abs() <= 1).all()
+    assert wtx2elem[-1].item() == 0xFFFFFFFF
+    assert (wtx2param[-1] == 0).all()
+
+    # One-hot values compare every shape function, including at the pyramid apex.
+    values = torch.eye(23, device=device)
+    surface = PolygonMesh3.interpolate_values_at_points(
+        face2jdx_offset, jdx2vtx, values, wtx2face, wtx2uv
+    )
+    volume = PolyhedronMesh.interpolate_values_at_points(
+        elem2idx_offset, idx2vtx, values, wtx2elem, wtx2param
+    )
+    torch.testing.assert_close(volume, surface, atol=1e-6, rtol=1e-6)
+
+    # Face 5 is the pyramid side (0, 1, 4). Halfway across it, r stays
+    # at 0.5 even one float32 step below the apex.
+    delta = 2**-24
+    _, near_apex = PolyhedronMesh.face_uv_to_elem_param(
+        *mesh, wtx2face.new_tensor([5]), wtx2uv.new_tensor([[delta / 2, 1 - delta]])
+    )
+    torch.testing.assert_close(near_apex, wtx2uv.new_tensor([[0.5, 0, 1 - delta]]))
+
+    empty_elem, empty_param = PolyhedronMesh.face_uv_to_elem_param(
+        *mesh, wtx2face[:0], wtx2uv[:0]
+    )
+    assert empty_elem.shape == (0,)
+    assert empty_param.shape == (0, 3)
 
 
 @pytest.mark.parametrize(
@@ -256,11 +343,22 @@ def test_extract_boundary_encloses_volume():
     elem2idx_offset, idx2vtx, vtx2xyz, _, _, _ = (
         make_subdivided_mesh_with_linear_field()
     )
-    face2jdx_offset, jdx2vtx = PolyhedronMesh.extract_boundary(
+    face2jdx_offset, jdx2vtx, face2elem = PolyhedronMesh.extract_boundary(
         elem2idx_offset, idx2vtx, vtx2xyz.shape[0]
     )
     face2nnode = face2jdx_offset[1:].long() - face2jdx_offset[:-1].long()
     assert ((face2nnode == 3) | (face2nnode == 4)).all()
+    assert face2elem.shape == face2nnode.shape
+    assert face2elem.dtype == torch.uint32
+    # Every vertex of a boundary face must belong to its input element.
+    elem_offsets, vertices = elem2idx_offset.tolist(), idx2vtx.tolist()
+    face_offsets, corners = face2jdx_offset.tolist(), jdx2vtx.tolist()
+    for i_face, i_elem in enumerate(face2elem.tolist()):
+        assert 0 <= i_elem < len(elem_offsets) - 1
+        face = corners[face_offsets[i_face] : face_offsets[i_face + 1]]
+        element = vertices[elem_offsets[i_elem] : elem_offsets[i_elem + 1]]
+        assert set(face).issubset(element)
+
     # fan-triangulate the polygons, then check the surface is closed and consistently
     # oriented: by the divergence theorem it encloses the total volume of the elements
     idx0 = face2jdx_offset[:-1].long()

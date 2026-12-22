@@ -194,6 +194,88 @@ def search_elem_contain_points(
     return wtx2elem, wtx2param
 
 
+def _index_uint32(values, indices):
+    # CUDA cannot index uint32 directly. Convert only the selected entries to long.
+    return values.view(torch.int32)[indices].view(torch.uint32).long()
+
+
+def _gather_vertices(offsets, vertices, rows, width):
+    """Gather selected CSR rows, padding unused local vertices with -1."""
+    start = _index_uint32(offsets, rows)
+    end = _index_uint32(offsets, rows + 1)
+    indices = start[:, None] + torch.arange(width, device=rows.device)
+    padding = indices >= end[:, None]
+    result = _index_uint32(vertices, indices.masked_fill(padding, 0))
+    return result.masked_fill_(padding, -1), end - start
+
+
+def face_uv_to_elem_param(
+    elem2idx_offset: torch.Tensor,
+    idx2vtx: torch.Tensor,
+    face2jdx_offset: torch.Tensor,
+    jdx2vtx: torch.Tensor,
+    face2elem: torch.Tensor,
+    wtx2face: torch.Tensor,
+    wtx2uv: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Map boundary points to their owning elements and 3D local coordinates.
+
+    Pass the volume connectivity, the three arrays from extract_boundary, and
+    the face indices and UVs from PolygonMesh3.find_nearest_bruteforce.
+    Returns uint32 element indices and (num_wtx, 3) float32 coordinates for
+    interpolate_values_at_points. Missing faces give uint32 max and zero coordinates.
+    """
+    device = elem2idx_offset.device
+    num_face = face2elem.numel()
+    num_wtx = wtx2face.numel()
+    for array in (elem2idx_offset, idx2vtx, jdx2vtx, face2elem, wtx2face):
+        util_torch.assert_shape_dtype_device(
+            array, (array.numel(),), torch.uint32, device
+        )
+    util_torch.assert_shape_dtype_device(
+        face2jdx_offset, (num_face + 1,), torch.uint32, device
+    )
+    util_torch.assert_shape_dtype_device(wtx2uv, (num_wtx, 2), torch.float32, device)
+
+    invalid = torch.iinfo(torch.uint32).max
+    if num_face == 0 or num_wtx == 0:
+        return torch.full_like(wtx2face, invalid), wtx2uv.new_zeros((num_wtx, 3))
+
+    face = wtx2face.long()
+    missing = face >= num_face
+    face = face.masked_fill(missing, 0)
+    elem = _index_uint32(face2elem, face)
+    face_vtx, num_corner = _gather_vertices(face2jdx_offset, jdx2vtx, face, 4)
+    elem_vtx, num_node = _gather_vertices(elem2idx_offset, idx2vtx, elem, 8)
+
+    # Transfer face weights to the corresponding local nodes, respecting winding.
+    u, v = wtx2uv.unbind(dim=1)
+    # On pyramid sides v is the apex weight. Subtract it first to preserve
+    # the small remaining base weight when v is close to one.
+    tri = torch.stack([(1 - v - u).clamp_min(0), u, v, torch.zeros_like(u)], dim=1)
+    quad = torch.stack([(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v], dim=1)
+    face_weights = torch.where((num_corner == 3)[:, None], tri, quad)
+    matches = elem_vtx[:, :, None] == face_vtx[:, None, :]
+    weights = (matches * face_weights[:, None, :]).sum(dim=2)
+    w0, w1, w2, w3, w4, w5, w6, w7 = weights.unbind(dim=1)
+
+    # Invert the element shape functions on the boundary. Pyramid base weights
+    # include a factor of (1 - t). At the apex choose (r, s) = (0, 0).
+    base = w0 + w1 + w2 + w3
+    base = base.masked_fill(base == 0, 1)
+    pyramid = torch.stack([(w1 + w2) / base, (w2 + w3) / base, w4], dim=1)
+    prism = torch.stack([w1 + w4, w2 + w5, w3 + w4 + w5], dim=1)
+    hex_unit = torch.stack(
+        [w1 + w2 + w5 + w6, w2 + w3 + w6 + w7, w4 + w5 + w6 + w7], dim=1
+    )
+    param = torch.where((num_node == 4)[:, None], weights[:, :3], pyramid)
+    param = torch.where((num_node == 6)[:, None], prism, param)
+    param = torch.where((num_node == 8)[:, None], 2 * hex_unit - 1, param)
+    # Summing the weights of a whole face can overshoot one by roundoff.
+    param.clamp_max_(1).masked_fill_(missing[:, None], 0)
+    return elem.masked_fill_(missing, invalid).to(torch.uint32), param
+
+
 def interpolate_values_at_points(
     elem2idx_offset: torch.Tensor,
     idx2vtx: torch.Tensor,
@@ -208,7 +290,8 @@ def interpolate_values_at_points(
         idx2vtx: (num_idx,) uint32 - concatenated vertex indices
         vtx2value: (num_vtx, num_value_dim) float32 - per-vertex values to interpolate
         wtx2elem: (num_wtx,) uint32 - element index per query (u32::MAX if outside mesh)
-        wtx2param: (num_wtx, 3) float32 - parametric coords from search_elem_contain_points
+        wtx2param: (num_wtx, 3) float32 - local coordinates from search_elem_contain_points
+                   or face_uv_to_elem_param
     Returns:
         wtx2value: (num_wtx, num_value_dim) float32 - interpolated values (0 for outside points)
     """
@@ -312,10 +395,12 @@ def _extract_boundary_cuda(elem2idx_offset: torch.Tensor, idx2vtx: torch.Tensor)
     _, inverse, counts = torch.unique(
         faces.sort(dim=1).values, dim=0, return_inverse=True, return_counts=True
     )
-    boundary = faces[counts[inverse] == 1]
+    is_boundary = counts[inverse] == 1
+    boundary = faces[is_boundary]
+    face2elem = elem[is_boundary].to(torch.uint32)
     valid = boundary >= 0
     face_offsets = torch.cat([offsets.new_zeros(1), valid.sum(dim=1).cumsum(0)])
-    return face_offsets.to(torch.uint32), boundary[valid].to(torch.uint32)
+    return face_offsets.to(torch.uint32), boundary[valid].to(torch.uint32), face2elem
 
 
 def extract_boundary(
@@ -333,6 +418,7 @@ def extract_boundary(
     Returns:
         face2idx_offset: (num_face+1,) uint32 - CSR offset array of the surface polygons
         idx2vtx: (num_face_idx,) uint32 - concatenated vertex indices of the surface polygons
+        face2elem: (num_face,) uint32 - zero-based input element index for each face
     """
     num_elem = elem2idx_offset.shape[0] - 1
     num_idx = idx2vtx.shape[0]
@@ -346,7 +432,7 @@ def extract_boundary(
         return _extract_boundary_cuda(elem2idx_offset, idx2vtx)
     from .. import PolyhedronMesh
 
-    cap0, cap1 = PolyhedronMesh.extract_boundary(
+    cap0, cap1, cap2 = PolyhedronMesh.extract_boundary(
         util_torch.to_dlpack_safe(elem2idx_offset, 0),
         util_torch.to_dlpack_safe(idx2vtx, 0),
         num_vtx,
@@ -355,4 +441,5 @@ def extract_boundary(
     return (
         torch.from_dlpack(_CapsuleAsDLPack(cap0)),
         torch.from_dlpack(_CapsuleAsDLPack(cap1)),
+        torch.from_dlpack(_CapsuleAsDLPack(cap2)),
     )

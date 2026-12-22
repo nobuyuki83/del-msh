@@ -729,9 +729,26 @@ where
     INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
     usize: AsPrimitive<INDEX>,
 {
+    let (offsets, vertices, _) =
+        extract_boundary_with_face2elem(elem2idx_offset, idx2vtx, elem2jdx_offset, jdx2elem);
+    (offsets, vertices)
+}
+
+/// Like [`extract_boundary`], also returning the input element index for each boundary face.
+pub fn extract_boundary_with_face2elem<INDEX>(
+    elem2idx_offset: &[INDEX],
+    idx2vtx: &[INDEX],
+    elem2jdx_offset: &[INDEX],
+    jdx2elem: &[INDEX],
+) -> (Vec<INDEX>, Vec<INDEX>, Vec<INDEX>)
+where
+    INDEX: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: AsPrimitive<INDEX>,
+{
     let num_elem = elem2idx_offset.len() - 1;
     let mut oelem2ldx = vec![INDEX::zero(); 1];
     let mut ldx2vtx = Vec::<INDEX>::new();
+    let mut face2elem = Vec::new();
     for i_elem in 0..num_elem {
         let num_noel: usize = (elem2idx_offset[i_elem + 1] - elem2idx_offset[i_elem]).as_();
         let num_face: usize = (elem2jdx_offset[i_elem + 1] - elem2jdx_offset[i_elem]).as_();
@@ -743,13 +760,14 @@ where
             let nofa = node_in_face(num_noel, i_face);
             let num_nofa: INDEX = nofa.len().as_();
             oelem2ldx.push(*oelem2ldx.last().unwrap() + num_nofa);
+            face2elem.push(i_elem.as_());
             nofa.iter().for_each(|i_node| {
                 let i_vtx = idx2vtx[elem2idx_offset[i_elem].as_() + i_node];
                 ldx2vtx.push(i_vtx);
             });
         }
     }
-    (oelem2ldx, ldx2vtx)
+    (oelem2ldx, ldx2vtx, face2elem)
 }
 
 pub fn extract_quad_face<INDEX>(

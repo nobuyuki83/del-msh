@@ -399,7 +399,7 @@ fn polyhedron_mesh_subdivide(
 }
 
 /// Extract the boundary surface of a mixed polyhedron mesh as a polygon mesh.
-/// Returns two dlpack capsules: (face2idx_offset, idx2vtx) of the surface polygons.
+/// Returns DLPack capsules for the face offsets, vertex indices and owning element indices.
 #[pyfunction]
 fn polyhedron_mesh_extract_boundary(
     py: Python<'_>,
@@ -407,7 +407,7 @@ fn polyhedron_mesh_extract_boundary(
     idx2vtx: &Bound<'_, PyAny>,
     num_vtx: usize,
     #[allow(unused_variables)] stream_ptr: u64,
-) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
+) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
     let elem2idx_offset = get_tensor(elem2idx_offset)?;
     let idx2vtx = get_tensor(idx2vtx)?;
     //
@@ -430,18 +430,20 @@ fn polyhedron_mesh_extract_boundary(
                 &vtx2kdx_offset,
                 &kdx2elem,
             );
-            let (face2ldx_offset, ldx2vtx) = del_msh_cpu::polyhedron_mesh::extract_boundary(
-                elem2idx_offset,
-                idx2vtx,
-                &elem2jdx_offset,
-                &jdx2elem,
-            );
+            let (face2ldx_offset, ldx2vtx, face2elem) =
+                del_msh_cpu::polyhedron_mesh::extract_boundary_with_face2elem(
+                    elem2idx_offset,
+                    idx2vtx,
+                    &elem2jdx_offset,
+                    &jdx2elem,
+                );
             let num_face = face2ldx_offset.len() - 1;
             let num_ldx = ldx2vtx.len();
             let cap0 =
                 del_dlpack::make_capsule_from_vec(py, vec![num_face as i64 + 1], face2ldx_offset);
             let cap1 = del_dlpack::make_capsule_from_vec(py, vec![num_ldx as i64], ldx2vtx);
-            Ok((cap0, cap1))
+            let cap2 = del_dlpack::make_capsule_from_vec(py, vec![num_face as i64], face2elem);
+            Ok((cap0, cap1, cap2))
         }
         _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "only CPU is supported",
