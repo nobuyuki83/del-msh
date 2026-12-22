@@ -23,7 +23,7 @@ fn gen_fatbin(src: &Path, out_dir: &Path, include_dir: &[&Path]) {
     dbg!(src.exists());
 
     // よく使うSM + 将来用PTXを入れた一例（調整してOK）
-    let mut args: Vec<String> = vec!(
+    let mut args: Vec<String> = vec![
         "-fatbin".to_string(),
         src.to_str().unwrap().to_string(),
         "-o".to_string(),
@@ -34,8 +34,8 @@ fn gen_fatbin(src: &Path, out_dir: &Path, include_dir: &[&Path]) {
         "-gencode=arch=compute_86,code=sm_86".to_string(),
         "-gencode=arch=compute_89,code=sm_89".to_string(),
         "-gencode=arch=compute_89,code=compute_89".to_string(), // PTXフォールバック
-                                                    // 追加で -use_fast_math や -lineinfo なども可
-    );
+                                                                // 追加で -use_fast_math や -lineinfo なども可
+    ];
 
     // Match Rust's float operations when deciding between equally close faces.
     if name == "polygon_mesh3" {
@@ -73,7 +73,6 @@ fn main() {
 
     fs::create_dir_all(&out_dir).unwrap();
 
-
     //let path_out_dir = std::path::Path::new(&path_out_dir).join("cpp_headers").join("del_geo");
     let geo_out_dir = std::path::Path::new(&out_dir).join("del_geo");
     // dbg!(&path_out_dir);
@@ -87,7 +86,7 @@ fn main() {
         let e = e.unwrap();
         if e.file_type().is_file() && e.path().extension().and_then(|s| s.to_str()) == Some("cu") {
             //gen_fatbin(e.path(), &out_dir, &vec!());
-            gen_fatbin(e.path(), &out_dir, &vec!(out_dir.as_path()));
+            gen_fatbin(e.path(), &out_dir, &vec![out_dir.as_path()]);
             let stem = e.path().file_stem().unwrap().to_string_lossy().to_string();
             items.push(stem);
         }
