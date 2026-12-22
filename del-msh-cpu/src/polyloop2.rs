@@ -79,6 +79,35 @@ where
     Some((pos_outside_min, pos_inside_min))
 }
 
+#[test]
+fn test_maximum_penetration_of_included_point2s() {
+    use del_geo_core::edge2::length;
+
+    let outside = from_circle(0.8, 32);
+    let inside = [[0., 0.], [0.5, 0.], [0.5, 0.1], [0., 0.1]];
+    assert_eq!(
+        maximum_penetration_of_included_point2s(&outside, &inside),
+        None
+    );
+
+    // Drag the rectangle to the right. Both right corners protrude, the upper one farther.
+    let mut moved = inside.map(|[x, y]| [x + 0.4, y]);
+    let (boundary, point) = maximum_penetration_of_included_point2s(&outside, &moved).unwrap();
+    assert_eq!(point, moved[2]);
+    // The first polygon edge has outward normal at half the angular step.
+    let (sin, cos) = (std::f32::consts::PI / 32.).sin_cos();
+    let depth = (point[0] - 0.8) * cos + point[1] * sin;
+    let expected = [point[0] - depth * cos, point[1] - depth * sin];
+    assert!(length(&boundary, &expected) < 1.0e-6);
+
+    // Drag just the lower corner farther out. Its nearest point is now a polygon vertex.
+    moved[1] = [1., 0.];
+    let (boundary, point) = maximum_penetration_of_included_point2s(&outside, &moved).unwrap();
+    assert_eq!(point, moved[1]);
+    assert!(length(&boundary, &[0.8, 0.]) < 1.0e-6);
+    assert!((length(&boundary, &point) - 0.2).abs() < 1.0e-6);
+}
+
 /// area
 pub fn area<T>(vtx2xy: &[[T; 2]]) -> T
 where

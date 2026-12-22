@@ -61,3 +61,123 @@ where
     }
     img
 }
+
+#[cfg(test)]
+mod tests {
+    use super::render_texture_from_pix2tri;
+    use crate::grid2::Interpolation::{Bilinear, Nearest};
+    use del_geo_core::mat4_col_major;
+
+    #[test]
+    fn test_texture_interpolation() {
+        // The center ray hits with barycentric weights (1/4, 1/4, 1/2).
+        // UV (1/8, 5/8) maps to (1/4, 3/4) in the 2x2 texture.
+        let texture = [
+            1., 0., 0., 0., 1., 0., // red, green
+            0., 0., 1., 1., 1., 1., // blue, white
+        ];
+        let render = |interpolation| {
+            render_texture_from_pix2tri(
+                (1, 1),
+                &mat4_col_major::from_identity(),
+                &[[0, 1, 2]],
+                &[[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]],
+                &[[0., 0.5], [0.5, 0.5], [0., 0.75]],
+                &[0usize],
+                (2, 2),
+                &texture,
+                &interpolation,
+            )
+        };
+        assert_eq!(render(Nearest), [0., 0., 1.]);
+        assert_eq!(render(Bilinear), [0.375, 0.25, 0.75]);
+    }
+
+    #[test]
+    fn test_raycast_trimesh3() -> anyhow::Result<()> {
+        let (tri2vtx, vtx2xyz, vtx2uv) = {
+            let mut obj = crate::io_wavefront_obj::WavefrontObj::<usize, f32>::new();
+            obj.load("../asset/spot/spot_triangulated.obj")?;
+            let (tri2vtx, xyz, uv) = obj.unified_xyz_uv_as_trimesh();
+            assert_eq!(xyz.len(), uv.len());
+            assert_eq!(tri2vtx.len() * 3, obj.idx2vtx_xyz.len());
+            for (i, &v) in tri2vtx.as_flattened().iter().enumerate() {
+                assert_eq!(xyz[v], obj.vtx2xyz[obj.idx2vtx_xyz[i]]);
+                assert_eq!(uv[v], obj.vtx2uv[obj.idx2vtx_uv[i]]);
+            }
+            (tri2vtx, xyz, uv)
+        };
+        let img_shape = (448, 448);
+        let projection = mat4_col_major::camera_perspective_blender(1., 24., 0.5, 3., true);
+        let modelview = mat4_col_major::camera_external_blender(&[0., 0., 2.], 0., 0., 0.);
+        let world2ndc = mat4_col_major::mult_mat_col_major(&projection, &modelview);
+        let ndc2world = mat4_col_major::try_inverse(&world2ndc).unwrap();
+        let nodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+        let boxes =
+            crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(0, &nodes, &tri2vtx, &vtx2xyz, None);
+        let mut pix2tri = vec![usize::MAX; img_shape.0 * img_shape.1];
+        crate::pix2tri::pix2tri_by_raycast(
+            &mut pix2tri,
+            &tri2vtx,
+            &vtx2xyz,
+            &nodes,
+            &boxes,
+            img_shape,
+            &ndc2world,
+        );
+        assert!(pix2tri.contains(&usize::MAX));
+        assert!(pix2tri.iter().any(|&i| i < tri2vtx.len()));
+
+        let out = std::path::Path::new("../target/out_del_msh_cpu");
+        std::fs::create_dir_all(out)?;
+        let normals = crate::pix2nrm::render_normalmap_from_pix2tri(
+            img_shape, &modelview, &tri2vtx, &vtx2xyz, &pix2tri,
+        );
+        let mut depth = vec![0.; pix2tri.len()];
+        crate::pix2depth::render_depth_bvh(
+            img_shape, &mut depth, &ndc2world, &tri2vtx, &vtx2xyz, &nodes, &boxes,
+        );
+        for (i, &tri) in pix2tri.iter().enumerate() {
+            let rgb = &normals[3 * i..3 * i + 3];
+            if tri == usize::MAX {
+                assert_eq!(rgb, &[0.; 3]);
+                assert_eq!(depth[i], 0.);
+            } else {
+                let norm_sq: f32 = rgb.iter().map(|x| (2. * x - 1.).powi(2)).sum();
+                assert!((norm_sq - 1.).abs() < 1.0e-5);
+                assert!(depth[i] > 0. && depth[i] <= 1.);
+            }
+        }
+        del_canvas::write_png_from_float_image(
+            out.join("05_trimesh3_normalmap.png"),
+            img_shape,
+            3,
+            &normals,
+        )?;
+        del_canvas::write_png_from_float_image(
+            out.join("05_trimesh3_depth.png"),
+            img_shape,
+            1,
+            &depth,
+        )?;
+
+        let (texture, tex_shape, channels) =
+            del_canvas::load_image_as_float_array("../asset/spot/spot_texture.png")?;
+        assert_eq!(channels, 3);
+        for (mode, name) in [(Nearest, "nearest"), (Bilinear, "bilinear")] {
+            let rgb = render_texture_from_pix2tri(
+                img_shape, &ndc2world, &tri2vtx, &vtx2xyz, &vtx2uv, &pix2tri, tex_shape, &texture,
+                &mode,
+            );
+            assert!(rgb.iter().all(|x| x.is_finite()));
+            assert!(rgb.iter().any(|&x| x > 0.));
+            del_canvas::write_png_from_float_image(
+                out.join(format!("05_trimesh3_texture_{name}.png")),
+                img_shape,
+                3,
+                &rgb,
+            )?;
+        }
+        Ok(())
+    }
+}

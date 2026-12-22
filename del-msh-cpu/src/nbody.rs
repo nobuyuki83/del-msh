@@ -333,3 +333,156 @@ pub fn filter_acceleration(
         );
     }
 }
+
+#[test]
+fn test_screened_poisson_with_duplicate_points() -> anyhow::Result<()> {
+    use crate::quad_oct_tree;
+    use del_geo_core::{mat4_col_major, vec3::Vec3};
+    use rand::{RngExt, SeedableRng};
+
+    let vtx2xyz = {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+        let mut xyz: Vec<[f32; 3]> = (0..1000)
+            .map(|_| {
+                [
+                    3.0 * rng.random::<f32>() - 1.0,
+                    5.0 * rng.random::<f32>() - 2.0,
+                    2.0 * rng.random::<f32>() - 3.0,
+                ]
+            })
+            .collect();
+        // Repeated positions share a Morton code but have independent source vectors.
+        for _ in 0..500 {
+            let i = 3 * rng.random_range(0..xyz.len() / 3);
+            xyz.extend_from_within(i..i + 3);
+        }
+        xyz
+    };
+    let num_vtx = vtx2xyz.len();
+    let vtx2rhs: Vec<[f32; 3]> = {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+        (0..num_vtx)
+            .map(|_| std::array::from_fn(|_| rng.random::<f32>() * 2.0 - 1.0))
+            .collect()
+    };
+    let model = NBodyModel::screened_poisson(10.0);
+    let radius = Radius::Fixed(1.0e-3);
+    let mut direct = vec![[0.; 3]; num_vtx];
+    filter_bruteforce(&model, &vtx2xyz, &mut direct, &vtx2xyz, &vtx2rhs, radius);
+
+    let accelerated = {
+        let world2unit = mat4_col_major::from_aabb3_fit_into_unit_preserve_asp(
+            &crate::vtx2xyz::aabb3(&vtx2xyz, 0.),
+        );
+        let (jdx2vtx, idx2morton, idx2jdx_offset) = {
+            let mut jdx2vtx = vec![0u32; num_vtx];
+            let mut morton = vec![0u32; num_vtx];
+            let mut vtx2morton = vec![0u32; num_vtx];
+            crate::mortons::sorted_morten_code3(
+                &mut jdx2vtx,
+                &mut morton,
+                &mut vtx2morton,
+                &vtx2xyz,
+                &world2unit,
+            );
+            let mut jdx2idx = vec![0u32; num_vtx];
+            crate::array1d::unique_for_sorted_array(&morton, &mut jdx2idx);
+            morton.dedup();
+            assert!(morton.len() < num_vtx);
+            let mut offsets = vec![0u32; morton.len() + 1];
+            crate::map_idx::inverse(&jdx2idx, &mut offsets);
+            (jdx2vtx, morton, offsets)
+        };
+        let max_depth = 10;
+        let (onodes, onode2center, onode2depth, idx2onode, idx2center) =
+            quad_oct_tree::construct_octree(&idx2morton, max_depth);
+        quad_oct_tree::check_octree_vtx2xyz(
+            &vtx2xyz,
+            &world2unit,
+            &idx2jdx_offset,
+            &jdx2vtx,
+            &idx2onode,
+            &idx2center,
+            max_depth,
+            &onode2center,
+            &onode2depth,
+        );
+        let mut onode2gcunit = vec![[0.; 3]; onodes.len()];
+        quad_oct_tree::onode2gcuint_for_octree(
+            &idx2jdx_offset,
+            &jdx2vtx,
+            &idx2onode,
+            &vtx2xyz,
+            &world2unit,
+            onodes.as_flattened(),
+            &mut onode2gcunit,
+        );
+        // The root centroid must include every copy of a repeated point.
+        let centroid = vtx2xyz
+            .iter()
+            .fold([0.; 3], |sum, p| sum.add(p))
+            .scale(1. / num_vtx as f32);
+        let (center_unit, _) = centroid.transform_homogeneous(&world2unit).unwrap();
+        assert!(center_unit.sub(&onode2gcunit[0]).norm() < 1.0e-6);
+
+        let mut onode2rhs = vec![[0.; 3]; onodes.len()];
+        quad_oct_tree::aggregate_with_map(
+            &idx2jdx_offset,
+            3,
+            &jdx2vtx,
+            &vtx2rhs,
+            &idx2onode,
+            &onodes,
+            &mut onode2rhs,
+        );
+        let mut lhs = vec![[0.; 3]; num_vtx];
+        filter_acceleration(
+            &model,
+            &vtx2xyz,
+            &vtx2rhs,
+            &vtx2xyz,
+            &mut lhs,
+            &world2unit,
+            Octree {
+                onodes: &onodes,
+                onode2center: &onode2center,
+                onode2depth: &onode2depth,
+            },
+            &idx2jdx_offset,
+            &jdx2vtx,
+            &onode2gcunit,
+            &onode2rhs,
+            0.3,
+            radius,
+        );
+        lhs
+    };
+
+    // Relative infinity-norm error over all points and vector components.
+    let mut max_error = 0f32;
+    let mut scale = 0f32;
+    for (&a, &b) in direct.as_flattened().iter().zip(accelerated.as_flattened()) {
+        assert!(a.is_finite() && b.is_finite());
+        max_error = max_error.max((a - b).abs());
+        scale = scale.max(a.abs());
+    }
+    let relative_error = max_error / scale;
+    println!("max error = {max_error:e}, scale = {scale:e}, relative error = {relative_error:e}");
+    assert!(
+        relative_error < 0.006,
+        "relative error = {relative_error:e}"
+    );
+
+    let out = std::path::Path::new("../target/out_del_msh_cpu");
+    std::fs::create_dir_all(out)?;
+    let edges: Vec<_> = (0..num_vtx).map(|i| [2 * i, 2 * i + 1]).collect();
+    for (name, field) in [("green1b.obj", &direct), ("green1c.obj", &accelerated)] {
+        let xyz: Vec<_> = vtx2xyz
+            .iter()
+            .zip(field)
+            .flat_map(|(p, v)| [*p, p.add(v)])
+            .collect();
+        crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(out.join(name), &edges, &xyz)?;
+    }
+    Ok(())
+}
