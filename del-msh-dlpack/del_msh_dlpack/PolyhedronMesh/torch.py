@@ -94,6 +94,12 @@ def make_elem2centroid(
 def make_bvhnodes_bvhnode2aabb(
     elem2idx_offset: torch.Tensor, idx2vtx: torch.Tensor, vtx2xyz: torch.Tensor
 ):
+    """Build a BVH for a CSR polygon surface or polyhedral volume.
+
+    Return (parent, left, right) nodes and their (min_xyz, max_xyz) boxes.
+    The root is node 0. A leaf stores the element index in left and uint32
+    max in right. An empty mesh returns zero nodes and zero boxes.
+    """
     num_vtx = vtx2xyz.shape[0]
     num_elem = elem2idx_offset.shape[0] - 1
     num_idx = idx2vtx.shape[0]
@@ -111,6 +117,15 @@ def make_bvhnodes_bvhnode2aabb(
         torch.cuda.set_device(device)
         stream_ptr = torch.cuda.current_stream(device).cuda_stream
     #
+    # Empty meshes and single leaves need no Morton tree construction.
+    if num_elem == 0:
+        return elem2idx_offset.new_empty((0, 3)), vtx2xyz.new_empty((0, 6))
+    if num_elem == 1:
+        sentinel = torch.iinfo(torch.uint32).max
+        nodes = elem2idx_offset.new_tensor([[sentinel, 0, sentinel]])
+        points = vtx2xyz[idx2vtx.long()]
+        return nodes, torch.cat((points.amin(dim=0), points.amax(dim=0))).reshape(1, 6)
+
     elem2centroid = make_elem2centroid(elem2idx_offset, idx2vtx, vtx2xyz)
     from ..Mat44.torch import from_fit_vtx2xyz_into_unit_cube
 
@@ -119,12 +134,14 @@ def make_bvhnodes_bvhnode2aabb(
     from ..Mortons.torch import make_vtx2morton_from_vtx2co
 
     elem2morton = make_vtx2morton_from_vtx2co(elem2centroid, transform_co2unit)
-    from ..Array1D.torch import argsort
-
-    idx2elem, idx2morton = argsort(elem2morton)
+    # 3D Morton codes use 30 bits. Sort as int32 on the current CUDA stream
+    # and preserve face order for duplicate keys on both devices.
+    idx2morton, idx2elem = torch.sort(elem2morton.view(torch.int32), stable=True)
     from ..Mortons.torch import make_bvhnodes_from_sorted_mortons
 
-    node2elem_btree = make_bvhnodes_from_sorted_mortons(idx2elem, idx2morton)
+    node2elem_btree = make_bvhnodes_from_sorted_mortons(
+        idx2elem.to(torch.uint32), idx2morton.view(torch.uint32)
+    )
     num_node = node2elem_btree.shape[0]
     #
     node2aabb = torch.empty((num_node, 6), dtype=torch.float32, device=device)
@@ -211,8 +228,9 @@ def search_elem_nearest(
     Takes the same inputs as search_elem_contain_points, including the volume BVH.
     Returns element indices (N,) uint32 and local coordinates (N, 3) float32 in
     query order. Outside points use the element owning the nearest boundary face
-    and the local coordinates of the projection in that element. An empty mesh
-    returns uint32 max and zero coordinates for every query.
+    and the local coordinates of the projection in that element. A boundary
+    BVH is built only when there are outside points. An empty mesh returns
+    uint32 max and zero coordinates for every query.
     """
     wtx2elem, wtx2param = search_elem_contain_points(
         elem2idx_offset, idx2vtx, vtx2xyz, node2elem_btree, node2aabb, wtx2xyz
@@ -223,13 +241,16 @@ def search_elem_nearest(
     if outside.numel() == 0:
         return wtx2elem, wtx2param
 
-    from ..PolygonMesh3.torch import find_nearest_bruteforce
+    from ..PolygonMesh3.torch import find_nearest_with_bvh
 
     face2jdx_offset, jdx2vtx, face2elem = extract_boundary(
         elem2idx_offset, idx2vtx, vtx2xyz.shape[0]
     )
-    face, uv = find_nearest_bruteforce(
-        face2jdx_offset, jdx2vtx, vtx2xyz, wtx2xyz[outside]
+    face_nodes, face_aabbs = make_bvhnodes_bvhnode2aabb(
+        face2jdx_offset, jdx2vtx, vtx2xyz
+    )
+    face, uv = find_nearest_with_bvh(
+        face2jdx_offset, jdx2vtx, vtx2xyz, face_nodes, face_aabbs, wtx2xyz[outside]
     )
     elem, param = face_uv_to_elem_param(
         elem2idx_offset, idx2vtx, face2jdx_offset, jdx2vtx, face2elem, face, uv
@@ -267,7 +288,8 @@ def face_uv_to_elem_param(
     """Map boundary points to their owning elements and 3D local coordinates.
 
     Pass the volume connectivity, the three arrays from extract_boundary, and
-    the face indices and UVs from PolygonMesh3.find_nearest_bruteforce.
+    the face indices and UVs from PolygonMesh3.find_nearest_with_bvh or
+    PolygonMesh3.find_nearest_bruteforce.
     Returns uint32 element indices and (num_wtx, 3) float32 coordinates for
     interpolate_values_at_points. Missing faces give uint32 max and zero coordinates.
     """

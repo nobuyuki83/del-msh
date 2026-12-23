@@ -149,6 +149,11 @@ def test_interpolate_linear_field_at_points():
     wtxo2face, wtxo2uv = PolygonMesh3.find_nearest_bruteforce(
         face2jdx_offset, jdx2vtx, vtx2xyz, wtxo2xyz_query
     )
+    bvh_face, bvh_uv = PolygonMesh3.find_nearest_with_bvh(
+        face2jdx_offset, jdx2vtx, vtx2xyz, bvhnodefs, bvhnodef2aabb, wtxo2xyz_query
+    )
+    assert torch.equal(bvh_face, wtxo2face)
+    assert torch.equal(bvh_uv, wtxo2uv)
     assert (wtxo2face.long() < face2jdx_offset.shape[0] - 1).all()
     assert ((wtxo2uv >= 0.0) & (wtxo2uv <= 1.0)).all()
 
@@ -224,6 +229,16 @@ def test_interpolate_linear_field_at_points():
         d_wtxo2face, d_wtxo2uv = PolygonMesh3.find_nearest_bruteforce(
             d_face2jdx_offset, d_jdx2vtx, d_vtx2xyz, d_wtxo2xyz_query
         )
+        d_bvh_face, d_bvh_uv = PolygonMesh3.find_nearest_with_bvh(
+            d_face2jdx_offset,
+            d_jdx2vtx,
+            d_vtx2xyz,
+            d_bvhnodefs,
+            d_bvhnodef2aabb,
+            d_wtxo2xyz_query,
+        )
+        assert torch.equal(d_bvh_face, d_wtxo2face)
+        assert torch.equal(d_bvh_uv, d_wtxo2uv)
         assert torch.equal(d_wtxo2face.cpu(), wtxo2face)
         torch.testing.assert_close(d_wtxo2uv.cpu(), wtxo2uv, atol=1e-6, rtol=1e-6)
         d_wtxo2elem, d_wtxo2param = PolyhedronMesh.face_uv_to_elem_param(
@@ -369,8 +384,10 @@ def test_interpolate_polygon_values(device):
     assert empty.shape == (0, 4)
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-def test_nearest_polygon_cuda():
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
+)
+def test_nearest_polygon_with_bvh(device):
     # The first face is a nonplanar bilinear quad. The two triangles share
     # an edge, so the second query tests the lowest-face-index tie break.
     offsets = torch.tensor([0, 4, 7, 10], dtype=torch.uint32)
@@ -393,12 +410,49 @@ def test_nearest_polygon_cuda():
         (offsets, indices, xyz, queries),
         (offsets, indices, xyz, queries[:0]),
         (offsets[:1], indices[:0], xyz[:0], queries),
+        (offsets[:2], indices[:4], xyz, queries),
+        # Duplicate faces share a centroid and the same Morton code.
+        (
+            torch.tensor([0, 4, 8], dtype=torch.uint32),
+            indices[:4].repeat(2),
+            xyz,
+            queries,
+        ),
     ]:
-        face, uv = PolygonMesh3.find_nearest_bruteforce(*inputs)
-        d_face, d_uv = PolygonMesh3.find_nearest_bruteforce(*(x.cuda() for x in inputs))
-        assert d_face.is_cuda and d_uv.is_cuda
-        assert torch.equal(d_face.cpu(), face)
-        torch.testing.assert_close(d_uv.cpu(), uv, atol=1e-6, rtol=1e-6)
+        *mesh, points = [x.to(device) for x in inputs]
+        nodes, boxes = PolyhedronMesh.make_bvhnodes_bvhnode2aabb(*mesh)
+        face, uv = PolygonMesh3.find_nearest_with_bvh(*mesh, nodes, boxes, points)
+        ref_face, ref_uv = PolygonMesh3.find_nearest_bruteforce(*mesh, points)
+        assert face.device == uv.device == points.device
+        assert torch.equal(face, ref_face)
+        assert torch.equal(uv, ref_uv)
+        if device == "cuda":
+            cpu_face, cpu_uv = PolygonMesh3.find_nearest_bruteforce(*inputs)
+            assert torch.equal(face.cpu(), cpu_face)
+            torch.testing.assert_close(uv.cpu(), cpu_uv, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
+)
+def test_nearest_polygon_quad_boundary(device):
+    # Morton order visits the left quad (face 1) first. The right quad must
+    # still win ties on the edge and within the quad solver's 1e-4 tolerance.
+    offsets = torch.tensor([0, 4, 8], dtype=torch.uint32, device=device)
+    indices = torch.tensor([1, 2, 5, 4, 0, 1, 4, 3], dtype=torch.uint32, device=device)
+    xyz = torch.tensor(
+        [[x, y, 0] for y in range(2) for x in range(3)],
+        dtype=torch.float32,
+        device=device,
+    )
+    mesh = offsets, indices, xyz
+    points = xyz.new_tensor([[1, 0.5, 0], [1 - 2**-14, 0.5, 0], [1 - 2**-12, 0.5, 0]])
+    nodes, boxes = PolyhedronMesh.make_bvhnodes_bvhnode2aabb(*mesh)
+    face, uv = PolygonMesh3.find_nearest_with_bvh(*mesh, nodes, boxes, points)
+    ref_face, ref_uv = PolygonMesh3.find_nearest_bruteforce(*mesh, points)
+    assert face.tolist() == [0, 0, 1]
+    assert torch.equal(face, ref_face)
+    assert torch.equal(uv, ref_uv)
 
 
 def test_extract_boundary_encloses_volume():

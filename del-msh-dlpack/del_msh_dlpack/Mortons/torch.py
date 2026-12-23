@@ -78,5 +78,6 @@ def make_bvhnodes_from_sorted_mortons(idx2obj: torch.Tensor, idx2morton: torch.T
         util_torch.to_dlpack_safe(idx2obj, stream_ptr),
         util_torch.to_dlpack_safe(idx2morton, stream_ptr),
         util_torch.to_dlpack_safe(node2obj_btree, stream_ptr),
+        stream_ptr,
     )
     return node2obj_btree

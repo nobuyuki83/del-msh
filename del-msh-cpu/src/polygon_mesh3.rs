@@ -170,17 +170,27 @@ where
     Index: num_traits::PrimInt + num_traits::AsPrimitive<usize> + Sync,
 {
     assert_eq!(node2elem_btree.len(), node2aabb.len());
-    use del_geo_core::aabb3::min_sq_dist_to_point3;
+    // The quad solver allows u and v up to 1e-4 beyond [0, 1]. Account for
+    // extrapolation in both directions and for floating-point roundoff.
+    fn box_distance(aabb: &[f32; 6], q: &[f32; 3]) -> f32 {
+        let delta = std::array::from_fn(|k| {
+            let (lo, hi) = (aabb[k], aabb[k + 3]);
+            let scale = lo.abs().max(hi.abs()).max(q[k].abs());
+            let pad = 2.01e-4 * (hi - lo) + 8. * f32::EPSILON * scale;
+            ((lo - q[k]).max(q[k] - hi) - pad).max(0.)
+        });
+        del_geo_core::vec3::norm(&delta)
+    }
     let nearest_one = |q: &[f32; 3]| {
         let mut i_elem_min = usize::MAX;
         let mut uv_min = [0f32; 2];
-        let mut sq_dist_min = f32::MAX;
+        let mut dist_min = f32::MAX;
         if node2elem_btree.is_empty() {
             return (i_elem_min, uv_min);
         }
-        let mut stack = vec![0usize];
-        while let Some(i_node) = stack.pop() {
-            if min_sq_dist_to_point3(&node2aabb[i_node], q) >= sq_dist_min {
+        let mut stack = vec![(0usize, 0.)];
+        while let Some((i_node, lower_bound)) = stack.pop() {
+            if lower_bound > dist_min {
                 continue;
             }
             let [_, child0, child1] = node2elem_btree[i_node];
@@ -188,22 +198,27 @@ where
                 // leaf
                 let i_elem: usize = child0.as_();
                 let (pos, uv) = nearest_on_elem(elem2idx_offset, idx2vtx, vtx2xyz, i_elem, q);
-                let sq_dist = del_geo_core::edge3::squared_length(&pos, q);
-                if sq_dist < sq_dist_min {
-                    sq_dist_min = sq_dist;
+                let dist = del_geo_core::edge3::length(&pos, q);
+                if dist < dist_min || (dist == dist_min && i_elem < i_elem_min) {
+                    dist_min = dist;
                     i_elem_min = i_elem;
                     uv_min = uv;
                 }
                 continue;
             }
             let (i0, i1): (usize, usize) = (child0.as_(), child1.as_());
-            // push the farther child first so that the nearer one is popped first
-            if min_sq_dist_to_point3(&node2aabb[i0], q) < min_sq_dist_to_point3(&node2aabb[i1], q) {
-                stack.push(i1);
-                stack.push(i0);
-            } else {
-                stack.push(i0);
-                stack.push(i1);
+            let mut children = [
+                (i0, box_distance(&node2aabb[i0], q)),
+                (i1, box_distance(&node2aabb[i1], q)),
+            ];
+            // Push the farther child first and recheck its bound on return.
+            if children[0].1 < children[1].1 {
+                children.swap(0, 1);
+            }
+            for child in children {
+                if child.1 <= dist_min {
+                    stack.push(child);
+                }
             }
         }
         (i_elem_min, uv_min)
@@ -337,25 +352,6 @@ fn test_find_nearest_with_bvh() {
         &node2elem_btree,
         &node2aabb,
     );
-    for i_wtx in 0..wtx2xyz.len() {
-        let q = &wtx2xyz[i_wtx];
-        let p0 = position_on_elem(
-            &elem2idx_offset,
-            &idx2vtx,
-            &vtx2xyz,
-            wtx2elem0[i_wtx],
-            &wtx2uv0[i_wtx],
-        );
-        let p1 = position_on_elem(
-            &elem2idx_offset,
-            &idx2vtx,
-            &vtx2xyz,
-            wtx2elem1[i_wtx],
-            &wtx2uv1[i_wtx],
-        );
-        // compare the distances, as equidistant elements may be picked differently
-        let d0 = del_geo_core::edge3::length(&p0, q);
-        let d1 = del_geo_core::edge3::length(&p1, q);
-        assert!((d0 - d1).abs() < 1.0e-5, "{i_wtx} {d0} {d1}");
-    }
+    assert_eq!(wtx2elem1, wtx2elem0);
+    assert_eq!(wtx2uv1, wtx2uv0);
 }

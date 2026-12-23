@@ -11,6 +11,10 @@ pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<
         m
     )?)?;
     m.add_function(pyo3::wrap_pyfunction!(
+        polygon_mesh3_find_nearest_with_bvh,
+        m
+    )?)?;
+    m.add_function(pyo3::wrap_pyfunction!(
         polygon_mesh3_interpolate_values_at_points,
         m
     )?)?;
@@ -26,6 +30,55 @@ fn polygon_mesh3_find_nearest_bruteforce(
     elem2idx_offset: &Bound<'_, PyAny>,
     idx2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
+    wtx2xyz: &Bound<'_, PyAny>,
+    wtx2elem: &Bound<'_, PyAny>,
+    wtx2uv: &Bound<'_, PyAny>,
+    stream_ptr: u64,
+) -> PyResult<()> {
+    find_nearest(
+        elem2idx_offset,
+        idx2vtx,
+        vtx2xyz,
+        None,
+        wtx2xyz,
+        wtx2elem,
+        wtx2uv,
+        stream_ptr,
+    )
+}
+
+/// Find the nearest face using a precomputed polygon BVH.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn polygon_mesh3_find_nearest_with_bvh(
+    elem2idx_offset: &Bound<'_, PyAny>,
+    idx2vtx: &Bound<'_, PyAny>,
+    vtx2xyz: &Bound<'_, PyAny>,
+    node2elem_btree: &Bound<'_, PyAny>,
+    node2aabb: &Bound<'_, PyAny>,
+    wtx2xyz: &Bound<'_, PyAny>,
+    wtx2elem: &Bound<'_, PyAny>,
+    wtx2uv: &Bound<'_, PyAny>,
+    stream_ptr: u64,
+) -> PyResult<()> {
+    find_nearest(
+        elem2idx_offset,
+        idx2vtx,
+        vtx2xyz,
+        Some((node2elem_btree, node2aabb)),
+        wtx2xyz,
+        wtx2elem,
+        wtx2uv,
+        stream_ptr,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn find_nearest(
+    elem2idx_offset: &Bound<'_, PyAny>,
+    idx2vtx: &Bound<'_, PyAny>,
+    vtx2xyz: &Bound<'_, PyAny>,
+    bvh: Option<(&Bound<'_, PyAny>, &Bound<'_, PyAny>)>,
     wtx2xyz: &Bound<'_, PyAny>,
     wtx2elem: &Bound<'_, PyAny>,
     wtx2uv: &Bound<'_, PyAny>,
@@ -51,15 +104,40 @@ fn polygon_mesh3_find_nearest_bruteforce(
     chk1::<u32>(wtx2elem, num_wtx, device).unwrap();
     chk2::<f32>(wtx2uv, num_wtx, 2, device).unwrap();
     //
+    let bvh = if let Some((nodes, boxes)) = bvh {
+        let nodes = get_tensor(nodes)?;
+        let boxes = get_tensor(boxes)?;
+        let num_node = if num_elem == 0 { 0 } else { 2 * num_elem - 1 };
+        chk2::<u32>(nodes, num_node, 3, device).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        chk2::<f32>(boxes, num_node, 6, device).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Some((nodes, boxes))
+    } else {
+        None
+    };
+    if num_wtx == 0 {
+        return Ok(());
+    }
     match device {
         dlpack::device_type_codes::CPU => {
             let to_usize = |v: &[u32]| v.iter().map(|&i| i as usize).collect::<Vec<usize>>();
-            let (elem, uv) = del_msh_cpu::polygon_mesh3::find_nearest_bruteforce(
-                &to_usize(slice!(elem2idx_offset, u32).unwrap()),
-                &to_usize(slice!(idx2vtx, u32).unwrap()),
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
-                slice!(wtx2xyz, f32).unwrap().as_chunks::<3>().0,
-            );
+            let offsets = to_usize(slice!(elem2idx_offset, u32).unwrap());
+            let indices = to_usize(slice!(idx2vtx, u32).unwrap());
+            let vertices = slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0;
+            let queries = slice!(wtx2xyz, f32).unwrap().as_chunks::<3>().0;
+            let (elem, uv) = if let Some((nodes, boxes)) = bvh {
+                del_msh_cpu::polygon_mesh3::find_nearest_with_bvh(
+                    &offsets,
+                    &indices,
+                    vertices,
+                    queries,
+                    slice!(nodes, u32).unwrap().as_chunks::<3>().0,
+                    slice!(boxes, f32).unwrap().as_chunks::<6>().0,
+                )
+            } else {
+                del_msh_cpu::polygon_mesh3::find_nearest_bruteforce(
+                    &offsets, &indices, vertices, queries,
+                )
+            };
             slice_mut!(wtx2elem, u32)
                 .unwrap()
                 .iter_mut()
@@ -76,15 +154,18 @@ fn polygon_mesh3_find_nearest_bruteforce(
         dlpack::device_type_codes::GPU => {
             use del_dlpack::del_cudarc_sys::{self, cu, cuda_check};
             use pyo3::exceptions::{PyRuntimeError, PyValueError};
-            if num_wtx == 0 {
-                return Ok(());
-            }
+            // The BVH kernel uses one thread per query, the brute-force kernel one warp.
+            let (kernel, queries_per_block) = if bvh.is_some() {
+                ("find_nearest_with_bvh", 128)
+            } else {
+                ("find_nearest_bruteforce", 4)
+            };
             cuda_check!(cu::cuInit(0)).map_err(PyRuntimeError::new_err)?;
             let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
             let func = del_cudarc_sys::cache_func::get_function_cached(
                 "del_msh::polygon_mesh3",
                 del_msh_cuda_kernels::get("polygon_mesh3").unwrap(),
-                "find_nearest_bruteforce",
+                kernel,
             )
             .map_err(PyRuntimeError::new_err)?;
             let mut builder = del_cudarc_sys::Builder::new(stream);
@@ -100,9 +181,12 @@ fn polygon_mesh3_find_nearest_bruteforce(
             builder.arg_data(&wtx2xyz.data);
             builder.arg_data(&wtx2elem.data);
             builder.arg_data(&wtx2uv.data);
-            // Four warps per block, one query per warp.
+            if let Some((nodes, boxes)) = bvh {
+                builder.arg_data(&nodes.data);
+                builder.arg_data(&boxes.data);
+            }
             let cfg = del_cudarc_sys::LaunchConfig {
-                grid_dim: ((num_wtx as u32).div_ceil(4), 1, 1),
+                grid_dim: ((num_wtx as u32).div_ceil(queries_per_block), 1, 1),
                 block_dim: (128, 1, 1),
                 shared_mem_bytes: 0,
             };

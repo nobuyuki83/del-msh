@@ -130,7 +130,9 @@ def from_fit_vtx2xyz_into_unit_cube(vtx2xyz: torch.Tensor) -> torch.Tensor:
     aabb_min = vtx2xyz.min(dim=0).values  # (3,)
     aabb_max = vtx2xyz.max(dim=0).values  # (3,)
     center = (aabb_min + aabb_max) * 0.5
-    s = 1.0 / (aabb_max - aabb_min).max()
+    # All polygon centroids may coincide, e.g. for duplicate faces.
+    extent = (aabb_max - aabb_min).max()
+    s = torch.where(extent > 0, extent, 1.0).reciprocal()
     mat = torch.zeros(4, 4, dtype=torch.float32, device=vtx2xyz.device)
     mat[0, 0] = s
     mat[1, 1] = s
