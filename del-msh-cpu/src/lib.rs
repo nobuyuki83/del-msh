@@ -8,6 +8,7 @@ pub mod vtx2elem;
 pub mod vtx2vtx;
 
 // functions specific to type of mesh
+pub mod geodesic_polyhedron;
 pub mod isosurface_stuffing;
 pub mod map_idx;
 pub mod mixed_mesh;
@@ -16,6 +17,7 @@ pub mod polygon_mesh2;
 pub mod polygon_mesh3;
 pub mod polyhedron_mesh;
 pub mod polyline;
+pub mod polyline2;
 pub mod polyline3;
 pub mod polyloop;
 pub mod polyloop2;
