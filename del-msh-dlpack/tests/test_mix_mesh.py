@@ -163,6 +163,17 @@ def test_interpolate_linear_field_at_points():
     )
     assert torch.equal(wtxo2elem, face2elem[wtxo2face.long()])
 
+    # The combined search must preserve query order and the original interior parameters.
+    assert inside.any() and wtxo2wtx.numel() > 0
+    nearest_elem, nearest_param = PolyhedronMesh.search_elem_nearest(
+        elem2idx_offset, idx2vtx, vtx2xyz, bvhnodes, bvhnode2aabb, wtx2xyz
+    )
+    assert nearest_elem.dtype == torch.uint32
+    assert torch.equal(nearest_elem.long()[inside], wtx2elem.long()[inside])
+    assert torch.equal(nearest_param[inside], wtx2param[inside])
+    assert torch.equal(nearest_elem.long()[wtxo2wtx], wtxo2elem.long())
+    torch.testing.assert_close(nearest_param[wtxo2wtx], wtxo2param)
+
     wtxo2value = PolygonMesh3.interpolate_values_at_points(
         face2jdx_offset, jdx2vtx, vtx2value, wtxo2face, wtxo2uv
     )
@@ -179,6 +190,19 @@ def test_interpolate_linear_field_at_points():
         torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-6)
 
     if torch.cuda.is_available():
+        d_nearest_elem, d_nearest_param = PolyhedronMesh.search_elem_nearest(
+            d_elem2idx_offset,
+            d_idx2vtx,
+            d_vtx2xyz,
+            d_bvhnodes,
+            d_bvhnode2aabb,
+            d_wtx2xyz,
+        )
+        assert d_nearest_elem.is_cuda and d_nearest_param.is_cuda
+        assert torch.equal(d_nearest_elem.cpu(), nearest_elem)
+        torch.testing.assert_close(
+            d_nearest_param.cpu(), nearest_param, atol=1e-6, rtol=1e-6
+        )
         d_wtxo2wtx = torch.nonzero(
             d_wtx2elem == torch.iinfo(torch.uint32).max
         ).flatten()
@@ -226,6 +250,44 @@ def test_interpolate_linear_field_at_points():
                 d_elem2idx_offset, d_idx2vtx, values, d_wtxo2elem, d_wtxo2param
             )
             torch.testing.assert_close(actual, expected, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]
+)
+def test_search_elem_nearest(device):
+    # Two disjoint tetrahedra with base faces on z=0.
+    tet = torch.tensor(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        device=device,
+    )
+    xyz = torch.cat([tet, tet + tet.new_tensor([2.0, 0.0, 0.0])])
+    offsets = torch.tensor([0, 4, 8], dtype=torch.uint32, device=device)
+    indices = torch.arange(8, device=device).to(torch.uint32)
+    nodes, boxes = PolyhedronMesh.make_bvhnodes_bvhnode2aabb(offsets, indices, xyz)
+    mesh = offsets, indices, xyz, nodes, boxes
+
+    inside = xyz.new_tensor([[2.25, 0.25, 0.25], [0.25, 0.25, 0.25]])
+    outside = inside - xyz.new_tensor([0.0, 0.0, 1.0])
+    for queries, expected in [
+        (inside, inside),
+        (outside, inside * xyz.new_tensor([1.0, 1.0, 0.0])),
+    ]:
+        elem, param = PolyhedronMesh.search_elem_nearest(*mesh, queries)
+        assert elem.tolist() == [1, 0]
+        projected = PolyhedronMesh.interpolate_values_at_points(
+            offsets, indices, xyz, elem, param
+        )
+        torch.testing.assert_close(projected, expected)
+
+    elem, param = PolyhedronMesh.search_elem_nearest(*mesh, inside[:0])
+    assert elem.shape == (0,) and param.shape == (0, 3)
+
+    elem, param = PolyhedronMesh.search_elem_nearest(
+        offsets[:1], indices[:0], xyz[:0], nodes[:0], boxes[:0], inside
+    )
+    assert (elem == torch.iinfo(torch.uint32).max).all()
+    assert (param == 0).all()
 
 
 @pytest.mark.parametrize(

@@ -149,7 +149,7 @@ def search_elem_contain_points(
     node2aabb: torch.Tensor,
     wtx2xyz: torch.Tensor,
 ):
-    """For each query point find the nearest polyhedron element and its interpolation weights.
+    """Find the containing polyhedron and local coordinates for each query point.
 
     Args:
         elem2idx_offset: (num_elem+1,) uint32 - CSR offset array
@@ -159,8 +159,8 @@ def search_elem_contain_points(
         node2aabb: (num_node, 6) float32 - AABB per BVH node
         wtx2xyz: (num_wtx, 3) float32 - query points
     Returns:
-        wtx2elem: (num_wtx,) uint32 - nearest element index per query point
-        wtx2param: (num_wtx, 3) float32 - parametric coordinates within the nearest element:
+        wtx2elem: (num_wtx,) uint32 - containing element index or uint32 max if outside
+        wtx2param: (num_wtx, 3) float32 - local coordinates within the containing element:
                    tet: (r0,r1,r2) with r3=1-r0-r1-r2 implicit;
                    pyramid: (r,s,t) with r,s in [0,1], t in [0,1];
                    prism: (r,s,t) with r,s>=0, r+s<=1, t in [0,1]
@@ -172,6 +172,10 @@ def search_elem_contain_points(
     #
     wtx2elem = torch.empty(num_wtx, dtype=torch.uint32, device=device)
     wtx2param = torch.empty((num_wtx, 3), dtype=torch.float32, device=device)
+    if num_wtx == 0:
+        return wtx2elem, wtx2param
+    if elem2idx_offset.numel() == 1:
+        return wtx2elem.fill_(torch.iinfo(torch.uint32).max), wtx2param.zero_()
     #
     stream_ptr = 0
     if device.type == "cuda":
@@ -191,6 +195,48 @@ def search_elem_contain_points(
         util_torch.to_dlpack_safe(wtx2param, stream_ptr),
         stream_ptr,
     )
+    return wtx2elem, wtx2param
+
+
+def search_elem_nearest(
+    elem2idx_offset: torch.Tensor,
+    idx2vtx: torch.Tensor,
+    vtx2xyz: torch.Tensor,
+    node2elem_btree: torch.Tensor,
+    node2aabb: torch.Tensor,
+    wtx2xyz: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Find the containing element or project an outside point onto the nearest boundary.
+
+    Takes the same inputs as search_elem_contain_points, including the volume BVH.
+    Returns element indices (N,) uint32 and local coordinates (N, 3) float32 in
+    query order. Outside points use the element owning the nearest boundary face
+    and the local coordinates of the projection in that element. An empty mesh
+    returns uint32 max and zero coordinates for every query.
+    """
+    wtx2elem, wtx2param = search_elem_contain_points(
+        elem2idx_offset, idx2vtx, vtx2xyz, node2elem_btree, node2aabb, wtx2xyz
+    )
+    if elem2idx_offset.numel() == 1 or wtx2elem.numel() == 0:
+        return wtx2elem, wtx2param
+    outside = torch.nonzero(wtx2elem == torch.iinfo(torch.uint32).max).flatten()
+    if outside.numel() == 0:
+        return wtx2elem, wtx2param
+
+    from ..PolygonMesh3.torch import find_nearest_bruteforce
+
+    face2jdx_offset, jdx2vtx, face2elem = extract_boundary(
+        elem2idx_offset, idx2vtx, vtx2xyz.shape[0]
+    )
+    face, uv = find_nearest_bruteforce(
+        face2jdx_offset, jdx2vtx, vtx2xyz, wtx2xyz[outside]
+    )
+    elem, param = face_uv_to_elem_param(
+        elem2idx_offset, idx2vtx, face2jdx_offset, jdx2vtx, face2elem, face, uv
+    )
+    # CUDA does not support indexed assignment on uint32 tensors.
+    wtx2elem.view(torch.int32)[outside] = elem.view(torch.int32)
+    wtx2param[outside] = param
     return wtx2elem, wtx2param
 
 
@@ -291,7 +337,7 @@ def interpolate_values_at_points(
         vtx2value: (num_vtx, num_value_dim) float32 - per-vertex values to interpolate
         wtx2elem: (num_wtx,) uint32 - element index per query (u32::MAX if outside mesh)
         wtx2param: (num_wtx, 3) float32 - local coordinates from search_elem_contain_points
-                   or face_uv_to_elem_param
+                   or search_elem_nearest or face_uv_to_elem_param
     Returns:
         wtx2value: (num_wtx, num_value_dim) float32 - interpolated values (0 for outside points)
     """
