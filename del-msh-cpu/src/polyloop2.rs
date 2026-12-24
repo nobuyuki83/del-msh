@@ -431,7 +431,7 @@ where
     (tri2vtx.into_flattened(), vtx2xy.into_flattened())
 }
 
-pub fn poisson_disk_sampling<RNG>(
+pub fn sample_poisson_disk<RNG>(
     vtxl2xy: &[[f32; 2]],
     radius: f32,
     num_iteration: usize,
@@ -469,13 +469,13 @@ where
 }
 
 #[test]
-fn test_poisson_disk_sampling() {
+fn test_sample_poisson_disk() {
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
     //
     let mut reng = rand::rng();
     let vtxl2xy: Vec<[f32; 2]> = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    let vtx2xy = poisson_disk_sampling(&vtxl2xy, 0.1, 2000, &mut reng);
+    let vtx2xy = sample_poisson_disk(&vtxl2xy, 0.1, 2000, &mut reng);
     {
         // write boundary and
         let mut flat = vtxl2xy.as_flattened().to_vec();

@@ -226,9 +226,9 @@ where
 
 /// BVH accelerated version of [`signed_distance_bruteforce`] (branch and bound).
 ///
-/// * `bvhnodes` - BVH over the triangles with the root at 0 (`[parent, child0, child1]`,
+/// * `node2tri_btree` - BVH over the triangles with the root at 0 (`[parent, child0, child1]`,
 ///   leaf if `child1 == Index::max_value()` and then `child0` is the triangle index)
-/// * `bvhnode2aabb` - AABB of each BVH node, `[x_min, y_min, z_min, x_max, y_max, z_max]`
+/// * `node2aabb` - AABB of each BVH node, `[x_min, y_min, z_min, x_max, y_max, z_max]`
 ///
 /// The query points are processed in parallel, so pass as many as possible at once
 /// (e.g., all the sample points of a level of [`crate::adaptive_distance_field3::make_tree_level_by_level`]).
@@ -236,8 +236,8 @@ pub fn signed_distance_with_bvh<Index, Real>(
     tri2vtx: &[[usize; 3]],
     vtx2xyz: &[[Real; 3]],
     pseudo: &PseudoNormals<Real>,
-    bvhnodes: &[[Index; 3]],
-    bvhnode2aabb: &[[Real; 6]],
+    node2tri_btree: &[[Index; 3]],
+    node2aabb: &[[Real; 6]],
     wtx2xyz: &[[Real; 3]],
 ) -> Vec<Real>
 where
@@ -247,16 +247,16 @@ where
     use del_geo_core::aabb3::min_sq_dist_to_point3;
     use rayon::prelude::*;
     assert!(!tri2vtx.is_empty());
-    assert_eq!(bvhnodes.len(), bvhnode2aabb.len());
+    assert_eq!(node2tri_btree.len(), node2aabb.len());
     let nearest_tri = |q: &[Real; 3]| {
         let mut i_tri_min = usize::MAX;
         let mut sq_dist_min = Real::infinity();
         let mut stack = vec![0usize];
         while let Some(i_node) = stack.pop() {
-            if min_sq_dist_to_point3(&bvhnode2aabb[i_node], q) >= sq_dist_min {
+            if min_sq_dist_to_point3(&node2aabb[i_node], q) >= sq_dist_min {
                 continue;
             }
-            let [_, child0, child1] = bvhnodes[i_node];
+            let [_, child0, child1] = node2tri_btree[i_node];
             if child1 == Index::max_value() {
                 // leaf
                 let i_tri: usize = child0.as_();
@@ -270,9 +270,7 @@ where
             }
             let (i0, i1): (usize, usize) = (child0.as_(), child1.as_());
             // push the farther child first so that the nearer one is popped first
-            if min_sq_dist_to_point3(&bvhnode2aabb[i0], q)
-                < min_sq_dist_to_point3(&bvhnode2aabb[i1], q)
-            {
+            if min_sq_dist_to_point3(&node2aabb[i0], q) < min_sq_dist_to_point3(&node2aabb[i1], q) {
                 stack.push(i1);
                 stack.push(i0);
             } else {
@@ -310,9 +308,13 @@ fn test_signed_distance_with_bvh() {
     };
     let (tri2vtx, vtx2xyz) = crate::trimesh3_primitive::torus_zup::<usize, f64>(0.5, 0.2, 32, 12);
     let pseudo = PseudoNormals::new(&tri2vtx, &vtx2xyz);
-    let bvhnodes = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-    let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
-        0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+    let node2tri_btree = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &vtx2xyz,
+        None,
     );
     let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
     let wtx2xyz: Vec<[f64; 3]> = (0..2000)
@@ -323,8 +325,8 @@ fn test_signed_distance_with_bvh() {
         &tri2vtx,
         &vtx2xyz,
         &pseudo,
-        &bvhnodes,
-        &bvhnode2aabb,
+        &node2tri_btree,
+        &node2aabb,
         &wtx2xyz,
     );
     let mut num_inside = 0;

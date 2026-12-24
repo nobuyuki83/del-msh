@@ -15,9 +15,9 @@ include = ["src/**", "cuda/**", "build.rs"]
 walkdir = "2.5.0"
 
 # for develop
-#del-geo-cpp-headers = {path="../../del-geo/del-geo-cpp-headers"}
+# del-geo-cpp-headers = { path = "../../del-geo/del-geo-cpp-headers" }
 
-# DelGeo publishes only del-geo-core to crates.io on release.
-del-geo-cpp-headers = { git = "https://github.com/nobuyuki83/del-geo.git", tag = "v0.1.44" }
+# The del-geo release workflow publishes only del-geo-core to crates.io.
+del-geo-cpp-headers = { git = "https://github.com/nobuyuki83/del-geo.git" }
 
 

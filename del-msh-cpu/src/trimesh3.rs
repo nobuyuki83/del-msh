@@ -261,69 +261,6 @@ pub fn tri2area(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> Vec<f32> {
 // above: elem2*** methods
 // ---------------------------
 
-pub fn extend_avoid_intersection(
-    tri2vtx: &[[usize; 3]],
-    vtx2xyz: &[[f64; 3]],
-    q: &[f64; 3],
-    step: f64,
-) -> [f64; 3] {
-    use del_geo_core::vec3::Vec3;
-    let mut dq = [0f64; 3];
-    for node2vtx in tri2vtx.iter() {
-        let (i0, i1, i2) = (node2vtx[0], node2vtx[1], node2vtx[2]);
-        let p0 = &vtx2xyz[i0];
-        let p1 = &vtx2xyz[i1];
-        let p2 = &vtx2xyz[i2];
-        let (_, dw) = del_geo_core::tri3::wdw_integral_of_inverse_distance_cubic(p0, p1, p2, q);
-        dq = dq.sub(&dw);
-    }
-    let q = q.add(&dq.normalize().scale(step));
-    [q[0], q[1], q[2]]
-}
-
-/// Move every vertex away from the mesh while avoiding the mesh itself.
-/// Each vertex first moves by `step` along its normal, then `num_iter - 1` more steps
-/// along `extend_avoid_intersection`. With `num_iter == 0` it moves only along the normal.
-/// Returns the new positions; the mesh itself is not changed.
-pub fn vtx2xyz_extended_avoid_intersection(
-    tri2vtx: &[[usize; 3]],
-    vtx2xyz: &[[f64; 3]],
-    step: f64,
-    num_iter: usize,
-) -> Vec<[f64; 3]> {
-    use del_geo_core::vec3::Vec3;
-    let vtx2nrm = vtx2normal(TriMesh3Ref { tri2vtx, vtx2xyz });
-    vtx2xyz
-        .iter()
-        .zip(vtx2nrm.iter())
-        .map(|(p, n)| {
-            let mut q = p.add(&n.scale(step));
-            for _ in 1..num_iter {
-                q = extend_avoid_intersection(tri2vtx, vtx2xyz, &q, step);
-            }
-            q
-        })
-        .collect()
-}
-
-#[test]
-fn test_vtx2xyz_extended_avoid_intersection() {
-    let mesh = crate::trimesh3_primitive::sphere_yup::<usize, f64>(1.0, 16, 8);
-    let step = 0.05;
-    for num_iter in [1, 4] {
-        let vtx2xyz1 =
-            vtx2xyz_extended_avoid_intersection(&mesh.tri2vtx, &mesh.vtx2xyz, step, num_iter);
-        assert_eq!(vtx2xyz1.len(), mesh.vtx2xyz.len());
-        // every step moves the vertex outward by about `step` on a sphere
-        for (p0, p1) in mesh.vtx2xyz.iter().zip(vtx2xyz1.iter()) {
-            let r0 = del_geo_core::vec3::norm(p0);
-            let r1 = del_geo_core::vec3::norm(p1);
-            assert!(r1 > r0);
-            assert!((r1 - r0 - step * num_iter as f64).abs() < 0.3 * step * num_iter as f64);
-        }
-    }
-}
-
 pub fn mean_edge_length(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> f32 {
     let num_tri = tri2vtx.len();
     let mut sum = 0_f32;
@@ -403,6 +340,99 @@ pub fn cog_and_area(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> Option<([f3
 }
 
 // ---------------------
+
+/// Poisson disk sampling on the surface of a 3D triangle mesh using simple dart throwing.
+///
+/// Candidate points are sampled uniformly on the surface, and a candidate is rejected if the
+/// **Euclidean** (not geodesic) distance to an already accepted point is not larger than `radius`.
+/// Hence, points on the opposite sides of a thin part also reject each other.
+/// * `radius` - minimum distance between the sampled points (must be positive)
+/// * `num_iteration` - number of candidates. The more candidates, the fewer gaps are left,
+///   but the sampling is not guaranteed to be maximal.
+/// # Return
+/// xyz coordinates of the sampled points (empty if the mesh has no area)
+pub fn sample_poisson_disk_dart_throwing_euclidean_distance<RNG>(
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[f32; 3]],
+    radius: f32,
+    num_iteration: usize,
+    reng: &mut RNG,
+) -> Vec<[f32; 3]>
+where
+    RNG: rand::Rng,
+{
+    use rand::RngExt;
+    assert!(radius > 0.);
+    let tri2cumsumarea = crate::trimesh::tri2cumsumarea(tri2vtx, vtx2xyz.as_flattened(), 3);
+    if tri2cumsumarea[tri2vtx.len()] <= 0. {
+        return vec![];
+    }
+    let mut smpl2xyz: Vec<[f32; 3]> = vec![];
+    // The cell width is `radius`, so conflicting points are always in the 3x3x3 neighbor cells.
+    let mut cell2smpls = HashMap::<[i64; 3], Vec<usize>>::new();
+    for _iter in 0..num_iteration {
+        let (i_tri, r0, r1) =
+            crate::trimesh::sample_uniformly(&tri2cumsumarea, reng.random(), reng.random());
+        let pos = to_tri3(tri2vtx, vtx2xyz, i_tri).position_from_barycentric_coordinates(r0, r1);
+        let cell = pos.map(|x| (x / radius).floor() as i64);
+        let is_near = itertools::iproduct!(-1..=1, -1..=1, -1..=1)
+            .filter_map(|(dx, dy, dz)| cell2smpls.get(&[cell[0] + dx, cell[1] + dy, cell[2] + dz]))
+            .flatten()
+            .any(|&i_smpl| del_geo_core::vec3::distance(&smpl2xyz[i_smpl], &pos) <= radius);
+        if is_near {
+            continue;
+        }
+        cell2smpls.entry(cell).or_default().push(smpl2xyz.len());
+        smpl2xyz.push(pos);
+    }
+    smpl2xyz
+}
+
+#[test]
+fn test_sample_poisson_disk_dart_throwing_euclidean_distance() {
+    use rand::SeedableRng;
+    let mesh = crate::trimesh3_primitive::sphere_yup::<usize, f32>(1.0, 32, 32);
+    let radius = 0.1;
+    let mut reng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let smpl2xyz = sample_poisson_disk_dart_throwing_euclidean_distance(
+        &mesh.tri2vtx,
+        &mesh.vtx2xyz,
+        radius,
+        50000,
+        &mut reng,
+    );
+    // no pair of points is closer than the radius
+    for (i, p) in smpl2xyz.iter().enumerate() {
+        for q in &smpl2xyz[..i] {
+            assert!(del_geo_core::vec3::distance(p, q) > radius);
+        }
+    }
+    // points are on the surface
+    for p in &smpl2xyz {
+        assert!(distance_to_point3(&mesh.tri2vtx, &mesh.vtx2xyz, p) < 1.0e-5);
+    }
+    // the surface is covered without a large gap
+    for p in &mesh.vtx2xyz {
+        let dist_min = smpl2xyz
+            .iter()
+            .map(|q| del_geo_core::vec3::distance(p, q))
+            .fold(f32::MAX, f32::min);
+        assert!(dist_min < 1.5 * radius, "{dist_min}");
+    }
+    // mesh without area
+    assert!(
+        sample_poisson_disk_dart_throwing_euclidean_distance(&[], &[], radius, 10, &mut reng)
+            .is_empty()
+    );
+    let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
+    std::fs::create_dir_all(path_dir_out).unwrap();
+    crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+        path_dir_out.join("trimesh3_poisson_disk_dart_throwing_euclidean_distance.obj"),
+        &[] as &[[usize; 2]],
+        &smpl2xyz,
+    )
+    .unwrap();
+}
 
 pub fn to_tri3<'a, Index, Real>(
     tri2vtx: &'a [[Index; 3]],

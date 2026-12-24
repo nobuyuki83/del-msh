@@ -205,9 +205,9 @@ def extend_avoid_intersection(
 ) -> np.ndarray:
     """Move every vertex away from the mesh.
 
-    Each vertex first moves by `step` along its normal, then `num_iter - 1` more steps
-    away from the triangles, so the moved vertices do not cross the mesh. The mesh
-    itself is not changed. The computation is done in float64.
+    Each vertex first moves by `step` along its normal. Subsequent steps follow
+    the averaged distance gradient using a shared Barnes-Hut tree (theta=0.2).
+    The calculation uses float64 and leaves the input mesh unchanged.
 
     Args:
         tri2vtx: (num_tri, 3) uint32 - triangle connectivity

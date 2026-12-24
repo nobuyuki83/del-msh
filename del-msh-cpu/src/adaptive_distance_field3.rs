@@ -533,12 +533,23 @@ fn level_by_level_with_triangle_mesh() {
     use crate::trimesh3_proximity::{signed_distance_with_bvh, PseudoNormals};
     let (tri2vtx, vtx2xyz) = crate::trimesh3_primitive::torus_zup::<usize, f64>(0.5, 0.2, 32, 12);
     let pseudo = PseudoNormals::new(&tri2vtx, &vtx2xyz);
-    let bvhnodes = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-    let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
-        0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+    let node2tri_btree = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &vtx2xyz,
+        None,
     );
     let sdf = |xyz: &[[f64; 3]]| {
-        signed_distance_with_bvh(&tri2vtx, &vtx2xyz, &pseudo, &bvhnodes, &bvhnode2aabb, xyz)
+        signed_distance_with_bvh(
+            &tri2vtx,
+            &vtx2xyz,
+            &pseudo,
+            &node2tri_btree,
+            &node2aabb,
+            xyz,
+        )
     };
     let min_hw = 0.02;
     let nodes = make_tree_level_by_level([0.; 3], 1.0, min_hw, 0.26, sdf);

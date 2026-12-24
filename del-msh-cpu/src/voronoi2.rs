@@ -324,7 +324,7 @@ fn test_voronoi_concave() {
         [1.0, 1.0],
         [0.0, 1.0],
     ];
-    let site2xy = crate::polyloop2::poisson_disk_sampling(&vtxl2xy, 0.15, 30, &mut reng);
+    let site2xy = crate::polyloop2::sample_poisson_disk(&vtxl2xy, 0.15, 30, &mut reng);
     {
         // save boundary loop and input points
         let num_vtxl = vtxl2xy.len();
@@ -371,7 +371,7 @@ fn test_voronoi_convex() {
     use del_geo_core::vec2::Vec2;
     let mut reng = rand::rng();
     let vtxl2xy: Vec<[f32; 2]> = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-    let site2xy = crate::polyloop2::poisson_disk_sampling(&vtxl2xy, 0.15, 30, &mut reng);
+    let site2xy = crate::polyloop2::sample_poisson_disk(&vtxl2xy, 0.15, 30, &mut reng);
     let num_site = site2xy.len();
     {
         let mut flat = vtxl2xy.as_flattened().to_vec();

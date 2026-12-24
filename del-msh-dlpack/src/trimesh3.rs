@@ -198,8 +198,8 @@ pub fn trimesh3_cotangent_laplacian(
     ))
 }
 
-/// Move every vertex away from the mesh while avoiding the mesh itself: first by `step`
-/// along the vertex normal, then `num_iter - 1` more steps away from the triangles.
+/// Move each vertex by `step` along its normal, then take `num_iter - 1` more steps
+/// along the averaged distance gradient using a shared Barnes-Hut tree.
 /// `vtx2xyz` is (num_vtx, 3) float32 or float64; the result has the same shape and dtype.
 /// The computation is done in float64.
 #[pyfunction]
@@ -247,7 +247,7 @@ pub fn trimesh3_extend_avoid_intersection(
             "tri2vtx has a vertex index >= the number of vertices",
         ));
     }
-    let vtx2xyz1 = del_msh_cpu::trimesh3::vtx2xyz_extended_avoid_intersection(
+    let vtx2xyz1 = del_msh_cpu::trimesh3_approx_distance::vtx2xyz_extended_avoid_intersection(
         &tri2vtx, &vtx2xyz, step, num_iter,
     )
     .into_flattened();

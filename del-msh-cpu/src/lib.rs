@@ -26,6 +26,7 @@ pub mod quadmesh;
 pub mod tetmesh;
 pub mod trimesh2;
 pub mod trimesh3;
+pub mod trimesh3_approx_distance;
 pub mod trimesh3_primitive;
 pub mod trimesh3_search_bruteforce;
 pub mod trimesh3_subdiv_loop;

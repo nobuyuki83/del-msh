@@ -198,7 +198,9 @@ mod tests {
                 let nrm = &ovtx2nrm[i_ovtx];
                 let dxyz = del_geo_core::vec3::scale(nrm, 0.005);
                 let xyz1 = del_geo_core::vec3::add(xyz0, &dxyz);
-                //let xyz2 = crate::trimesh3::extend_avoid_intersection(&tri2vtx, &vtx2xyz, &xyz1, 0.002);
+                // let xyz2 = del_msh_cpu::trimesh3_approx_distance::extend_avoid_intersection_bruteforce(
+                //     tri2vtx.as_chunks::<3>().0, vtx2xyz.as_chunks::<3>().0, &xyz1, 0.002,
+                // );
                 nvtx2xyz.extend_from_slice(&xyz1);
                 vtx2nvtx.insert(i_vtx, i_ovtx + num_vtx);
             }

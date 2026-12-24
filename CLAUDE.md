@@ -6,6 +6,31 @@
 - This repository (`del-msh`) handles mesh-level operations (topology, BVH, iteration over many elements) and calls the primitive-wise functions in `del-geo-core`.
 - While developing a new `del-geo-core` function, use the path dependency in the workspace `Cargo.toml` temporarily. Switch it to the git dependency when committing (see "Committing changes" step 1), and to the published version only when `del-geo-core` is released.
 
+## Mesh array naming conventions
+
+Use `source2target` for mesh array parameters and local variables. The source identifies
+the entity that indexes the array, and the target describes what each entry stores.
+
+| Array name | Indexed by | Each entry stores |
+| --- | --- | --- |
+| `vtx2xyz` | Vertex | 3D coordinates `[x, y, z]` |
+| `vtx2xy` | Vertex | 2D coordinates `[x, y]` |
+| `tri2vtx` | Triangle | Three vertex indices `[i0, i1, i2]` |
+
+To distinguish positions at the start and end of a motion, use `vtx2xyz_start` and `vtx2xyz_end`.
+
+### BVH array naming conventions
+
+Index BVH arrays by node. Use the `_btree` suffix for the binary tree topology
+and choose the name according to the type of element referenced by each leaf.
+
+| Array name | Contents |
+| --- | --- |
+| `node2tri_btree` | BVH topology with a triangle index in each leaf |
+| `node2edge_btree` | BVH topology with an edge index in each leaf |
+| `node2elem_btree` | BVH topology with an element index in each leaf, for code shared across element types |
+| `node2aabb` | Axis-aligned bounding box of each node, in the same node order as the topology |
+
 ## Committing changes
 
 When asked to commit, follow these steps in order:

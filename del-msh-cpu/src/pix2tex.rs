@@ -112,16 +112,21 @@ mod tests {
         let modelview = mat4_col_major::camera_external_blender(&[0., 0., 2.], 0., 0., 0.);
         let world2ndc = mat4_col_major::mult_mat_col_major(&projection, &modelview);
         let ndc2world = mat4_col_major::try_inverse(&world2ndc).unwrap();
-        let nodes = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
-        let boxes =
-            crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(0, &nodes, &tri2vtx, &vtx2xyz, None);
+        let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+        let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+            0,
+            &node2tri_btree,
+            &tri2vtx,
+            &vtx2xyz,
+            None,
+        );
         let mut pix2tri = vec![usize::MAX; img_shape.0 * img_shape.1];
         crate::pix2tri::pix2tri_by_raycast(
             &mut pix2tri,
             &tri2vtx,
             &vtx2xyz,
-            &nodes,
-            &boxes,
+            &node2tri_btree,
+            &node2aabb,
             img_shape,
             &ndc2world,
         );
@@ -135,7 +140,13 @@ mod tests {
         );
         let mut depth = vec![0.; pix2tri.len()];
         crate::pix2depth::render_depth_bvh(
-            img_shape, &mut depth, &ndc2world, &tri2vtx, &vtx2xyz, &nodes, &boxes,
+            img_shape,
+            &mut depth,
+            &ndc2world,
+            &tri2vtx,
+            &vtx2xyz,
+            &node2tri_btree,
+            &node2aabb,
         );
         for (i, &tri) in pix2tri.iter().enumerate() {
             let rgb = &normals[3 * i..3 * i + 3];

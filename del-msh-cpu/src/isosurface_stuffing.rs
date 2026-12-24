@@ -780,12 +780,16 @@ fn test_adaptive_bunny_1k() {
         crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>("../asset/bunny_1k.obj", Some(0.8))
             .unwrap();
     let pseudo = PseudoNormals::new(&tri2vtx, &xyz);
-    let bvhnodes = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &xyz);
-    let bvhnode2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
-        0, &bvhnodes, &tri2vtx, &xyz, None,
+    let node2tri_btree = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &xyz,
+        None,
     );
     let sdf = |points: &[[f64; 3]]| {
-        signed_distance_with_bvh(&tri2vtx, &xyz, &pseudo, &bvhnodes, &bvhnode2aabb, points)
+        signed_distance_with_bvh(&tri2vtx, &xyz, &pseudo, &node2tri_btree, &node2aabb, points)
     };
 
     let ndiv = 6;
