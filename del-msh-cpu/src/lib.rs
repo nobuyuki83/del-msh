@@ -54,6 +54,7 @@ pub mod unindex;
 pub mod io_cfd_mesh_txt;
 pub mod io_nastran;
 pub mod io_off;
+pub mod io_pc2;
 pub mod io_ply;
 pub mod io_svg;
 pub mod io_vtk;
