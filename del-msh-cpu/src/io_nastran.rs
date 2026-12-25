@@ -1,25 +1,67 @@
 //! reading Nastran file
 use num_traits::AsPrimitive;
 
+/// Parse a real number of Nastran.
+///
+/// The exponent may be written with `E` or `D` (`1.5E-2`, `1.5D-2`),
+/// or only with its sign (`1.5-2`). All of these mean `0.015`.
 fn parse(s: &str) -> f32 {
-    let s = s.trim_start();
-    if let Some(i) = s.rfind('-') {
-        if i != 0 {
-            let mut s = String::from(s);
-            s.insert(i, 'e');
-            let v = s.trim().parse::<f32>().unwrap();
-            //  dbg!(i,&s,&v);
-            return v;
+    let mut number = s.trim().to_ascii_lowercase().replace('d', "e");
+    if !number.contains('e') {
+        // a sign that is not at the beginning starts the exponent
+        if let Some(i) = number.rfind(['+', '-']).filter(|&i| i != 0) {
+            number.insert(i, 'e');
         }
-    } else if let Some(i) = s.rfind('+') {
-        assert_ne!(i, 0);
-        let mut s = String::from(s);
-        s.insert(i, 'e');
-        let v = s.trim().parse::<f32>().unwrap();
-        //  dbg!(i,&s,&v);
-        return v;
     }
-    s.trim().parse::<f32>().ok().unwrap()
+    number
+        .parse::<f32>()
+        .unwrap_or_else(|e| panic!("invalid real number in Nastran file: \"{s}\" ({e})"))
+}
+
+#[test]
+fn test_parse() {
+    for (s, expected) in [
+        ("1.5", 1.5),
+        ("-1.5", -1.5),
+        ("+1.5", 1.5),
+        (" 7. ", 7.),
+        ("-.5", -0.5),
+        ("1.5-2", 0.015),
+        ("1.5+2", 150.),
+        ("-1.5-2", -0.015),
+        ("-1.5+2", -150.),
+        ("+1.5+2", 150.),
+        ("1.5E-2", 0.015),
+        ("-1.5e+2", -150.),
+        ("1.5E2", 150.),
+        ("1.5D-2", 0.015),
+    ] {
+        assert_eq!(parse(s), expected, "{s}");
+    }
+}
+
+#[test]
+fn test_load_tri_mesh() -> anyhow::Result<()> {
+    let grid = |id: usize, x: &str, y: &str, z: &str| {
+        format!("{:<8}{id:>8}{:>8}{x:>8}{y:>8}{z:>8}\n", "GRID", "")
+    };
+    let content = [
+        grid(10, "-1.5+2", "0.0", "0.0"),
+        grid(20, "1.5E-2", "1.0", "0.0"),
+        grid(30, "0.0", "2.5-1", "-1.0"),
+        format!(
+            "{:<8}{:>8}{:>8}{:>8}{:>8}{:>8}\n",
+            "CTRIA3", 1, 1, 10, 20, 30
+        ),
+    ]
+    .concat();
+    let path = std::env::temp_dir().join(format!("del_msh_nastran_{}.nas", std::process::id()));
+    std::fs::write(&path, content)?;
+    let (tri2vtx, vtx2xyz) = load_tri_mesh::<_, usize>(&path);
+    std::fs::remove_file(&path)?;
+    assert_eq!(tri2vtx, [[0, 1, 2]]);
+    assert_eq!(vtx2xyz, [[-150., 0., 0.], [0.015, 1., 0.], [0., 0.25, -1.]]);
+    Ok(())
 }
 
 pub fn load_tri_mesh<P, Index>(path: P) -> (Vec<[Index; 3]>, Vec<[f32; 3]>)

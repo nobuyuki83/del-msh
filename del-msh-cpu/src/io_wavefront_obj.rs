@@ -46,6 +46,8 @@ where
     }
 
     /// load wavefront obj file into the class
+    ///
+    /// Returns an error if a face has a negative (relative) index, which is not supported.
     pub fn load<P: AsRef<std::path::Path>>(&mut self, filename: P) -> anyhow::Result<()> {
         let mut elem2vtx_xyz0: Vec<i32> = vec![];
         let mut elem2vtx_uv0: Vec<i32> = vec![];
@@ -61,7 +63,7 @@ where
         let mut i_mtl = 0_usize;
         let f = File::open(filename).context("file not found")?;
         let reader = BufReader::new(f);
-        for line in reader.lines() {
+        for (i_line, line) in reader.lines().enumerate() {
             let line = line.unwrap();
             if line.is_empty() {
                 continue;
@@ -133,7 +135,8 @@ where
                 let v: Vec<&str> = line.split_whitespace().collect();
                 for v_ in v.iter().skip(1) {
                     // skip first 'f'
-                    let (ipnt, itex, inrm) = parse_vertex(v_);
+                    let (ipnt, itex, inrm) = parse_vertex(v_)
+                        .with_context(|| format!("line {}: \"{line}\"", i_line + 1))?;
                     elem2vtx_xyz0.push(ipnt);
                     elem2vtx_uv0.push(itex);
                     elem2vtx_nrm0.push(inrm);
@@ -566,19 +569,41 @@ where
 // -------------------------
 // below: private functions
 
-fn parse_vertex(str_in: &str) -> (i32, i32, i32) {
+/// Parse a face corner such as `1/2/3` into zero-based indices of position, uv and normal.
+/// An omitted index becomes `-1`. A negative index is an error.
+fn parse_vertex(str_in: &str) -> anyhow::Result<(i32, i32, i32)> {
     let snums: Vec<&str> = str_in.split('/').collect();
     let mut nums: [i32; 3] = [0, 0, 0];
     for i in 0..snums.len() {
         nums[i] = snums[i].parse::<i32>().unwrap_or(0);
+        anyhow::ensure!(
+            nums[i] >= 0,
+            "negative index is not supported in wavefront obj: \"{str_in}\""
+        );
     }
-    (nums[0] - 1, nums[1] - 1, nums[2] - 1)
+    Ok((nums[0] - 1, nums[1] - 1, nums[2] - 1))
 }
 
 #[test]
 fn test_parse_vertex() {
-    assert_eq!(parse_vertex("1/2/3"), (0, 1, 2));
-    assert_eq!(parse_vertex("1//3"), (0, -1, 2));
-    assert_eq!(parse_vertex("1/2"), (0, 1, -1));
-    assert_eq!(parse_vertex("1"), (0, -1, -1));
+    assert_eq!(parse_vertex("1/2/3").unwrap(), (0, 1, 2));
+    assert_eq!(parse_vertex("1//3").unwrap(), (0, -1, 2));
+    assert_eq!(parse_vertex("1/2").unwrap(), (0, 1, -1));
+    assert_eq!(parse_vertex("1").unwrap(), (0, -1, -1));
+    for str_in in ["-1", "-1/2/3", "1/-2/3", "1//-3"] {
+        assert!(parse_vertex(str_in).is_err(), "{str_in}");
+    }
+}
+
+#[test]
+fn test_load_negative_index_is_error() -> anyhow::Result<()> {
+    let path =
+        std::env::temp_dir().join(format!("del_msh_negative_index_{}.obj", std::process::id()));
+    std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n")?;
+    let result = WavefrontObj::<usize, f32>::new().load(&path);
+    std::fs::remove_file(&path)?;
+    let message = format!("{:#}", result.unwrap_err());
+    assert!(message.contains("line 4"), "{message}");
+    assert!(message.contains("negative index"), "{message}");
+    Ok(())
 }
