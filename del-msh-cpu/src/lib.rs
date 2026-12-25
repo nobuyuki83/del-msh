@@ -24,6 +24,7 @@ pub mod polyloop;
 pub mod polyloop2;
 pub mod polyloop3;
 pub mod quadmesh;
+pub mod quadmesh2;
 pub mod tetmesh;
 pub mod trimesh2;
 pub mod trimesh3;

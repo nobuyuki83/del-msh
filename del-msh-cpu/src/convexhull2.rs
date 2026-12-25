@@ -1,95 +1,49 @@
-/**
- * This function return the array of indices of the input 2D points on the convex hull
- * in the counterclockwise orientation.
- * @tparam VEC CVec2X or Eigen::Vector2x
- * @param point_idxs
- * @param points
- */
+//! convex hull of 2D points
+
+/// Indices of the points on the convex hull, in counterclockwise order.
+///
+/// The first index is the point with the smallest y (the smallest x among ties).
+/// Points in the middle of a hull edge are left out, and only the smallest index is
+/// used for points at the same position. If all the points are on a line, the result is
+/// its two end points. It is one index if all the points coincide, and empty for no points.
+///
+/// The coordinates must not be NaN.
 pub fn convex_hull2<Real>(vtx2xy: &[[Real; 2]]) -> Vec<usize>
 where
     Real: num_traits::Float + std::fmt::Debug,
 {
     use del_geo_core::vec2::Vec2;
-    let p0_idx = {
-        // find the index with minimum y coordinate
-        let mut p0_idx;
-        p0_idx = 0;
-        let mut p0 = vtx2xy[0];
-        for (i, xy) in vtx2xy.iter().enumerate().skip(1) {
-            if xy[1] > p0[1] {
-                continue;
+    // Andrew's monotone chain, sweeping the points in the order of y, then x
+    let mut idxs: Vec<usize> = (0..vtx2xy.len()).collect();
+    idxs.sort_by(|&i, &j| {
+        let (p, q) = (vtx2xy[i], vtx2xy[j]);
+        [p[1], p[0]]
+            .partial_cmp(&[q[1], q[0]])
+            .expect("coordinates should not be NaN")
+    });
+    idxs.dedup_by(|i, j| vtx2xy[*i] == vtx2xy[*j]);
+    if idxs.len() < 3 {
+        return idxs;
+    }
+    let half_hull = |sorted: &mut dyn Iterator<Item = usize>| {
+        let mut chain: Vec<usize> = vec![];
+        for i in sorted {
+            while let [.., i0, i1] = chain[..] {
+                let p01 = vtx2xy[i1].sub(&vtx2xy[i0]);
+                let p02 = vtx2xy[i].sub(&vtx2xy[i0]);
+                if p01.cross(&p02) > Real::zero() {
+                    break; // left turn
+                }
+                chain.pop();
             }
-            if xy[1] == p0[1] && xy[0] > p0[0] {
-                continue;
-            }
-            p0_idx = i;
-            p0 = *xy;
+            chain.push(i);
         }
-        p0_idx
+        chain.pop(); // this is the first point of the other half
+        chain
     };
-    assert!(p0_idx < vtx2xy.len());
-    // dbg!(points[p0_idx]);
-
-    let mut idxcos: Vec<(usize, Real)> = vec![];
-    {
-        // compute and sort points by cosine value
-        let x_axis = [Real::one(), Real::zero()];
-        for i in 0..vtx2xy.len() {
-            if i == p0_idx {
-                continue;
-            }
-            let dir = vtx2xy[i].sub(&vtx2xy[p0_idx]).normalize();
-            idxcos.push((i, -x_axis.dot(&dir))); // use cos for atan2
-        }
-    }
-
-    {
-        // sort idxcos
-        idxcos.sort_by(|a, b| {
-            if a.1 != b.1 {
-                a.1.partial_cmp(&b.1).unwrap()
-            } else {
-                dbg!("hogehoge");
-                let dist_a = del_geo_core::edge2::length(&vtx2xy[a.0], &vtx2xy[p0_idx]);
-                let dist_b = del_geo_core::edge2::length(&vtx2xy[b.0], &vtx2xy[p0_idx]);
-                dist_a.partial_cmp(&dist_b).unwrap()
-            }
-        });
-        // dbg!(&idxcos);
-    }
-
-    // check for collinear points
-    /*
-        for (auto itr = ++idxcos.begin(); std::next(itr) != idxcos.end(); itr++) {
-        if (std::abs((*itr).second - (*std::next(itr)).second) < EPSILON) {
-            idxcos.erase(std::next(itr)); // only keep the furthest
-        }
-    }
-    */
-    // idxcos.push((p0_idx, Real::zero()));
-
-    let mut point_idxs: Vec<usize> = vec![p0_idx, idxcos[0].0];
-    let mut stack_top = 1;
-    for itr in idxcos.iter().skip(1) {
-        let p3_idx = itr.0;
-        loop {
-            assert!(stack_top > 0);
-            let p1_idx = point_idxs[stack_top - 1];
-            let p2_idx = point_idxs[stack_top];
-            let p1p2 = vtx2xy[p2_idx].sub(&vtx2xy[p1_idx]);
-            let p1p3 = vtx2xy[p3_idx].sub(&vtx2xy[p1_idx]);
-            if p1p2[0] * p1p3[1] - p1p2[1] * p1p3[0] <= Real::zero() {
-                // right turn or collinear
-                point_idxs.pop(); // pop top of the stack
-                stack_top -= 1;
-            } else {
-                break;
-            }
-        }
-        point_idxs.push(p3_idx);
-        stack_top += 1;
-    }
-    point_idxs
+    let mut hull = half_hull(&mut idxs.iter().copied());
+    hull.extend(half_hull(&mut idxs.iter().rev().copied()));
+    hull
 }
 
 #[test]
@@ -132,4 +86,20 @@ fn test_convex_hull2() {
             }
         }
     }
+}
+
+#[test]
+fn test_convex_hull2_degenerate() {
+    // coincident points, including the starting point
+    let vtx2xy = [[0., 0.], [0., 0.], [1., 0.], [1., 1.], [1., 1.], [0., 1.]];
+    assert_eq!(convex_hull2::<f64>(&vtx2xy), [0, 2, 3, 5]);
+    // points in the middle of every edge, and at the center
+    let vtx2xy: Vec<[f64; 2]> = (0..9).map(|i| [(i % 3) as f64, (i / 3) as f64]).collect();
+    assert_eq!(convex_hull2(&vtx2xy), [0, 2, 8, 6]);
+    // all the points are on a line
+    let vtx2xy = [[1., 1.], [0., 0.], [3., 3.], [2., 2.]];
+    assert_eq!(convex_hull2::<f64>(&vtx2xy), [1, 2]);
+    // all the points coincide
+    assert_eq!(convex_hull2(&[[1f64, 2.]; 3]), [0]);
+    assert!(convex_hull2::<f64>(&[]).is_empty());
 }

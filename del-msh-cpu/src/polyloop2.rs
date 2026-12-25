@@ -26,21 +26,30 @@ where
     (wn - one).abs() < thres
 }
 
+/// Returns `true` if every vertex of `vtx2xy_inside` is inside the counterclockwise
+/// polyloop `vtx2xy_outside`.
+///
+/// Only the vertices are tested, so an edge of the inner polyloop may still cross
+/// a non-convex outer polyloop.
 pub fn is_include_polyloop2<Real>(vtx2xy_outside: &[[Real; 2]], vtx2xy_inside: &[[Real; 2]]) -> bool
 where
     Real: num_traits::Float + num_traits::FloatConst + std::fmt::Debug,
 {
-    dbg!("todo: make");
-    let mut is_out = false;
-    let one = Real::one();
-    let thres = one / (one + one + one + one + one);
-    for xy_in in vtx2xy_inside {
-        let wn = winding_number(vtx2xy_outside, xy_in);
-        if (wn - one).abs() > thres {
-            is_out = true
-        }
-    }
-    is_out
+    vtx2xy_inside
+        .iter()
+        .all(|xy_in| is_include_a_point(vtx2xy_outside, xy_in))
+}
+
+#[test]
+fn test_is_include_polyloop2() {
+    let square = [[0f64, 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let inside = [[0.4, 0.4], [0.6, 0.4], [0.5, 0.6]];
+    let outside = [[5., 5.], [6., 5.], [5., 6.]];
+    let partial = [[0.5, 0.5], [2., 0.5], [0.5, 0.6]];
+    assert!(is_include_polyloop2(&square, &inside));
+    assert!(!is_include_polyloop2(&square, &outside));
+    assert!(!is_include_polyloop2(&square, &partial));
+    assert!(!is_include_polyloop2(&inside, &square));
 }
 
 pub fn maximum_penetration_of_included_point2s<Real>(
