@@ -373,7 +373,7 @@ fn test0() {
     assert_eq!(trimesh3.vtx2xyz.len(), 128970);
     assert_eq!(trimesh3.tri2vtx.len(), 257936);
     //
-    let path_out = std::path::Path::new("../target/out_del_msh_cpu/angel.obj");
+    let path_out = std::path::Path::new("../target/out_del_msh_cpu/io_ply__test0.obj");
     std::fs::create_dir_all(path_out.parent().unwrap()).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path_out, &trimesh3.tri2vtx, &trimesh3.vtx2xyz)
         .unwrap();

@@ -13,13 +13,13 @@ BLENDER="$("$REPO_DIR/asset/blender_find_exe_path.sh")"
 
 OUT_DIR="$REPO_DIR/target/out_del_msh_cpu"
 
-# Convert the ccd3 OBJ sequence to Alembic
+# Convert the OBJ sequence to Alembic
 "$BLENDER" -b --python-exit-code 1 \
     --python "$REPO_DIR/asset/blender_obj2abc_trimesh3.py" -- \
-    "$OUT_DIR/ccd3_%04d.obj" \
+    "$OUT_DIR/polyline3__test0__%04d.obj" \
     --start 0 \
-    --output "$OUT_DIR/ccd3.abc" \
+    --output "$OUT_DIR/polyline3__test0.abc" \
     --fps 30
 
 # Remove the per-frame OBJ files now that the Alembic is written
-rm -f "$OUT_DIR"/ccd3_*.obj
+rm -f "$OUT_DIR"/polyline3__test0__*.obj

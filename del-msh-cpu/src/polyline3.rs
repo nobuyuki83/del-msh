@@ -529,7 +529,7 @@ fn test_reduce() -> anyhow::Result<()> {
     let vtx2xyz: Vec<[_; 3]> = vtx2xy.iter().map(|v| [v[0], v[1], 0.0]).collect();
     let vtx2xyz_reduced = reduce(&vtx2xyz, 0.01);
     crate::io_wavefront_obj::save_vtx2xyz_as_polyloop(
-        path_dir_out.join("polyline3_reduce.obj"),
+        path_dir_out.join("polyline3__reduce.obj"),
         &vtx2xyz_reduced,
     )?;
     Ok(())
@@ -584,7 +584,7 @@ fn test_generate_trimesh() {
     let vtx2xyz_polyline = helix(100, 0.05, 0.7, 0.4);
     let (tri2vtx, vtx2xyz) = to_trimesh3_capsule(&vtx2xyz_polyline, 32, 32, 0.05);
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir.join("polyline3_helix.obj"),
+        path_dir.join("polyline3__generate_trimesh__helix.obj"),
         &tri2vtx,
         &vtx2xyz,
     )
@@ -601,7 +601,7 @@ fn test_generate_trimesh() {
     );
     let (tri2vtx, vtx2xyz) = to_trimesh3_capsule(&vtx2xyz_polyline, 32, 32, 0.05);
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir.join("polyline3_bezier.obj"),
+        path_dir.join("polyline3__generate_trimesh__bezier.obj"),
         &tri2vtx,
         &vtx2xyz,
     )
@@ -978,7 +978,7 @@ mod test_shorten {
             crate::vtx2xn::add_scaled_vector(&mut vtx2xyz, step_time, &vtx2uvw);
             /*
             crate::io_wavefront_obj::save_vtx2xyz_as_polyline(
-                path_dir.join(format!("ccd3_{iter:04}.obj")),
+                path_dir.join(format!("polyline3__test0__{iter:04}.obj")),
                 &vtx2xyz,
             )
             .unwrap();
@@ -988,7 +988,7 @@ mod test_shorten {
             if iter % FRAME_INTERVAL_SAVE_FILE == 0 {
                 let idx = iter / FRAME_INTERVAL_SAVE_FILE;
                 crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-                    path_dir.join(format!("ccd3_{idx:04}.obj")),
+                    path_dir.join(format!("polyline3__test0__{idx:04}.obj")),
                     &tri2vtx0,
                     &vtx02xyz0,
                 )

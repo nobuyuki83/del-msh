@@ -438,7 +438,11 @@ mod tests {
         let vtx2framex_ini = crate::polyline3::vtx2framex(&vtx2xyz_ini);
         let num_vtx = vtx2xyz_ini.len();
         let hair2rootvtx = [0, num_vtx];
-        save_ribbon("hair_ribbon_rest.obj", &vtx2xyz_ini, &vtx2framex_ini);
+        save_ribbon(
+            "hairs__static_random_initialization__rest.obj",
+            &vtx2xyz_ini,
+            &vtx2framex_ini,
+        );
         let mut vtx2isfix = vec![[0; 4]; num_vtx];
         vtx2isfix[0] = [1, 1, 1, 0];
         let mut vtx2xyz_def = vtx2xyz_ini.clone();
@@ -452,7 +456,11 @@ mod tests {
             0.5,
             0.1,
         );
-        save_ribbon("hair_ribbon_ini.obj", &vtx2xyz_def, &vtx2framex_def);
+        save_ribbon(
+            "hairs__static_random_initialization__ini.obj",
+            &vtx2xyz_def,
+            &vtx2framex_def,
+        );
         let conv_hist = energy_minimization(
             &hair2rootvtx,
             &mut vtx2xyz_def,
@@ -467,7 +475,11 @@ mod tests {
         )
         .unwrap();
         println!("{conv_hist:?}");
-        save_ribbon("hair_ribbon_end.obj", &vtx2xyz_def, &vtx2framex_def);
+        save_ribbon(
+            "hairs__static_random_initialization__end.obj",
+            &vtx2xyz_def,
+            &vtx2framex_def,
+        );
         assert_eq!(vtx2xyz_def[0], vtx2xyz_ini[0]);
         assert_orthonormal(&hair2rootvtx, &vtx2xyz_def, &vtx2framex_def, 1.0e-10);
         assert!(conv_hist.windows(2).all(|w| w[1] < w[0]));

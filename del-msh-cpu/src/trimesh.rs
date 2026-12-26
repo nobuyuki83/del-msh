@@ -154,7 +154,7 @@ fn test_subdivide() {
     assert_eq!(tri2vtx1.len(), tri2vtx.len() * 4);
     assert_eq!(vtx2xyz1.len(), vtx2xyz.len() + num_edge);
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir_out.join("trimesh_subdivide.obj"),
+        path_dir_out.join("trimesh__subdivide.obj"),
         &tri2vtx1,
         &vtx2xyz1,
     )

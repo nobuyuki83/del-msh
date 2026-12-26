@@ -28,6 +28,7 @@ pub mod quadmesh2;
 pub mod tetmesh;
 pub mod trimesh2;
 pub mod trimesh2_plate_bending;
+pub mod trimesh2_solid;
 pub mod trimesh3;
 pub mod trimesh3_approx_distance;
 pub mod trimesh3_primitive;

@@ -160,13 +160,13 @@ mod tests {
             }
         }
         del_canvas::write_png_from_float_image(
-            out.join("05_trimesh3_normalmap.png"),
+            out.join("pix2tex__raycast_trimesh3__normalmap.png"),
             img_shape,
             3,
             &normals,
         )?;
         del_canvas::write_png_from_float_image(
-            out.join("05_trimesh3_depth.png"),
+            out.join("pix2tex__raycast_trimesh3__depth.png"),
             img_shape,
             1,
             &depth,
@@ -183,7 +183,7 @@ mod tests {
             assert!(rgb.iter().all(|x| x.is_finite()));
             assert!(rgb.iter().any(|&x| x > 0.));
             del_canvas::write_png_from_float_image(
-                out.join(format!("05_trimesh3_texture_{name}.png")),
+                out.join(format!("pix2tex__raycast_trimesh3__texture_{name}.png")),
                 img_shape,
                 3,
                 &rgb,

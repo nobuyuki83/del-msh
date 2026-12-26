@@ -152,7 +152,7 @@ mod tests {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
         crate::io_wavefront_obj::save_quad2vtx_vtx2xyz(
-            path_dir_out.join(format!("quadmesh2_cantilever_{nx}x{ny}_def.obj")),
+            path_dir_out.join(format!("quadmesh2__cantilever_bending__{nx}x{ny}.obj")),
             &quad2vtx,
             &vtx2xyz_def,
         )
@@ -269,12 +269,12 @@ mod tests {
             .map(|(f, m)| f.map(|v| v / m))
             .collect();
         crate::io_wavefront_obj::save_quad2vtx_vtx2xyz(
-            path_dir_out.join("quadmesh2_cantilever_dynamic.obj"),
+            path_dir_out.join("quadmesh2__cantilever_dynamic.obj"),
             &quad2vtx,
             &vtx2xyz_from_disp(&vtx2disp),
         )?;
         let mut cache = crate::io_pc2::Writer::new(
-            path_dir_out.join("quadmesh2_cantilever_dynamic.pc2"),
+            path_dir_out.join("quadmesh2__cantilever_dynamic.pc2"),
             num_vtx,
             1.0,
             1.0,
@@ -486,12 +486,12 @@ mod tests {
             vtx2xy.iter().map(|p| [p[0], p[1], 0.0]).collect()
         };
         crate::io_wavefront_obj::save_quad2vtx_vtx2xyz(
-            path_dir_out.join("quadmesh2_cantilever_elastoplastic.obj"),
+            path_dir_out.join("quadmesh2__cantilever_elastoplastic.obj"),
             &quad2vtx,
             &to_vtx2xyz(&vtx2xy_ini),
         )?;
         let mut cache = crate::io_pc2::Writer::new(
-            path_dir_out.join("quadmesh2_cantilever_elastoplastic.pc2"),
+            path_dir_out.join("quadmesh2__cantilever_elastoplastic.pc2"),
             num_vtx,
             1.0,
             1.0,

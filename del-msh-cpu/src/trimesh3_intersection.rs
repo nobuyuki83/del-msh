@@ -340,7 +340,7 @@ fn test_is_intersect_to_obb3() {
                 // output mesh to visualize the failure case
                 let _ = crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
                     std::path::Path::new("../target/out_del_msh_cpu")
-                        .join("trimesh3_intersection_fail_obb3.obj"),
+                        .join("trimesh3_intersection__is_intersect_to_obb3__fail.obj"),
                     &tri2vtx_i,
                     &vtx2xyz_i,
                 );

@@ -31,6 +31,20 @@ and choose the name according to the type of element referenced by each leaf.
 | `node2elem_btree` | BVH topology with an element index in each leaf, for code shared across element types |
 | `node2aabb` | Axis-aligned bounding box of each node, in the same node order as the topology |
 
+## Output files of tests
+
+Tests of `del-msh-cpu` write files directly in `target/out_del_msh_cpu/` with the name
+`{source file name}__{test name}.{ext}`, separated by a double underscore.
+
+- Omit the `test_` prefix of the test name (keep names such as `test0` as they are), and do not include the module name.
+- If a test writes several files, append `__{detail}` (e.g., the case name, resolution, or frame number).
+- When renaming a source file or a test, rename its output files too.
+
+| Test | Output file |
+| --- | --- |
+| `test_subdivide` in `trimesh.rs` | `trimesh__subdivide.obj` |
+| `test_dynamic_rollup` in `trimesh3_shell.rs` | `trimesh3_shell__dynamic_rollup__40.pc2` |
+
 ## Committing changes
 
 When asked to commit, follow these steps in order:

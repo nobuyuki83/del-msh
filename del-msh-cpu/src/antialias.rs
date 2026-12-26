@@ -237,13 +237,13 @@ fn test_bwd_antialias() -> anyhow::Result<()> {
         let image = render(vtx2xyz);
         assert!(image.iter().any(|&v| v > 0. && v < 1.));
         del_canvas::write_png_from_float_image(
-            out.join("07_anti_aliasing_normalmap.png"),
+            out.join("antialias__bwd_antialias__normalmap.png"),
             img_shape,
             3,
             &normals,
         )?;
         del_canvas::write_png_from_float_image(
-            out.join("07_anti_aliasing_lowres.png"),
+            out.join("antialias__bwd_antialias__lowres.png"),
             img_shape,
             1,
             &image,
@@ -268,7 +268,7 @@ fn test_bwd_antialias() -> anyhow::Result<()> {
             );
         }
         del_canvas::write_png_from_float_image(
-            out.join("07_anti_aliasing_hires.png"),
+            out.join("antialias__bwd_antialias__hires.png"),
             shape,
             3,
             &enlarged,

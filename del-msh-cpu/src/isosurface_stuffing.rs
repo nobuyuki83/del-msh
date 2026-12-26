@@ -678,7 +678,7 @@ fn test_sphere() {
             vtx2xyz.len()
         );
         write_vtk(
-            &format!("isosurface_stuffing_sphere_{ndiv}"),
+            &format!("isosurface_stuffing__sphere__{ndiv}"),
             &tet2vtx,
             &vtx2xyz,
         );
@@ -728,7 +728,11 @@ fn test_adaptive_bcc_lattice() {
             );
         }
         if i_itr == 29 {
-            write_vtk("isosurface_stuffing_adaptive_lattice", &tet2vtx, &vtx2xyz);
+            write_vtk(
+                "isosurface_stuffing__adaptive_bcc_lattice",
+                &tet2vtx,
+                &vtx2xyz,
+            );
         }
     }
 }
@@ -765,7 +769,7 @@ fn test_adaptive_sphere() {
         );
         assert!(err.abs() < 0.02, "{err}");
         write_vtk(
-            &format!("isosurface_stuffing_adaptive_sphere_{level_srf}"),
+            &format!("isosurface_stuffing__adaptive_sphere__{level_srf}"),
             &tet2vtx,
             &vtx2xyz,
         );
@@ -830,5 +834,5 @@ fn test_adaptive_bunny_1k() {
         vtx2xyz.len()
     );
     assert!(err.abs() < 0.02, "{err}");
-    write_vtk("isosurface_stuffing_adaptive_bunny_1k", &tet2vtx, &vtx2xyz);
+    write_vtk("isosurface_stuffing__adaptive_bunny_1k", &tet2vtx, &vtx2xyz);
 }

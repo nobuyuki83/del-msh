@@ -245,7 +245,7 @@ fn test_symmetry_detection_spot() -> anyhow::Result<()> {
         del_msh_cpu::vtx2xyz::transform_linear(&vtx2xyz, &rot)
     };
     let syms = sym_detector(&tri2vtx, &vtx2xyz, 9, 200);
-    let out = std::path::Path::new("../target/out_del_msh_cpu/symmetry_detection");
+    let out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(out)?;
     println!(
         "{} candidate planes, {} input triangles",
@@ -293,7 +293,9 @@ fn test_symmetry_detection_spot() -> anyhow::Result<()> {
             &vtx2xyz,
         );
         del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-            out.join(format!("sym_{i_sym}.obj")),
+            out.join(format!(
+                "symmetry_detection__symmetry_detection_spot__{i_sym}.obj"
+            )),
             &trio2vtxo,
             &vtxo2xyz,
         )?;

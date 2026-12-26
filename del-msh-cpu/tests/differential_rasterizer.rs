@@ -75,7 +75,7 @@ mod tests {
             );
             del_canvas::write_png_from_float_image(
                 path_dir_out.join(format!(
-                    "differentiable_rasterization_ren_finitesample_{}.png",
+                    "differential_rasterizer__sample__ren_{}.png",
                     str_mode
                 )),
                 img_shape,
@@ -103,7 +103,7 @@ mod tests {
         save_diff_image(
             path_dir_out
                 .join(format!(
-                    "differentiable_rasterization_diff_finitesample_{}.png",
+                    "differential_rasterizer__sample__diff_{}.png",
                     str_mode
                 ))
                 .to_str()
@@ -222,7 +222,7 @@ mod tests {
             );
         }
         del_canvas::write_png_from_float_image(
-            path_dir_out.join("differentiable_rasterizer_edge.png"),
+            path_dir_out.join("differential_rasterizer__contour.png"),
             img_shape,
             1,
             &pix2isedge,
@@ -250,7 +250,7 @@ mod tests {
         del_canvas::write_png_from_float_image(
             path_dir_out
                 .join(format!(
-                    "differentiable_rasterizer_ren_nvdiffrast_{}.png",
+                    "differential_rasterizer__nvdiffrast__ren_{}.png",
                     suffix
                 ))
                 .to_str()
@@ -299,7 +299,7 @@ mod tests {
             save_diff_image(
                 path_dir_out
                     .join(format!(
-                        "differentiable_rasterizer_diff_bwdnvdiffrast_{}.png",
+                        "differential_rasterizer__nvdiffrast__diff_bwd_{}.png",
                         suffix
                     ))
                     .to_str()
@@ -320,7 +320,7 @@ mod tests {
             save_diff_image(
                 path_dir_out
                     .join(format!(
-                        "differentiable_rasterizer_diff_finitenvdiffrast_{}.png",
+                        "differential_rasterizer__nvdiffrast__diff_fd_{}.png",
                         suffix
                     ))
                     .to_str()
@@ -411,7 +411,7 @@ mod tests {
             pix2rgb_diff[i_pix * 3..(i_pix + 1) * 3].copy_from_slice(&c);
         }
         del_canvas::write_png_from_float_image(
-            path_dir_out.join("silhouette_diff_microedge.png"),
+            path_dir_out.join("differential_rasterizer__microedge.png"),
             img_shape,
             3,
             &pix2rgb_diff,

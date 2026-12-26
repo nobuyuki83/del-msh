@@ -322,7 +322,7 @@ fn hoge2() {
     let polyline = crate::polyloop::resample::<_, 2>(&polyline, 100);
     let polyline3: Vec<[f32; 3]> = polyline.iter().map(|&[x, y]| [x, y, 0.0]).collect();
     crate::io_wavefront_obj::save_vtx2xyz_as_polyloop(
-        path_dir_out.join("io_svg_0.obj"),
+        path_dir_out.join("io_svg__hoge2.obj"),
         &polyline3,
     )
     .unwrap();
@@ -354,7 +354,7 @@ fn hoge3() {
     let vtxl2xy = crate::vtx2xy::normalize(&vtxl2xy, &[0.5, 0.5], 1.0);
     let vtxl2xyz: Vec<[f32; 3]> = vtxl2xy.iter().map(|&[x, y]| [x, y, 0.0]).collect();
     crate::io_wavefront_obj::save_vtx2xyz_as_polyloop(
-        path_dir_out.join("io_svg_duck_curve.obj"),
+        path_dir_out.join("io_svg__hoge3.obj"),
         &vtxl2xyz,
     )
     .unwrap();

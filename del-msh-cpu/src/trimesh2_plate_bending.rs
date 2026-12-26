@@ -149,9 +149,7 @@ mod tests {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
         crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-            path_dir_out.join(format!(
-                "trimesh2_plate_bending_cantilever_{name}_{nx}x{ny}_def.obj"
-            )),
+            path_dir_out.join(format!("trimesh2_plate_bending__{name}_{nx}x{ny}.obj")),
             &tri2vtx,
             &vtx2xyz_def,
         )
@@ -183,7 +181,7 @@ mod tests {
                     |tri2vtx, vtx2xy| {
                         stiffness_matrix_mitc3_plate_bending(tri2vtx, vtx2xy, thick, lambda, myu)
                     },
-                    &format!("mitc3_thick{thick}"),
+                    &format!("cantilever_bending_mitc3__thick{thick}"),
                 );
                 (deflection - 1.0).abs()
             });
@@ -220,7 +218,7 @@ mod tests {
                     |tri2vtx, vtx2xy| {
                         stiffness_matrix_dkt_plate_bending(tri2vtx, vtx2xy, thick, young, poisson)
                     },
-                    &format!("dkt_thick{thick}"),
+                    &format!("cantilever_bending_dkt__thick{thick}"),
                 )
             });
             let errs_bernoulli = deflections.map(|d| (d / (bending * force) - 1.0).abs());

@@ -429,7 +429,7 @@ fn test_sphere_yup() {
     std::fs::create_dir_all(path_dir).unwrap();
     let trimesh3 = sphere_yup::<usize, f64>(1.0, 16, 8);
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir.join("trimesh3_primitive_sphere_yup.obj"),
+        path_dir.join("trimesh3_primitive__sphere_yup.obj"),
         &trimesh3.tri2vtx,
         &trimesh3.vtx2xyz,
     )
@@ -526,7 +526,8 @@ where
 #[test]
 fn test_biypyramid_zup() {
     let (tri2vtx, vtx2xyz) = bypyramid_zup::<f64>(2.0, 0.2, 0.3);
-    let path_out = std::path::Path::new("../target/out_del_msh_cpu/bipyramid_zup.obj");
+    let path_out =
+        std::path::Path::new("../target/out_del_msh_cpu/trimesh3_primitive__biypyramid_zup.obj");
     std::fs::create_dir_all(path_out.parent().unwrap()).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path_out, &tri2vtx, &vtx2xyz).unwrap();
 }
@@ -583,7 +584,7 @@ where
 #[test]
 fn test_arrow_zup() {
     let (tri2vtx, vtx2xyz) = arrow_yup::<f64>(16);
-    let path = std::path::Path::new("../target/out_del_msh_cpu/arrow_zup.obj");
+    let path = std::path::Path::new("../target/out_del_msh_cpu/trimesh3_primitive__arrow_zup.obj");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path, &tri2vtx, &vtx2xyz).unwrap();
 }
@@ -618,7 +619,9 @@ where
 fn test_arrow_connecting_two_points() {
     let (tri2vtx, vtx2xyz) =
         arrow_connecting_two_points::<f64>(&[1.0, 1.0, 1.0], &[1.0, 1.0, 2.0], 16);
-    let path = std::path::Path::new("../target/out_del_msh_cpu/arrow_connecting_two_points.obj");
+    let path = std::path::Path::new(
+        "../target/out_del_msh_cpu/trimesh3_primitive__arrow_connecting_two_points.obj",
+    );
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path, &tri2vtx, &vtx2xyz).unwrap();
 }
@@ -700,7 +703,8 @@ where
 #[test]
 fn test_annulus_yup() {
     let (tri2vtx, vtx2xyz) = annulus_yup(0.3, 0.8, 32, 64);
-    let path = std::path::Path::new("../target/out_del_msh_cpu/annulus.obj");
+    let path =
+        std::path::Path::new("../target/out_del_msh_cpu/trimesh3_primitive__annulus_yup.obj");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path, &tri2vtx, &vtx2xyz).unwrap();
 }

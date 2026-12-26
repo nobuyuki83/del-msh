@@ -338,7 +338,7 @@ fn test_voronoi_concave() {
             .map(|&[x, y]| [x, y, 0.])
             .collect();
         let _ = crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join("voronoi2_concave_input.obj"),
+            path_dir_out.join("voronoi2__voronoi_concave__input.obj"),
             &edge2vtx_l,
             &flat3,
         );
@@ -355,7 +355,7 @@ fn test_voronoi_concave() {
         }
         let vtxo2xyz: Vec<[f32; 3]> = vtxo2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join("voronoi2_concave_cells.obj"),
+            path_dir_out.join("voronoi2__voronoi_concave__cells.obj"),
             &edge2vtxo,
             &vtxo2xyz,
         )
@@ -383,7 +383,7 @@ fn test_voronoi_convex() {
             .map(|&[x, y]| [x, y, 0.])
             .collect();
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir.join("voronoi_convex_input.obj"),
+            path_dir.join("voronoi2__voronoi_convex__input.obj"),
             &[[0usize, 1], [1, 2], [2, 3], [3, 0]],
             &flat3,
         )
@@ -402,7 +402,7 @@ fn test_voronoi_convex() {
         }
         let vtxo2xyz: Vec<[f32; 3]> = vtxo2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
         let _ = crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir.join("voronoi_convex_cells.obj"),
+            path_dir.join("voronoi2__voronoi_convex__cells.obj"),
             &edge2vtxo,
             &vtxo2xyz,
         );
@@ -439,7 +439,7 @@ fn test_voronoi_convex() {
             .map(|&[x, y]| [x, y, 0.])
             .collect();
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir.join("voronoi_convex_indexed.obj"),
+            path_dir.join("voronoi2__voronoi_convex__indexed.obj"),
             &edge2vtxc,
             &vtxc2xyz,
         )
@@ -507,7 +507,7 @@ fn test_voronoi_sites_on_edge() {
         .map(|&[x, y]| [x, y, 0.])
         .collect();
     crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-        path_dir.join("voronoi_sites_on_edge.obj"),
+        path_dir.join("voronoi2__voronoi_sites_on_edge.obj"),
         vedge2pnt.as_chunks::<2>().0,
         &pnt2xyz,
     )

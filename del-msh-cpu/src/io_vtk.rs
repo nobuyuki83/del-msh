@@ -313,7 +313,8 @@ mod test {
     #[test]
     fn trimesh3_scalardata() {
         let (tri2vtx, vtx2xyz) = crate::trimesh3_primitive::hemisphere_zup::<f64>(1., 16, 32);
-        let path = std::path::Path::new("../target/out_del_msh_cpu/trimesh3.vtk");
+        let path =
+            std::path::Path::new("../target/out_del_msh_cpu/io_vtk__trimesh3_scalardata.vtk");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = std::fs::File::create(path).expect("file not found.");
         crate::io_vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz).unwrap();

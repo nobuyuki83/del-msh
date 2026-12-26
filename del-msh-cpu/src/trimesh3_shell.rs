@@ -57,7 +57,7 @@ where
             .zip(vtx2dof)
             .map(|(d, u)| {
                 let omega = [u[3], u[4], u[5]].scale(scale);
-                let rot = del_geo_core::vec3::to_mat3_from_axisangle_vec(&omega);
+                let rot = del_geo_core::vec3_axisangle::to_mat3(&omega);
                 // the normalization is for avoiding the accumulation of the round-off error
                 del_geo_core::mat3_col_major::mult_vec(&rot, d).normalize()
             })
@@ -268,7 +268,7 @@ where
                 continue;
             }
             let axis = moment.scale(T::one() / magnitude);
-            let (phi, dphi, ddphi) = rotation_angle_around_axis(
+            let (phi, dphi, ddphi) = del_geo_core::vec3_axisangle::rotation_angle_around_axis(
                 &axis,
                 &pose_ref.vtx2director[i_vtx],
                 &pose.vtx2director[i_vtx],
@@ -283,37 +283,6 @@ where
         }
         w
     }
-}
-
-/// Angle between two unit vectors `d_ref` and `d` around an axis, and its derivatives
-///
-/// The vectors are projected on the plane orthogonal to the axis.
-/// * `axis` - unit vector, which should not be parallel to `d_ref` and `d`
-///
-/// # return
-/// `(phi, dphi, ddphi)`: angle `-pi < phi <= pi`, its gradient and hessian w.r.t. the axis-angle vector
-/// `omega` that rotates `d` as `R(omega) * d`. The derivatives are evaluated at `omega = 0`
-fn rotation_angle_around_axis<T>(
-    axis: &[T; 3],
-    d_ref: &[T; 3],
-    d: &[T; 3],
-) -> (T, [T; 3], [[T; 3]; 3])
-where
-    T: num_traits::Float,
-{
-    let two = T::one() + T::one();
-    let ex = del_geo_core::vec3::orthogonalize(axis, d_ref).normalize();
-    let ey = axis.cross(&ex);
-    let phi = d.dot(&ey).atan2(d.dot(&ex));
-    let c = axis.dot(d);
-    let sq_inv = T::one() / (T::one() - c * c);
-    let g = axis.sub(&d.scale(c)).scale(sq_inv);
-    // The hessian is the symmetric part of the derivative of `g`.
-    // `b` is the derivative of `c`
-    let b = d.cross(axis);
-    let h = g.scale(two * c).sub(d).scale(sq_inv);
-    let ddphi = std::array::from_fn(|i| std::array::from_fn(|j| (h[i] * b[j] + b[i] * h[j]) / two));
-    (phi, g, ddphi)
 }
 
 /// The rotation around the director does not change the potential.
@@ -799,7 +768,7 @@ mod tests {
                 dt,
                 num_step_per_period,
                 Some(&format!(
-                    "trimesh3_shell_dynamic_cantilever_{num_step_per_period}"
+                    "trimesh3_shell__dynamic_large_deflection__{num_step_per_period}"
                 )),
             )
             .unwrap();
@@ -858,37 +827,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn test_rotation_angle_around_axis() {
-        let axis = [0.3, -0.8, 0.4].normalize();
-        let d_ref = [0.5, 0.2, 0.7].normalize();
-        let eps = 1.0e-4;
-        for i in 0..12 {
-            let angle = 0.5 * (i as f64 - 5.5);
-            let rot = del_geo_core::vec3::to_mat3_from_axisangle_vec(&axis.scale(angle));
-            let d = del_geo_core::mat3_col_major::mult_vec(&rot, &d_ref);
-            let (phi, dphi, ddphi) = rotation_angle_around_axis(&axis, &d_ref, &d);
-            assert!((phi - angle).abs() < 1.0e-12);
-            assert!((dphi.dot(&axis) - 1.).abs() < 1.0e-12);
-            let eval = |omega: [f64; 3]| {
-                let rot = del_geo_core::vec3::to_mat3_from_axisangle_vec(&omega);
-                let d = del_geo_core::mat3_col_major::mult_vec(&rot, &d);
-                rotation_angle_around_axis(&axis, &d_ref, &d).0
-            };
-            let unit = |i: usize| del_geo_core::vec3::basis(i, eps);
-            for i in 0..3 {
-                let num = (eval(unit(i)) - eval(unit(i).scale(-1.))) / (2. * eps);
-                assert!((num - dphi[i]).abs() < 1.0e-6);
-                for (j, ddphi_j) in ddphi.iter().enumerate() {
-                    let (p, m) = (unit(i).add(&unit(j)), unit(i).sub(&unit(j)));
-                    let num = (eval(p) - eval(m) - eval(m.scale(-1.)) + eval(p.scale(-1.)))
-                        / (4. * eps * eps);
-                    assert!((num - ddphi_j[i]).abs() < 1.0e-5, "{num} {}", ddphi_j[i]);
-                }
-            }
-        }
-    }
-
     /// Roll up the cantilever by the moment at the tip.
     ///
     /// The exact shape is a circular arc of the angle `moment * LEN / bending`, which is the full
@@ -921,7 +859,7 @@ mod tests {
                 1.0e-7 * moment,
                 period_beam(&beam) / num_step_per_period as f64,
                 num_step,
-                Some(&format!("trimesh3_shell_dynamic_rollup_{nx}")),
+                Some(&format!("trimesh3_shell__dynamic_rollup__{nx}")),
             )
             .unwrap();
             let (pose, kinetic) = history.last().unwrap();

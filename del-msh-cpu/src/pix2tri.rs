@@ -337,7 +337,7 @@ fn test_pix2tri() {
             })
             .collect::<Vec<_>>();
         del_canvas::write_png_from_float_image(
-            path_dir_out.join(format!("pix2tri_{i_itr}.png")),
+            path_dir_out.join(format!("pix2tri__pix2tri__{i_itr}.png")),
             img_shape,
             3,
             pix2rgb.as_flattened(),

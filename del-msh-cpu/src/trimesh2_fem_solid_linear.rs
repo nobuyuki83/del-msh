@@ -97,7 +97,7 @@ mod tests {
         );
         let num_vtx = vtx2xy_ini.len();
         crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-            path_dir_out.join("linear_solid_2d_ini.obj"),
+            path_dir_out.join("trimesh2_fem_solid_linear__test0__ini.obj"),
             &tri2vtx,
             &vtx2xy_ini
                 .iter()
@@ -133,7 +133,7 @@ mod tests {
             }
         }
         crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-            path_dir_out.join("linear_solid_2d_def0.obj"),
+            path_dir_out.join("trimesh2_fem_solid_linear__test0__def0.obj"),
             &tri2vtx,
             &vtx2xy_def
                 .iter()
@@ -329,7 +329,7 @@ mod tests {
  */
 /*
 del_msh_cpu::io_obj::save_tri2vtx_vtx2xyz(
-    "../target/linear_solid_2d_def1.obj",
+    "../target/out_del_msh_cpu/trimesh2_fem_solid_linear__test0__def1.obj",
     &tri2vtx,
     &vtx2xy_def,
     2,

@@ -89,7 +89,8 @@ fn test_sample_poisson_disk_dart_throwing_euclidean_distance() {
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
     crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-        path_dir_out.join("trimesh3_poisson_disk_dart_throwing_euclidean_distance.obj"),
+        path_dir_out
+            .join("trimesh3_sampling__sample_poisson_disk_dart_throwing_euclidean_distance.obj"),
         &[] as &[[usize; 2]],
         &smpl2xyz,
     )
@@ -295,7 +296,7 @@ fn test_sample_poisson_disk_dart_throwing_local_euclidean_distance() {
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir_out.join("trimesh3_poisson_disk_fork.obj"),
+        path_dir_out.join("trimesh3_sampling__sample_poisson_disk_dart_throwing_local_euclidean_distance__trimesh.obj"),
         &tri2vtx,
         &vtx2xyz,
     )
@@ -322,7 +323,7 @@ fn test_sample_poisson_disk_dart_throwing_local_euclidean_distance() {
                 .any(|p| del_geo_core::vec3::distance(v, p) < 1.5 * radius));
         }
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join(format!("trimesh3_poisson_disk_fork_{name}.obj")),
+            path_dir_out.join(format!("trimesh3_sampling__sample_poisson_disk_dart_throwing_local_euclidean_distance__{name}.obj")),
             &[] as &[[usize; 2]],
             &points,
         )

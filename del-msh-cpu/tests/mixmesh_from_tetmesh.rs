@@ -27,7 +27,7 @@ mod tests {
         let mut tet2vtx = tet2vtx.iter().map(|v| *v as usize).collect::<Vec<_>>();
         {
             let mut file =
-                std::fs::File::create(path_dir_out.join("mixmesh_from_tetmesh_tetmesh.vtk"))
+                std::fs::File::create(path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh.vtk"))
                     .expect("file not found.");
             del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
                 .unwrap();
@@ -53,7 +53,7 @@ mod tests {
             &del_geo_core::tet::IDX2NODE,
         );
         del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-            path_dir_out.join("mixmesh_from_tetmesh_boundary.obj"),
+            path_dir_out.join("mixmesh_from_tetmesh__hoge__boundary.obj"),
             tri2vtx.as_chunks::<3>().0,
             vtx2xyz.as_chunks::<3>().0,
         )
@@ -144,7 +144,7 @@ mod tests {
             )
         };
         del_msh_cpu::io_wavefront_obj::save_elem2idx_idx2vtx_vtx2xyz(
-            path_dir_out.join("mixmesh_from_tetmesh_polyhedron_surf.obj"),
+            path_dir_out.join("mixmesh_from_tetmesh__hoge__polyhedron_surf.obj"),
             &oelem2ldx_offset,
             &ldx2vtx,
             vtx2xyz.as_chunks::<3>().0,
@@ -152,9 +152,10 @@ mod tests {
         .unwrap();
 
         {
-            let mut file =
-                std::fs::File::create(path_dir_out.join("mixmesh_from_tetmesh_tetmesh1.vtk"))
-                    .expect("file not found.");
+            let mut file = std::fs::File::create(
+                path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh1.vtk"),
+            )
+            .expect("file not found.");
             del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
                 .unwrap();
             del_msh_cpu::io_vtk::write_vtk_cells_mix(
@@ -240,9 +241,10 @@ mod tests {
         println!("num_hex {}", hex2nvtx.len() / 8);
         println!("num_prism {}", prism2nvtx.len() / 6);
         {
-            let mut file =
-                std::fs::File::create(path_dir_out.join("mixmesh_from_tetmesh_tetmesh2.vtk"))
-                    .expect("file not found.");
+            let mut file = std::fs::File::create(
+                path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh2.vtk"),
+            )
+            .expect("file not found.");
             del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", nvtx2xyz.as_chunks::<3>().0)
                 .unwrap();
             del_msh_cpu::io_vtk::write_vtk_cells_mix(

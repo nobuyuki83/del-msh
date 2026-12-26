@@ -476,7 +476,16 @@ fn test_screened_poisson_with_duplicate_points() -> anyhow::Result<()> {
     let out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(out)?;
     let edges: Vec<_> = (0..num_vtx).map(|i| [2 * i, 2 * i + 1]).collect();
-    for (name, field) in [("green1b.obj", &direct), ("green1c.obj", &accelerated)] {
+    for (name, field) in [
+        (
+            "nbody__screened_poisson_with_duplicate_points__direct.obj",
+            &direct,
+        ),
+        (
+            "nbody__screened_poisson_with_duplicate_points__accelerated.obj",
+            &accelerated,
+        ),
+    ] {
         let xyz: Vec<_> = vtx2xyz
             .iter()
             .zip(field)

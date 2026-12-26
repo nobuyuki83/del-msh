@@ -617,14 +617,14 @@ mod tests {
             .collect::<Vec<_>>();
         let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
         del_canvas::write_png_from_float_image(
-            path_dir.join("edgegrad_pix2val_fd.png"),
+            path_dir.join("edgegrad__hoge__pix2diff_fd.png"),
             img_shape,
             3,
             pix2rgb.as_flattened(),
         )
         .unwrap();
         del_canvas::write_png_from_float_image(
-            path_dir.join("edgegrad_pix2val.png"),
+            path_dir.join("edgegrad__hoge__pix2val.png"),
             img_shape,
             1,
             &pix2val0,
@@ -779,7 +779,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             del_canvas::write_png_from_float_image(
-                path_dir_out.join("edgegrad_pix2dval_edgegrad.png"),
+                path_dir_out.join("edgegrad__hoge__pix2diff_edgegrad.png"),
                 img_shape,
                 3,
                 pix2rgb.as_flattened(),

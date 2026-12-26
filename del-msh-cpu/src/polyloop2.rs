@@ -496,7 +496,7 @@ fn test_sample_poisson_disk() {
             .map(|&[x, y]| [x, y, 0.])
             .collect();
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join("polyloop2_poisson_disk.obj"),
+            path_dir_out.join("polyloop2__sample_poisson_disk.obj"),
             &[[0usize, 1], [1, 2], [2, 3], [3, 0]],
             &flat3,
         )

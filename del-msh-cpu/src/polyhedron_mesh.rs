@@ -461,8 +461,9 @@ pub fn test_elem2volume() {
         let volume_total1: f32 = elem2volume0.iter().sum();
         dbg!(volume_total1);
         {
-            let mut file = std::fs::File::create(path_dir_out.join("polyhedron_mesh__subdiv.vtk"))
-                .expect("file not found.");
+            let mut file =
+                std::fs::File::create(path_dir_out.join("polyhedron_mesh__elem2volume.vtk"))
+                    .expect("file not found.");
             crate::io_vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz0).unwrap();
             crate::io_vtk::write_vtk_cells_polyhedron(&mut file, &elem2idx0_offset, &idx2vtx0)
                 .unwrap();

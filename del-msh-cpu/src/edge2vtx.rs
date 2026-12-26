@@ -434,7 +434,7 @@ pub fn test_contour() {
             &node2aabb,
         );
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join("edge2vtx_countour.obj"),
+            path_dir_out.join("edge2vtx__contour__contour.obj"),
             &edge2vtx_contour,
             &vtx2xyz,
         )
@@ -451,14 +451,14 @@ pub fn test_contour() {
             &node2aabb,
         );
         crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
-            path_dir_out.join("edge2vtx_silhouette.obj"),
+            path_dir_out.join("edge2vtx__contour__silhouette.obj"),
             &edge2vtx_contour,
             &vtx2xyz,
         )
         .unwrap();
     }
     crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir_out.join("edge2vtx_trimsh.obj"),
+        path_dir_out.join("edge2vtx__contour__trimesh.obj"),
         &tri2vtx,
         &vtx2xyz,
     )
