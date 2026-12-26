@@ -30,7 +30,8 @@ pub mod trimesh2;
 pub mod trimesh3;
 pub mod trimesh3_approx_distance;
 pub mod trimesh3_primitive;
-pub mod trimesh3_search_bruteforce;
+pub mod trimesh3_sampling;
+pub mod trimesh3_shell;
 pub mod trimesh3_subdiv_loop;
 
 // regular grid
@@ -68,10 +69,10 @@ pub mod bvhnodes_morton;
 pub mod bvhnodes_topdown_trimesh3;
 pub mod kdtree2;
 pub mod search_bvh2;
-pub mod search_bvh3;
 
 // self intersection
 pub mod trimesh3_intersection;
+pub mod trimesh3_intersection_ray;
 pub mod trimesh3_intersection_time;
 pub mod trimesh3_move_avoid_intersection;
 pub mod trimesh3_proximity;

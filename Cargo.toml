@@ -49,7 +49,8 @@ del-canvas = {git="https://github.com/nobuyuki83/del-canvas.git"}
 
 # Use the same del-geo-core for the test dependency through del-canvas.
 [patch.crates-io]
-del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git" }
+# del-geo-core = { path = "../del-geo/del-geo-core" } # for development
+del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git" } # for GitHub push
 
 
 

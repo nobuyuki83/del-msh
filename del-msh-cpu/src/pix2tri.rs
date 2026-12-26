@@ -23,10 +23,10 @@ pub fn pix2tri_by_raycast<Index>(
                 &(img_shape.0 as f32, img_shape.1 as f32),
                 transform_ndc2world,
             );
-        if let Some((_t, i_tri, _bc)) = crate::search_bvh3::first_intersection_ray(
+        if let Some((_t, i_tri, _bc)) = crate::trimesh3_intersection_ray::first_intersection_ray(
             &ray_org,
             &ray_dir,
-            &crate::search_bvh3::TriMesh3WithBvhRef {
+            &crate::trimesh3_intersection_ray::TriMesh3WithBvhRef {
                 tri2vtx,
                 vtx2xyz,
                 node2tri_btree,

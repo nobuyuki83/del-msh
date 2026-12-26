@@ -296,10 +296,10 @@ pub fn occluding_contour_for_triangle_mesh(
             let nrm = vec3::normalize(&vec3::add(&nrm0_world, &nrm1_world));
             vec3::axpy(0.001, &nrm, &pos_mid) // Small offset along average normal
         };
-        let res = crate::search_bvh3::first_intersection_ray(
+        let res = crate::trimesh3_intersection_ray::first_intersection_ray(
             &ray_org,
             &ray_dir,
-            &crate::search_bvh3::TriMesh3WithBvhRef {
+            &crate::trimesh3_intersection_ray::TriMesh3WithBvhRef {
                 node2tri_btree,
                 node2aabb,
                 tri2vtx,
@@ -375,11 +375,11 @@ pub fn silhouette_for_triangle_mesh(
             vec3::axpy(0.001, &nrm, &pos_mid) // Small offset along average normal
         };
         let mut res: Vec<(f32, usize)> = vec![];
-        crate::search_bvh3::intersections_line(
+        crate::trimesh3_intersection_ray::intersections_line(
             &mut res,
             &ray_org,
             &ray_dir,
-            &crate::search_bvh3::TriMesh3WithBvhRef {
+            &crate::trimesh3_intersection_ray::TriMesh3WithBvhRef {
                 node2tri_btree,
                 node2aabb,
                 tri2vtx,

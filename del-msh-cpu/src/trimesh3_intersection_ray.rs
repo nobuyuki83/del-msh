@@ -1,6 +1,42 @@
-//! method for 3D Bounding Volume Hierarchy
+//! Ray and line intersections with 3D triangle meshes.
 
 use num_traits::{AsPrimitive, PrimInt};
+
+pub fn first_intersection_ray_bruteforce<Index, Real>(
+    ray_org: &[Real; 3],
+    ray_dir: &[Real; 3],
+    tri2vtx: &[[Index; 3]],
+    vtx2xyz: &[[Real; 3]],
+) -> Option<(Real, Index)>
+where
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+    usize: num_traits::AsPrimitive<Index>,
+    Real: num_traits::Float,
+{
+    use num_traits::AsPrimitive;
+    let mut hit_pos = Vec::<(Real, Index)>::new();
+    for i_tri in 0..tri2vtx.len() {
+        let Some((t, _bc)) = crate::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri)
+            .intersection_against_ray(ray_org, ray_dir)
+        else {
+            continue;
+        };
+        hit_pos.push((t, i_tri.as_()));
+    }
+    if hit_pos.is_empty() {
+        return None;
+    }
+    hit_pos.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    /*
+            //let t = hit_pos[0].0;
+    let a = [
+        t * ray_dir[0] + ray_org[0],
+        t * ray_dir[1] + ray_org[1],
+        t * ray_dir[2] + ray_org[2],
+    ];
+     */
+    Some(hit_pos[0])
+}
 
 pub struct TriMesh3WithBvhRef<'a, Index> {
     pub tri2vtx: &'a [[Index; 3]],
@@ -79,14 +115,14 @@ pub fn intersections_line<Index>(
         hits.push((t, i_tri));
         return;
     }
-    crate::search_bvh3::intersections_line(
+    crate::trimesh3_intersection_ray::intersections_line(
         hits,
         line_org,
         line_dir,
         trimesh3,
         trimesh3.node2tri_btree[i_node][1].as_(),
     );
-    crate::search_bvh3::intersections_line(
+    crate::trimesh3_intersection_ray::intersections_line(
         hits,
         line_org,
         line_dir,

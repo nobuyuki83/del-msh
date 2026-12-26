@@ -166,11 +166,11 @@ pub fn render_depth_bvh(
                     transform_ndc2world,
                 );
             let mut hits = vec![];
-            crate::search_bvh3::intersections_ray(
+            crate::trimesh3_intersection_ray::intersections_ray(
                 &mut hits,
                 &ray_org,
                 &ray_dir,
-                &crate::search_bvh3::TriMesh3WithBvhRef {
+                &crate::trimesh3_intersection_ray::TriMesh3WithBvhRef {
                     tri2vtx,
                     vtx2xyz,
                     node2tri_btree,
