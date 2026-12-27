@@ -8,7 +8,7 @@
 //!
 //! A vertex has four degrees of freedom: `[x, y, z, theta]`, where `theta` is the rotation
 //! of the frame around the edge `(i_vtx, i_vtx + 1)`.
-//! See [`del_geo_core::frame3hinge`] for how a frame follows the movement of its edge.
+//! See [`del_geo_core::framehinge3`] for how a frame follows the movement of its edge.
 
 /// block penta-diagonal linear system for the four DoFs on the vertices.
 /// The blocks between different hairs are zero.
@@ -93,11 +93,11 @@ where
         for i0_vtx in vtx_begin..vtx_end.saturating_sub(2) {
             let node2vtx = [i0_vtx, i0_vtx + 1, i0_vtx + 2];
             let edge2vtx = [i0_vtx, i0_vtx + 1];
-            let darboux_ini = del_geo_core::frame3hinge::local_darboux_vector_from_positions(
+            let darboux_ini = del_geo_core::framehinge3::local_darboux_vector_from_positions(
                 &node2vtx.map(|i_vtx| vtx2xyz_ini[i_vtx]),
                 &edge2vtx.map(|i_vtx| vtx2framex_ini[i_vtx]),
             );
-            let (w_e, dw_e, ddw_e) = del_geo_core::frame3hinge::wdwddw_bendtwist(
+            let (w_e, dw_e, ddw_e) = del_geo_core::framehinge3::wdwddw_bendtwist(
                 &node2vtx.map(|i_vtx| vtx2xyz_def[i_vtx]),
                 &edge2vtx.map(|i_vtx| vtx2framex_def[i_vtx]),
                 stiff_bendtwist,
@@ -146,7 +146,7 @@ pub fn update_solution<T>(
             let dz = disp(i1_vtx).sub(&disp(i0_vtx));
             let dtheta = vtx2dof[i0_vtx][3] * scale;
             [vtx2framex[i0_vtx], _, _] =
-                del_geo_core::frame3hinge::updated_rod_frame(&vtx2framex[i0_vtx], &z, &dz, dtheta);
+                del_geo_core::framehinge3::updated_rod_frame(&vtx2framex[i0_vtx], &z, &dz, dtheta);
         }
     }
     for (i_vtx, xyz) in vtx2xyz.iter_mut().enumerate() {

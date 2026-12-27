@@ -117,6 +117,376 @@ fn test_maximum_penetration_of_included_point2s() {
     assert!((length(&boundary, &point) - 0.2).abs() < 1.0e-6);
 }
 
+/// weights of the vertices for the point `p` on the edge between `i_vtx` and the next vertex
+fn linear_weights_on_edge<Real>(vtx2xy: &[[Real; 2]], i_vtx: usize, p: &[Real; 2]) -> Vec<Real>
+where
+    Real: num_traits::Float,
+{
+    let j_vtx = (i_vtx + 1) % vtx2xy.len();
+    let l0 = del_geo_core::edge2::length(&vtx2xy[i_vtx], p);
+    let l1 = del_geo_core::edge2::length(&vtx2xy[j_vtx], p);
+    let ratio = if l0.is_zero() { l0 } else { l0 / (l0 + l1) };
+    let mut vtx2weight = vec![Real::zero(); vtx2xy.len()];
+    vtx2weight[i_vtx] = Real::one() - ratio;
+    vtx2weight[j_vtx] = ratio;
+    vtx2weight
+}
+
+/// Mean value coordinates of the point `p` with respect to the polyloop.
+///
+/// Returns the weight of each vertex. The weights sum to one, and they reproduce `p`
+/// as the weighted sum of the vertices. A value on the vertices is interpolated by
+/// summing it up with these weights.
+///
+/// * The polyloop can be non-convex, where the weights can be negative.
+///   The result does not depend on the orientation of the polyloop.
+/// * If `p` is on an edge, the weights are the linear interpolation on that edge.
+///
+/// For the weights that are non-negative also for a non-convex polyloop,
+/// see [`positive_mean_value_coordinates`].
+///
+/// This is a port of `MeanValueCoordinate_Polygon2` in delfem2.
+pub fn mean_value_coordinates<Real>(vtx2xy: &[[Real; 2]], p: &[Real; 2]) -> Vec<Real>
+where
+    Real: num_traits::Float,
+{
+    use del_geo_core::edge2;
+    let num_vtx = vtx2xy.len();
+    let zero = Real::zero();
+    let mut vtx2weight = vec![zero; num_vtx];
+    let mut sum = zero;
+    for i0 in 0..num_vtx {
+        let i1 = (i0 + 1) % num_vtx;
+        let (p0, p1) = (&vtx2xy[i0], &vtx2xy[i1]);
+        let Some([w0, w1]) = edge2::mean_value_weights(p0, p1, p) else {
+            return linear_weights_on_edge(vtx2xy, i0, p);
+        };
+        vtx2weight[i0] = vtx2weight[i0] + w0;
+        vtx2weight[i1] = vtx2weight[i1] + w1;
+        sum = sum + w0 + w1;
+    }
+    vtx2weight.iter_mut().for_each(|w| *w = *w / sum);
+    vtx2weight
+}
+
+/// Positive mean value coordinates of the point `p` with respect to the polyloop.
+///
+/// Only the parts of the edges visible from `p` contribute to the weights. Thus, the weights are
+/// non-negative even if the polyloop is non-convex. The weights sum to one, and they reproduce `p`
+/// as the weighted sum of the vertices. For a convex polyloop, they are the same as
+/// [`mean_value_coordinates`].
+///
+/// * Returns `None` if `p` is outside the polyloop, where the coordinates are not defined.
+/// * The result does not depend on the orientation of the polyloop.
+/// * If `p` is on an edge (up to the rounding error), the weights are the linear interpolation on that edge.
+/// * The computational cost is quadratic to the number of vertices.
+///
+/// Yaron Lipman, Johannes Kopf, Daniel Cohen-Or, and David Levin. 2007.
+/// "GPU-assisted positive mean value coordinates for mesh deformations". SGP 2007.
+pub fn positive_mean_value_coordinates<Real>(
+    vtx2xy: &[[Real; 2]],
+    p: &[Real; 2],
+) -> Option<Vec<Real>>
+where
+    Real: num_traits::Float + num_traits::FloatConst,
+{
+    use del_geo_core::{edge2, vec2};
+    let num_vtx = vtx2xy.len();
+    let zero = Real::zero();
+    let one = Real::one();
+    let half = one / (one + one);
+    // `p` is regarded as on an edge if the distance is within the rounding error of the coordinates.
+    // Otherwise, a point sampled on an edge may be classified as outside.
+    let tol = {
+        let scale = vtx2xy
+            .as_flattened()
+            .iter()
+            .fold(zero, |a, &b| a.max(b.abs()));
+        Real::from(8).unwrap() * Real::epsilon() * scale
+    };
+    if let Some(i_vtx) = (0..num_vtx).find(|&i0| {
+        let (_, q) = edge2::nearest_to_point(&vtx2xy[i0], &vtx2xy[(i0 + 1) % num_vtx], p);
+        edge2::length(&q, p) <= tol
+    }) {
+        return Some(linear_weights_on_edge(vtx2xy, i_vtx, p));
+    }
+    if winding_number(vtx2xy, p).abs() < half {
+        return None;
+    }
+    // Directions from `p` to the vertices, sorted by the angle.
+    // A single edge is visible between two consecutive directions.
+    let mut dirs: Vec<(Real, [Real; 2])> = vtx2xy
+        .iter()
+        .map(|q| {
+            let d = vec2::sub(q, p);
+            (d[1].atan2(d[0]), d)
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let mut vtx2weight = vec![zero; num_vtx];
+    let mut sum = zero;
+    for i_dir in 0..num_vtx {
+        let (angle_a, dir_a) = dirs[i_dir];
+        let (angle_b, dir_b) = if i_dir + 1 < num_vtx {
+            dirs[i_dir + 1]
+        } else {
+            (dirs[0].0 + Real::TAU(), dirs[0].1)
+        };
+        if angle_b - angle_a <= Real::TAU() * Real::epsilon() {
+            continue; // the same direction
+        }
+        // find the edge that the ray in the middle of the two directions hits first
+        let (sin, cos) = ((angle_a + angle_b) * half).sin_cos();
+        let mut hit: Option<(Real, usize)> = None;
+        for i0 in 0..num_vtx {
+            let i1 = (i0 + 1) % num_vtx;
+            let Some((ratio, depth)) =
+                edge2::intersection_line(&vtx2xy[i0], &vtx2xy[i1], p, &[cos, sin])
+            else {
+                continue;
+            };
+            let is_hit = ratio >= zero && ratio <= one && depth > zero;
+            if is_hit && hit.is_none_or(|(depth_min, _)| depth < depth_min) {
+                hit = Some((depth, i0));
+            }
+        }
+        let Some((_, i0)) = hit else {
+            continue;
+        };
+        let i1 = (i0 + 1) % num_vtx;
+        let (p0, p1) = (&vtx2xy[i0], &vtx2xy[i1]);
+        // the visible part of the edge is between `ratio_a` and `ratio_b`
+        let clip = |dir: &[Real; 2]| {
+            edge2::intersection_line(p0, p1, p, dir).map(|(ratio, _)| ratio.max(zero).min(one))
+        };
+        let (Some(ratio_a), Some(ratio_b)) = (clip(&dir_a), clip(&dir_b)) else {
+            continue;
+        };
+        let pa = edge2::position_from_ratio(p0, p1, ratio_a);
+        let pb = edge2::position_from_ratio(p0, p1, ratio_b);
+        let Some([wa, wb]) = edge2::mean_value_weights(&pa, &pb, p) else {
+            return Some(linear_weights_on_edge(vtx2xy, i0, p));
+        };
+        // distribute the weights to the end points of the edge
+        vtx2weight[i0] = vtx2weight[i0] + wa * (one - ratio_a) + wb * (one - ratio_b);
+        vtx2weight[i1] = vtx2weight[i1] + wa * ratio_a + wb * ratio_b;
+        sum = sum + wa + wb;
+    }
+    vtx2weight.iter_mut().for_each(|w| *w = *w / sum);
+    Some(vtx2weight)
+}
+
+#[test]
+fn test_positive_mean_value_coordinates() {
+    let convex = vec![[0., 0.], [1., 0.], [1.5, 0.7], [0.8, 1.3], [-0.2, 0.9]];
+    let concave = vec![[0., 0.], [2., 0.], [2., 2.], [1., 0.5], [0., 2.]];
+    // "U" shape, which has collinear edges
+    let u_shape = vec![
+        [0., 0.],
+        [2.1, 0.],
+        [2.1, 2.],
+        [1.4, 2.],
+        [1.4, 0.6],
+        [0.7, 0.6],
+        [0.7, 2.],
+        [0., 2.],
+    ];
+    let star = from_pentagram(&[1., 1.], 1f64);
+    let mut num_negative = 0; // number of points where the ordinary coordinates are negative
+    for (i_shape, vtx2xy) in [convex, concave, u_shape.clone(), star].iter().enumerate() {
+        let mut reversed = vtx2xy.clone();
+        reversed.reverse();
+        for (ix, iy) in itertools::iproduct!(-5..26, -5..26) {
+            let p = [ix as f64 * 0.1, iy as f64 * 0.1];
+            let Some(weight0) = positive_mean_value_coordinates(vtx2xy, &p) else {
+                assert!(!is_include_a_point(vtx2xy, &p));
+                assert!(positive_mean_value_coordinates(&reversed, &p).is_none());
+                continue;
+            };
+            assert!(weight0.iter().all(|&w| w >= 0.));
+            assert!((weight0.iter().sum::<f64>() - 1.).abs() < 1.0e-10);
+            for i_dim in 0..2 {
+                let q: f64 = std::iter::zip(&weight0, vtx2xy)
+                    .map(|(w, xy)| w * xy[i_dim])
+                    .sum();
+                assert!((q - p[i_dim]).abs() < 1.0e-10);
+            }
+            let weight1 = positive_mean_value_coordinates(&reversed, &p).unwrap();
+            for (w0, w1) in weight0.iter().zip(weight1.iter().rev()) {
+                assert!((w0 - w1).abs() < 1.0e-10);
+            }
+            let weight2 = mean_value_coordinates(vtx2xy, &p);
+            num_negative += weight2.iter().any(|&w| w < -1.0e-3) as usize;
+            if i_shape == 0 {
+                for (w0, w2) in weight0.iter().zip(&weight2) {
+                    assert!((w0 - w2).abs() < 1.0e-10);
+                }
+            }
+        }
+    }
+    assert!(num_negative > 0);
+    {
+        // Compare with the definition: the average over the directions of the linear interpolation
+        // at the first hit point, weighted by the inverse of the distance.
+        let p = [0.31, 1.23];
+        let num_dir = 100_000;
+        let mut expected = vec![0.; u_shape.len()];
+        for i_dir in 0..num_dir {
+            let theta = (i_dir as f64 + 0.5) / num_dir as f64 * std::f64::consts::TAU;
+            let dir = [theta.cos(), theta.sin()];
+            let (depth, i0, ratio) = (0..u_shape.len())
+                .filter_map(|i0| {
+                    let i1 = (i0 + 1) % u_shape.len();
+                    let (ratio, depth) = del_geo_core::edge2::intersection_line(
+                        &u_shape[i0],
+                        &u_shape[i1],
+                        &p,
+                        &dir,
+                    )?;
+                    ((0. ..=1.).contains(&ratio) && depth > 0.).then_some((depth, i0, ratio))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .unwrap();
+            expected[i0] += (1. - ratio) / depth;
+            expected[(i0 + 1) % u_shape.len()] += ratio / depth;
+        }
+        let sum: f64 = expected.iter().sum();
+        let vtx2weight = positive_mean_value_coordinates(&u_shape, &p).unwrap();
+        for (w, e) in vtx2weight.iter().zip(&expected) {
+            assert!((w - e / sum).abs() < 1.0e-4, "{w} {}", e / sum);
+        }
+        // the tip of the other arm is invisible
+        assert_eq!(vtx2weight[3], 0.);
+    }
+    {
+        let square = [[0f32, 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let vtx2weight = positive_mean_value_coordinates(&square, &[0.5, 0.5]).unwrap();
+        assert!(vtx2weight.iter().all(|w| (w - 0.25).abs() < 1.0e-6));
+    }
+}
+
+#[test]
+fn test_mean_value_coordinates() {
+    // check partition of unity and linear precision
+    let check = |vtx2xy: &[[f64; 2]], p: &[f64; 2]| {
+        let vtx2weight = mean_value_coordinates(vtx2xy, p);
+        assert_eq!(vtx2weight.len(), vtx2xy.len());
+        assert!((vtx2weight.iter().sum::<f64>() - 1.).abs() < 1.0e-10);
+        for i_dim in 0..2 {
+            let q: f64 = std::iter::zip(&vtx2weight, vtx2xy)
+                .map(|(w, xy)| w * xy[i_dim])
+                .sum();
+            assert!((q - p[i_dim]).abs() < 1.0e-10, "{p:?} {q}");
+        }
+        vtx2weight
+    };
+    let convex = [[0., 0.], [1., 0.], [1.5, 0.7], [0.8, 1.3], [-0.2, 0.9]];
+    let concave = [[0., 0.], [2., 0.], [2., 2.], [1., 0.5], [0., 2.]];
+    for vtx2xy in [convex, concave] {
+        let mut reversed = vtx2xy;
+        reversed.reverse();
+        // the grid includes points inside, outside, on the edges, and on the vertices
+        for (ix, iy) in itertools::iproduct!(-5..26, -5..26) {
+            let p = [ix as f64 * 0.1, iy as f64 * 0.1];
+            let weight0 = check(&vtx2xy, &p);
+            let weight1 = check(&reversed, &p);
+            for (w0, w1) in weight0.iter().zip(weight1.iter().rev()) {
+                assert!((w0 - w1).abs() < 1.0e-10);
+            }
+            if vtx2xy == convex && is_include_a_point(&vtx2xy, &p) {
+                assert!(weight0.iter().all(|&w| w > -1.0e-10));
+            }
+        }
+        for i0 in 0..5 {
+            let i1 = (i0 + 1) % 5;
+            let mut expected = [0.; 5];
+            expected[i0] = 1.;
+            assert_eq!(check(&vtx2xy, &vtx2xy[i0]), expected);
+            // on the edge, and very close to the edge
+            let (p0, p1) = (vtx2xy[i0], vtx2xy[i1]);
+            expected[i0] = 0.7;
+            expected[i1] = 0.3;
+            for eps in [0., 1.0e-15, 1.0e-13, -1.0e-13] {
+                let p = [
+                    p0[0] * 0.7 + p1[0] * 0.3 - eps * (p1[1] - p0[1]),
+                    p0[1] * 0.7 + p1[1] * 0.3 + eps * (p1[0] - p0[0]),
+                ];
+                for (w, e) in check(&vtx2xy, &p).iter().zip(&expected) {
+                    assert!((w - e).abs() < 1.0e-10);
+                }
+            }
+        }
+    }
+    {
+        // the center of a square, in single precision
+        let square = [[0f32, 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let vtx2weight = mean_value_coordinates(&square, &[0.5, 0.5]);
+        assert!(vtx2weight.iter().all(|w| (w - 0.25).abs() < 1.0e-6));
+    }
+}
+
+/// Save the coordinate functions for the tip of an arm of the "U" shape as colored meshes
+#[test]
+fn test_mean_value_coordinates_contour() {
+    let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
+    std::fs::create_dir_all(path_dir_out).unwrap();
+    let vtxl2xy = [
+        [0f64, 0.],
+        [2.1, 0.],
+        [2.1, 2.],
+        [1.4, 2.],
+        [1.4, 0.6],
+        [0.7, 0.6],
+        [0.7, 2.],
+        [0., 2.],
+    ];
+    // the value is one on this vertex (inner side of the tip of the right arm) and zero on the others
+    let i_vtxl = 3;
+    let (tri2vtx, vtx2xy) =
+        crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, f64>(&vtxl2xy, 0.03, 0.03);
+    let vtx2xyz: Vec<[f64; 3]> = vtx2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
+    let save = |name: &str, vtx2val: &[f64]| {
+        let min = vtx2val.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = vtx2val.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        println!("{name}: min={min} max={max}");
+        // blue: negative, white: zero, red: positive.
+        // The range is narrow (i.e., saturated) to visualize the small negative values.
+        let vtx2rgb: Vec<[f32; 3]> = vtx2val
+            .iter()
+            .map(|&v| {
+                del_canvas::colormap::apply_colormap(
+                    v as f32,
+                    -0.05,
+                    0.05,
+                    del_canvas::colormap::COLORMAP_BWR,
+                )
+            })
+            .collect();
+        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+            path_dir_out.join(format!(
+                "polyloop2__mean_value_coordinates_contour__{name}.obj"
+            )),
+            &tri2vtx,
+            &vtx2xyz,
+            &vtx2rgb,
+        )
+        .unwrap();
+        (min, max)
+    };
+    let vtx2val: Vec<f64> = vtx2xy
+        .iter()
+        .map(|p| mean_value_coordinates(&vtxl2xy, p)[i_vtxl])
+        .collect();
+    let (min, max) = save("ordinary", &vtx2val);
+    assert!(min < 0. && (max - 1.).abs() < 1.0e-10);
+    let vtx2val: Vec<f64> = vtx2xy
+        .iter()
+        .map(|p| positive_mean_value_coordinates(&vtxl2xy, p).unwrap()[i_vtxl])
+        .collect();
+    let (min, max) = save("positive", &vtx2val);
+    assert!(min >= 0. && (max - 1.).abs() < 1.0e-10);
+}
+
 /// area
 pub fn area<T>(vtx2xy: &[[T; 2]]) -> T
 where
@@ -264,13 +634,12 @@ pub fn moment_of_inertia(vtx2xy: &[[f32; 2]], pivot: &[f32; 2]) -> f32 {
     sum_i * (1.0 / 6.0)
 }
 
-/// signed distance function
-/// * `vtx2xy` - flat array of coordinates
-/// * `q` - pont to be evaluated
+/// Signed distance and outward normal at `q` for a counterclockwise polygon.
+/// The distance is negative inside, zero on the boundary, and positive outside.
 pub fn wdw_sdf(vtx2xy: &[[f32; 2]], q: &[f32; 2]) -> (f32, [f32; 2]) {
     use del_geo_core::vec2;
     let nej = vtx2xy.len();
-    let mut min_dist = -1.0;
+    let mut min_dist = f32::INFINITY;
     let mut winding_number = 0f32;
     let mut pos_near = [0f32; 2];
     let mut ie_near = 0;
@@ -280,7 +649,7 @@ pub fn wdw_sdf(vtx2xy: &[[f32; 2]], q: &[f32; 2]) -> (f32, [f32; 2]) {
         winding_number += del_geo_core::edge2::winding_number(ps, pe, q);
         let (_rm, pm) = del_geo_core::edge2::nearest_to_point(ps, pe, q);
         let dist0 = del_geo_core::edge2::length(&pm, q);
-        if min_dist > 0. && dist0 > min_dist {
+        if dist0 > min_dist {
             continue;
         }
         min_dist = dist0;
@@ -330,6 +699,62 @@ fn test_polygon2_sdf() {
         assert!((sdf - 0.01).abs() < 1.0e-5);
         assert!(vec2::length(&vec2::sub(&normal, &[-1., 0.])) < 1.0e-5);
     }
+}
+
+#[test]
+fn test_wdw_sdf_u_shape() -> anyhow::Result<()> {
+    use del_canvas::colormap::{apply_colormap, COLORMAP_BWR};
+    let u_shape = [
+        [-3., -3.],
+        [3., -3.],
+        [3., 3.],
+        [1., 3.],
+        [1., -1.],
+        [-1., -1.],
+        [-1., 3.],
+        [-3., 3.],
+    ];
+    // By symmetry, the nearest boundary is on one of the five segments at x >= 0.
+    let expected_sdf = |[x, y]: [f32; 2]| {
+        let x = x.abs();
+        let bottom = (y + 3.).hypot((x - 3.).max(0.));
+        let outer = (x - 3.).hypot(y - y.clamp(-3., 3.));
+        let tip = (y - 3.).hypot(x - x.clamp(1., 3.));
+        let inner = (x - 1.).hypot(y - y.clamp(-1., 3.));
+        let notch = (y + 1.).hypot((x - 1.).max(0.));
+        let d = bottom.min(outer).min(tip).min(inner).min(notch);
+        if x < 3. && y.abs() < 3. && (x > 1. || y < -1.) {
+            -d
+        } else {
+            d
+        }
+    };
+    // The grid covers [-4, 4]^2 and includes every corner and edge of the U.
+    const N: usize = 257;
+    let tri2vtx = crate::tri2vtx::from_grid(N, N);
+    let mut vtx2xyz = Vec::with_capacity(N * N);
+    let mut vtx2rgb = Vec::with_capacity(N * N);
+    let step = 8. / (N - 1) as f32;
+    for (iy, ix) in itertools::iproduct!(0..N, 0..N) {
+        let p = [ix as f32 * step - 4., iy as f32 * step - 4.];
+        let (sdf, _) = wdw_sdf(&u_shape, &p);
+        let expected = expected_sdf(p);
+        assert!(
+            (sdf - expected).abs() < 1.0e-5,
+            "{p:?}: {sdf} != {expected}"
+        );
+        vtx2xyz.push([p[0], p[1], 0.]);
+        // Blue inside, white on the boundary, red outside (including the notch).
+        vtx2rgb.push(apply_colormap(sdf, -1.5, 1.5, COLORMAP_BWR));
+    }
+    let out = std::path::Path::new("../target/out_del_msh_cpu");
+    std::fs::create_dir_all(out)?;
+    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+        out.join("polyloop2__wdw_sdf__u_shape.obj"),
+        &tri2vtx,
+        &vtx2xyz,
+        &vtx2rgb,
+    )
 }
 
 pub fn to_uniform_density_random_points<Real>(

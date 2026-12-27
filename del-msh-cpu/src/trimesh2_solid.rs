@@ -52,8 +52,8 @@ where
 mod tests {
     use super::*;
     use crate::sparse_solver::sparse_ilu;
-    use del_geo_core::point2_contact;
     use del_geo_core::vec2::Vec2;
+    use del_geo_core::{circle2, point2_contact};
 
     const GRAVITY: f64 = 9.8;
 
@@ -150,9 +150,8 @@ mod tests {
             vtx2xy
                 .iter()
                 .map(|p| {
-                    let (_, normal) =
-                        point2_contact::distance_normal_inside_circle(p, &floor.center, floor.rad);
-                    let (_, dw, _) = point2_contact::wdwddw_barrier_inside_circle(
+                    let (_, normal) = circle2::distance_normal_inside(p, &floor.center, floor.rad);
+                    let (_, dw, _) = circle2::wdwddw_barrier_inside(
                         p,
                         &floor.center,
                         floor.rad,
@@ -184,7 +183,7 @@ mod tests {
                 ddw,
             );
             for (i_vtx, p) in vtx2xy.iter().enumerate() {
-                let (w_c, dw_c, ddw_c) = point2_contact::wdwddw_barrier_inside_circle(
+                let (w_c, dw_c, ddw_c) = circle2::wdwddw_barrier_inside(
                     p,
                     &floor.center,
                     floor.rad,

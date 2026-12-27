@@ -463,3 +463,35 @@ pub fn boundaryedge2vtx(
     }
     (bedge2vtx, tri2tri)
 }
+
+/// vertices of each pair of adjacent triangles in the order of [`del_geo_core::trihinge3`],
+/// i.e., the triangles are `(p0, p2, p3)` and `(p1, p3, p2)`
+pub fn trihinge2vtx(tri2vtx: &[[usize; 3]], num_vtx: usize) -> Vec<[usize; 4]> {
+    let edge2vtx = crate::edge2vtx::from_triangle_mesh(tri2vtx, num_vtx);
+    let mut edge2tri = vec![[usize::MAX; 2]; edge2vtx.len()];
+    let (vtx2idx, idx2tri) = crate::vtx2elem::from_uniform_mesh(tri2vtx, num_vtx);
+    crate::edge2elem::from_edge2vtx_of_tri2vtx_with_vtx2vtx(
+        &edge2vtx,
+        tri2vtx,
+        &vtx2idx,
+        &idx2tri,
+        &mut edge2tri,
+    );
+    // rotate the triangle such that the first vertex is opposite to the edge
+    let from_opposite_vtx = |i_tri: usize, edge: &[usize; 2]| {
+        let t = tri2vtx[i_tri];
+        let i = t.iter().position(|i_vtx| !edge.contains(i_vtx)).unwrap();
+        [t[i], t[(i + 1) % 3], t[(i + 2) % 3]]
+    };
+    edge2vtx
+        .iter()
+        .zip(&edge2tri)
+        .filter(|(_, tris)| !tris.contains(&usize::MAX)) // skip the boundary
+        .map(|(edge, tris)| {
+            let [i0, i2, i3] = from_opposite_vtx(tris[0], edge);
+            let [i1, j3, j2] = from_opposite_vtx(tris[1], edge);
+            assert_eq!([i2, i3], [j2, j3], "inconsistent orientation");
+            [i0, i1, i2, i3]
+        })
+        .collect()
+}
