@@ -53,11 +53,11 @@ enum Material {
 
 /// range of the elements that belong to a bunny
 struct Bunny {
-    vtxs: std::ops::Range<usize>,
+    range2vtx: std::ops::Range<usize>,
     /// in `Bunnies::tri2vtx`
-    tris: std::ops::Range<usize>,
+    range2tri: std::ops::Range<usize>,
     /// in `Bunnies::edge2vtx`
-    edges: std::ops::Range<usize>,
+    range2edge: std::ops::Range<usize>,
 }
 
 /// elastic bunnies, which are put together in a single mesh
@@ -70,7 +70,7 @@ struct Bunnies {
     /// edges on the surface
     edge2vtx: Vec<[usize; 2]>,
     /// vertices on the surface in the ascending order
-    vtxs_surface: Vec<usize>,
+    vtxsurf2vtx: Vec<usize>,
     bunnies: Vec<Bunny>,
     material: Material,
     lambda: f64,
@@ -244,9 +244,9 @@ impl Bunnies {
         );
         let tri2vtx = tri2vtx.as_chunks::<3>().0;
         let edge2vtx = del_msh_cpu::edge2vtx::from_triangle_mesh(tri2vtx, num_vtx);
-        let mut vtxs_surface = tri2vtx.as_flattened().to_vec();
-        vtxs_surface.sort_unstable();
-        vtxs_surface.dedup();
+        let mut vtxsurf2vtx = tri2vtx.as_flattened().to_vec();
+        vtxsurf2vtx.sort_unstable();
+        vtxsurf2vtx.dedup();
         let mut vtx2mass = vec![0.; num_vtx];
         for node2vtx in tet2vtx {
             let [p0, p1, p2, p3] = node2vtx.map(|i_vtx| vtx2xyz[i_vtx]);
@@ -259,7 +259,7 @@ impl Bunnies {
             vtx2mass: vec![],
             tri2vtx: vec![],
             edge2vtx: vec![],
-            vtxs_surface: vec![],
+            vtxsurf2vtx: vec![],
             bunnies: vec![],
             material,
             lambda: young * poisson / ((1. + poisson) * (1. - 2. * poisson)),
@@ -273,8 +273,8 @@ impl Bunnies {
                 .extend(tri2vtx.iter().map(|t| t.map(|i| i + offset)));
             res.edge2vtx
                 .extend(edge2vtx.iter().map(|e| e.map(|i| i + offset)));
-            res.vtxs_surface
-                .extend(vtxs_surface.iter().map(|i| i + offset));
+            res.vtxsurf2vtx
+                .extend(vtxsurf2vtx.iter().map(|i| i + offset));
             res.vtx2mass.extend(&vtx2mass);
             res.vtx2xyz_ini.extend(
                 vtx2xyz
@@ -283,9 +283,9 @@ impl Bunnies {
             );
             let range = |num: usize| i_bunny * num..(i_bunny + 1) * num;
             res.bunnies.push(Bunny {
-                vtxs: range(num_vtx),
-                tris: range(tri2vtx.len()),
-                edges: range(edge2vtx.len()),
+                range2vtx: range(num_vtx),
+                range2tri: range(tri2vtx.len()),
+                range2edge: range(edge2vtx.len()),
             });
         }
         res
@@ -305,13 +305,13 @@ impl Bunnies {
     fn surface_tri2vtx(&self) -> Vec<[usize; 3]> {
         self.tri2vtx
             .iter()
-            .map(|t| t.map(|i_vtx| self.vtxs_surface.binary_search(&i_vtx).unwrap()))
+            .map(|t| t.map(|i_vtx| self.vtxsurf2vtx.binary_search(&i_vtx).unwrap()))
             .collect()
     }
 
     /// positions of the vertices of [`Self::surface_tri2vtx`]
     fn surface_vtx2xyz(&self, vtx2xyz: &[[f64; 3]]) -> Vec<[f64; 3]> {
-        self.vtxs_surface.iter().map(|&i| vtx2xyz[i]).collect()
+        self.vtxsurf2vtx.iter().map(|&i| vtx2xyz[i]).collect()
     }
 
     /// Vertex-triangle and edge-edge pairs of different bunnies that can be closer than `margin`
@@ -334,7 +334,7 @@ impl Bunnies {
         let bunny2aabb: Vec<_> = self
             .bunnies
             .iter()
-            .map(|b| swept_aabb(b.vtxs.clone(), vtx2xyz0, vtx2xyz1))
+            .map(|b| swept_aabb(b.range2vtx.clone(), vtx2xyz0, vtx2xyz1))
             .collect();
         let num_bunny = self.bunnies.len();
         let bunny_pairs: Vec<_> = itertools::iproduct!(0..num_bunny, 0..num_bunny)
@@ -346,9 +346,14 @@ impl Bunnies {
                 let mut pairs = vec![];
                 let (bunny_i, bunny_j) = (&self.bunnies[i], &self.bunnies[j]);
                 let (aabb_i, aabb_j) = (&bunny2aabb[i], &bunny2aabb[j]);
-                let tris = cull(&self.tri2vtx[bunny_j.tris.clone()], aabb_i, margin, swept);
-                for &i_vtx in &self.vtxs_surface {
-                    if !bunny_i.vtxs.contains(&i_vtx) {
+                let tris = cull(
+                    &self.tri2vtx[bunny_j.range2tri.clone()],
+                    aabb_i,
+                    margin,
+                    swept,
+                );
+                for &i_vtx in &self.vtxsurf2vtx {
+                    if !bunny_i.range2vtx.contains(&i_vtx) {
                         continue;
                     }
                     let aabb = swept(&[i_vtx]);
@@ -362,10 +367,18 @@ impl Bunnies {
                     }
                 }
                 if i < j {
-                    let edges_i =
-                        cull(&self.edge2vtx[bunny_i.edges.clone()], aabb_j, margin, swept);
-                    let edges_j =
-                        cull(&self.edge2vtx[bunny_j.edges.clone()], aabb_i, margin, swept);
+                    let edges_i = cull(
+                        &self.edge2vtx[bunny_i.range2edge.clone()],
+                        aabb_j,
+                        margin,
+                        swept,
+                    );
+                    let edges_j = cull(
+                        &self.edge2vtx[bunny_j.range2edge.clone()],
+                        aabb_i,
+                        margin,
+                        swept,
+                    );
                     for (([i0, i1], a), ([j0, j1], b)) in itertools::iproduct!(&edges_i, &edges_j) {
                         if is_close(a, b, margin) {
                             pairs.push(Pair::EdgeEdge([*i0, *i1, *j0, *j1]));
@@ -393,7 +406,7 @@ impl Bunnies {
         vtx2xyz: &[[f64; 3]],
     ) -> Vec<Friction> {
         let mut frictions = vec![];
-        for &i_vtx in &self.vtxs_surface {
+        for &i_vtx in &self.vtxsurf2vtx {
             let force = container.force(contact, &vtx2xyz[i_vtx]);
             if force.norm() > 0. {
                 frictions.push(Friction {
@@ -644,13 +657,13 @@ impl Bunnies {
             .map(|node2vtx| swept_aabb(*node2vtx, vtx2xyz, vtx2xyz))
             .collect();
         for (i_bunny, bunny_i) in self.bunnies.iter().enumerate() {
-            let aabb_i = swept_aabb(bunny_i.vtxs.clone(), vtx2xyz, vtx2xyz);
+            let aabb_i = swept_aabb(bunny_i.range2vtx.clone(), vtx2xyz, vtx2xyz);
             for bunny_j in &self.bunnies[i_bunny + 1..] {
-                for j_tri in bunny_j.tris.clone() {
+                for j_tri in bunny_j.range2tri.clone() {
                     if !aabb3::is_intersect(&aabb_i, &tri2aabb[j_tri]) {
                         continue;
                     }
-                    for i_tri in bunny_i.tris.clone() {
+                    for i_tri in bunny_i.range2tri.clone() {
                         if !aabb3::is_intersect(&tri2aabb[i_tri], &tri2aabb[j_tri]) {
                             continue;
                         }
@@ -794,7 +807,7 @@ fn stack(material: Material, young: f64, name: &str) -> anyhow::Result<()> {
     )?;
     let mut cache = del_msh_cpu::io_pc2::Writer::new(
         path_dir_out.join(format!("{name}.pc2")),
-        bunnies.vtxs_surface.len(),
+        bunnies.vtxsurf2vtx.len(),
         1.0,
         1.0,
     )?;
@@ -873,7 +886,7 @@ fn stack(material: Material, young: f64, name: &str) -> anyhow::Result<()> {
         .bunnies
         .iter()
         .map(|bunny| {
-            state.vtx2xyz[bunny.vtxs.clone()]
+            state.vtx2xyz[bunny.range2vtx.clone()]
                 .iter()
                 .map(|p| container.force(&contact, p)[2])
                 .sum::<f64>()

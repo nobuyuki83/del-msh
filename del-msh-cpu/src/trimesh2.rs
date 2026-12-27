@@ -87,6 +87,65 @@ where
     (vtx2xy[i0], vtx2xy[i1], vtx2xy[i2])
 }
 
+/// Triangulates `[0, len] x [-height/2, height/2]` with `num_cell` cells along each axis.
+/// Returns `(tri2vtx, vtx2xy)`. Vertices are numbered from bottom to top in each
+/// column, starting at the left. Adjacent cells use opposite diagonals.
+///
+/// # Panics
+/// Panics if either cell count is zero.
+pub fn rectangle<Real>(
+    len: Real,
+    height: Real,
+    num_cell: [usize; 2],
+) -> (Vec<[usize; 3]>, Vec<[Real; 2]>)
+where
+    Real: num_traits::Float + 'static,
+    usize: AsPrimitive<Real>,
+{
+    let [num_cell_x, num_cell_y] = num_cell;
+    assert!(num_cell_x > 0 && num_cell_y > 0);
+    let half = Real::one() / (Real::one() + Real::one());
+    let num_y = num_cell_y + 1;
+    let vtx2xy = itertools::iproduct!(0..=num_cell_x, 0..num_y)
+        .map(|(ix, iy)| {
+            [
+                len * ix.as_() / num_cell_x.as_(),
+                height * (iy.as_() / num_cell_y.as_() - half),
+            ]
+        })
+        .collect();
+    let tri2vtx = itertools::iproduct!(0..num_cell_x, 0..num_cell_y)
+        .flat_map(|(ix, iy)| {
+            let i0 = ix * num_y + iy;
+            let [i1, i2, i3] = [i0 + num_y, i0 + num_y + 1, i0 + 1];
+            // alternate the diagonals so that the mesh is not biased
+            if (ix + iy) % 2 == 0 {
+                [[i0, i1, i2], [i0, i2, i3]]
+            } else {
+                [[i0, i1, i3], [i1, i2, i3]]
+            }
+        })
+        .collect();
+    (tri2vtx, vtx2xy)
+}
+
+#[test]
+fn test_rectangle() {
+    let (tri2vtx, vtx2xy) = rectangle(4f32, 2., [2, 1]);
+    assert_eq!(
+        vtx2xy,
+        [
+            [0., -1.],
+            [0., 1.],
+            [2., -1.],
+            [2., 1.],
+            [4., -1.],
+            [4., 1.]
+        ]
+    );
+    assert_eq!(tri2vtx, [[0, 2, 3], [0, 3, 1], [2, 4, 3], [4, 5, 3]]);
+}
+
 /// the center is the origin
 pub fn from_circle(rad: f32, n: usize) -> (Vec<[usize; 3]>, Vec<[f32; 2]>) {
     let num_vtx = n + 1;

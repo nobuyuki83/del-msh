@@ -628,6 +628,93 @@ fn test_arrow_connecting_two_points() {
 
 // ------------------------------
 
+/// Returns a tetrahedral mesh `(tet2vtx, vtx2xyz)` of a cuboid with five tetrahedra per cell.
+/// The x interval is `[0, size[0]]`, and the y and z intervals are centered at zero.
+/// Vertices are numbered by x section, then by y, with z varying fastest.
+///
+/// # Panics
+/// Panics if any side length or cell count is zero or negative.
+pub fn cuboid<Real>(size: [Real; 3], num_cell: [usize; 3]) -> (Vec<[usize; 4]>, Vec<[Real; 3]>)
+where
+    Real: num_traits::Float + 'static,
+    usize: AsPrimitive<Real>,
+{
+    assert!(size.iter().all(|&s| s > Real::zero()));
+    assert!(num_cell.iter().all(|&n| n > 0));
+    let [nx, ny, nz] = num_cell;
+    let half = Real::one() / (Real::one() + Real::one());
+    let vtx2xyz = itertools::iproduct!(0..=nx, 0..=ny, 0..=nz)
+        .map(|(ix, iy, iz)| {
+            [
+                size[0] * ix.as_() / nx.as_(),
+                size[1] * (iy.as_() / ny.as_() - half),
+                size[2] * (iz.as_() / nz.as_() - half),
+            ]
+        })
+        .collect();
+    let tet2vtx = itertools::iproduct!(0..nx, 0..ny, 0..nz)
+        .flat_map(|(ix, iy, iz)| {
+            // Mirror alternate cells so the diagonals agree on every shared face.
+            let is_flip = (ix + iy + iz) % 2 == 1;
+            let vtx = |dx: usize, dy: usize, dz: usize| {
+                let dx = if is_flip { 1 - dx } else { dx };
+                ((ix + dx) * (ny + 1) + iy + dy) * (nz + 1) + iz + dz
+            };
+            let [a, b, c, d] = [vtx(0, 0, 0), vtx(1, 1, 0), vtx(1, 0, 1), vtx(0, 1, 1)];
+            let mut tets = [
+                [a, c, b, d],
+                [vtx(1, 0, 0), b, a, c],
+                [vtx(0, 1, 0), a, b, d],
+                [vtx(0, 0, 1), a, d, c],
+                [vtx(1, 1, 1), b, c, d],
+            ];
+            // Reflection reverses the orientation of all five tetrahedra.
+            if is_flip {
+                for tet in &mut tets {
+                    tet.swap(1, 2);
+                }
+            }
+            tets
+        })
+        .collect();
+    (tet2vtx, vtx2xyz)
+}
+
+#[test]
+fn test_cuboid() {
+    use del_geo_core::tet;
+    let [nx, ny, nz] = [2, 3, 4];
+    let (tet2vtx, vtx2xyz) = cuboid([4f32, 3., 2.], [nx, ny, nz]);
+    assert_eq!(vtx2xyz.len(), (nx + 1) * (ny + 1) * (nz + 1));
+    assert_eq!(vtx2xyz[0], [0., -1.5, -1.]);
+    assert_eq!(vtx2xyz[1], [0., -1.5, -0.5]);
+    assert_eq!(vtx2xyz[(ny + 1) * (nz + 1)], [2., -1.5, -1.]);
+    assert_eq!(tet2vtx.len(), 5 * nx * ny * nz);
+    let mut volume = 0.;
+    for nodes in &tet2vtx {
+        let [a, b, c, d] = nodes.map(|i| vtx2xyz[i]);
+        let v = tet::volume(&a, &b, &c, &d);
+        assert!(v > 0.);
+        volume += f64::from(v);
+    }
+    assert!((volume - 24.).abs() < 1.0e-5);
+    // Unmatched faces must account for exactly two triangles per exterior grid square.
+    let tet2tet = crate::elem2elem::from_uniform_mesh::<_, 4, 4>(
+        &tet2vtx,
+        &tet::FACE2IDX,
+        &tet::IDX2NODE,
+        vtx2xyz.len(),
+    );
+    let num_boundary = tet2tet
+        .iter()
+        .flatten()
+        .filter(|&&i| i == usize::MAX)
+        .count();
+    assert_eq!(num_boundary, 4 * (nx * ny + ny * nz + nz * nx));
+}
+
+// ------------------------------
+
 pub fn obb3<Real>(obb: &[Real; 12]) -> (Vec<[usize; 3]>, Vec<[Real; 3]>)
 where
     Real: num_traits::Float,

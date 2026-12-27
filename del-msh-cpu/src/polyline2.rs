@@ -31,7 +31,7 @@ pub struct ElasticRod<T> {
 }
 
 /// linear system for the 2D rod
-pub type LinearSystem<T> = crate::sparse_solver::pentadiagonal::LinearSystem<T, 2, 4>;
+pub type LinearSystem<T> = crate::sparse_solver::band5::LinearSystem<T, 2, 4>;
 
 impl<T> ElasticRod<T>
 where

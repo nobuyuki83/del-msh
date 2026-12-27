@@ -1,6 +1,6 @@
 //! direct solver for block banded linear systems without pivoting
 //!
-//! This is the shared implementation of `tridiagonal` (`BAND == 3`) and `pentadiagonal` (`BAND == 5`).
+//! This is the shared implementation of `band3` (`BAND == 3`) and `band5` (`BAND == 5`).
 //! The LU factorization has no fill-in outside the band, hence the cost is linear to the number of the blocks.
 
 /// block banded matrix

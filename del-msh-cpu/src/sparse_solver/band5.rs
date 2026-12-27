@@ -3,16 +3,16 @@
 //! The matrix arises from the energy on a polyline whose elements consist of three consecutive
 //! vertices (e.g., bending & twisting of the Discrete Elastic Rods).
 
-use crate::sparse_solver::block_banded;
+use crate::sparse_solver::band;
 
 /// * `N` - dimension of a block
 /// * `NN` - size of a block (i.e., `N * N`)
 pub type BlockPentaDiagonalMatrix<T, const N: usize, const NN: usize> =
-    block_banded::BlockBandedMatrix<T, N, NN, 5>;
+    band::BlockBandedMatrix<T, N, NN, 5>;
 
 /// * `N` - dimension of a block
 /// * `NN` - size of a block (i.e., `N * N`)
-pub type LinearSystem<T, const N: usize, const NN: usize> = block_banded::LinearSystem<T, N, NN, 5>;
+pub type LinearSystem<T, const N: usize, const NN: usize> = band::LinearSystem<T, N, NN, 5>;
 
 #[cfg(test)]
 #[allow(clippy::needless_range_loop)]

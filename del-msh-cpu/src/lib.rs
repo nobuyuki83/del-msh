@@ -9,7 +9,7 @@ pub mod vtx2vtx;
 
 // functions specific to type of mesh
 pub mod geodesic_polyhedron;
-pub mod hairs;
+pub mod hexmesh3_solidhyper;
 pub mod isosurface_stuffing;
 pub mod map_idx;
 pub mod mixed_mesh;
@@ -20,9 +20,11 @@ pub mod polyhedron_mesh;
 pub mod polyline;
 pub mod polyline2;
 pub mod polyline3;
+pub mod polyline3s;
 pub mod polyloop;
 pub mod polyloop2;
 pub mod polyloop3;
+pub mod polyloop3s;
 pub mod quadmesh;
 pub mod quadmesh2;
 pub mod tetmesh;

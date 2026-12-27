@@ -3,16 +3,16 @@
 //! The matrix arises from the energy on a polyline whose elements consist of two consecutive
 //! vertices (e.g., stretching of the edges).
 
-use crate::sparse_solver::block_banded;
+use crate::sparse_solver::band;
 
 /// * `N` - dimension of a block
 /// * `NN` - size of a block (i.e., `N * N`)
 pub type BlockTriDiagonalMatrix<T, const N: usize, const NN: usize> =
-    block_banded::BlockBandedMatrix<T, N, NN, 3>;
+    band::BlockBandedMatrix<T, N, NN, 3>;
 
 /// * `N` - dimension of a block
 /// * `NN` - size of a block (i.e., `N * N`)
-pub type LinearSystem<T, const N: usize, const NN: usize> = block_banded::LinearSystem<T, N, NN, 3>;
+pub type LinearSystem<T, const N: usize, const NN: usize> = band::LinearSystem<T, N, NN, 3>;
 
 #[cfg(test)]
 mod tests {

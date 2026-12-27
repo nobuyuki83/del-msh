@@ -355,6 +355,52 @@ where
     nodes
 }
 
+/// Signed distance at a point and its gradient, by the trilinear interpolation in the leaf cell.
+///
+/// The gradient is the exact derivative of the interpolated distance inside the leaf, so its norm is
+/// only approximately one. Both are discontinuous between leaves of different sizes, by the order of
+/// the approximation error of the tree.
+///
+/// * `nodes` - tree whose root is `nodes[0]`
+///
+/// # return
+/// `(dist, grad)`, or `None` if the point is outside the root cell
+pub fn distance_and_gradient<Real>(
+    nodes: &[Node<Real>],
+    pos: &[Real; 3],
+) -> Option<(Real, [Real; 3])>
+where
+    Real: num_traits::Float,
+{
+    use del_geo_core::vec3::Vec3;
+    let mut node = nodes.first()?;
+    // written such that NaN is regarded as outside
+    if !(0..3).all(|d| (pos[d] - node.cent[d]).abs() <= node.hw) {
+        return None;
+    }
+    while node.child_idxs[0] != usize::MAX {
+        // see `CORNER2LAT` for the order of the children
+        let [x, y, z]: [bool; 3] = std::array::from_fn(|d| pos[d] >= node.cent[d]);
+        let i_child = match (x, y) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+            (false, true) => 3,
+        } + if z { 4 } else { 0 };
+        node = &nodes[node.child_idxs[i_child]];
+    }
+    let pco = pos.sub(&node.cent).scale(Real::one() / node.hw);
+    let shape = del_geo_core::hex::shapefunc(&pco);
+    let dndr = del_geo_core::hex::dndr(&pco);
+    let mut dist = Real::zero();
+    let mut grad = [Real::zero(); 3];
+    for (i_corner, &corner_dist) in node.corner_dist.iter().enumerate() {
+        dist = dist + shape[i_corner] * corner_dist;
+        grad.add_in_place(&dndr[i_corner].scale(corner_dist / node.hw));
+    }
+    Some((dist, grad))
+}
+
 #[test]
 fn hoge() {
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
@@ -572,4 +618,33 @@ fn level_by_level_with_triangle_mesh() {
     let max_dist = dist.iter().fold(0f64, |a, &d| a.max(d.abs()));
     dbg!(nodes.len(), tri2xyz.len() / 3, max_dist);
     assert!(max_dist < min_hw);
+}
+
+#[test]
+fn test_distance_and_gradient() {
+    use del_geo_core::vec3::Vec3;
+    use rand::{RngExt, SeedableRng};
+    let cent = [0.1, -0.2, 0.3];
+    let rad = 0.33;
+    let sdf = |p: &[f64; 3]| rad - p.sub(&cent).norm();
+    let (min_hw, eps) = (0.01, 1.0e-6);
+    let nodes = make_tree_level_by_level([0.; 3], 1.0, min_hw, 0.26, |xyz| {
+        xyz.iter().map(sdf).collect()
+    });
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    for _ in 0..1000 {
+        // points near the surface
+        let dir: [f64; 3] = std::array::from_fn(|_| rng.random_range(-1.0..1.0));
+        let dir = dir.normalize();
+        let p = cent.add(&dir.scale(rad + rng.random_range(-min_hw..min_hw)));
+        let (dist, grad) = distance_and_gradient(&nodes, &p).unwrap();
+        assert!((dist - sdf(&p)).abs() < 0.2 * min_hw);
+        // the distance is positive inside, so the gradient is inward
+        assert!(grad.add(&dir).norm() < 0.2, "{grad:?} {dir:?}");
+        let q = p.add(&dir.scale(eps));
+        let (dist1, _) = distance_and_gradient(&nodes, &q).unwrap();
+        assert!(((dist1 - dist) / eps - grad.dot(&dir)).abs() < 1.0e-3);
+    }
+    assert!(distance_and_gradient(&nodes, &[1.1, 0., 0.]).is_none());
+    assert!(distance_and_gradient(&nodes, &[f64::NAN, 0., 0.]).is_none());
 }

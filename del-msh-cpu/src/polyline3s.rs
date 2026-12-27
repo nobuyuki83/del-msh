@@ -1,4 +1,6 @@
-//! static simulation of hairs (i.e., a bundle of elastic rods) with stretching, bending and twisting
+//! Methods for multiple 3D polylines, including plain-knit yarns and elastic rods.
+//!
+//! The hair simulation models stretching, bending and twisting of a bundle of elastic rods.
 //!
 //! The vertices of all the hairs are concatenated. The vertices of the `i_hair`-th hair are
 //! `hair2rootvtx[i_hair]..hair2rootvtx[i_hair + 1]`.
@@ -10,9 +12,11 @@
 //! of the frame around the edge `(i_vtx, i_vtx + 1)`.
 //! See [`del_geo_core::framehinge3`] for how a frame follows the movement of its edge.
 
+use num_traits::{AsPrimitive, FloatConst};
+
 /// block penta-diagonal linear system for the four DoFs on the vertices.
 /// The blocks between different hairs are zero.
-pub type LinearSystem<T> = crate::sparse_solver::pentadiagonal::LinearSystem<T, 4, 16>;
+pub type LinearSystem<T> = crate::sparse_solver::band5::LinearSystem<T, 4, 16>;
 
 /// make the x-axes of the frames unit vectors orthogonal to the edges
 pub fn orthonormalize_framex<T>(
@@ -238,12 +242,109 @@ where
     Ok(conv_history)
 }
 
+/// Yarn center lines of a rectangular plain-knit (stockinette) fabric.
+///
+/// Each row is an independent open polyline sampled uniformly in the parameter `t` from
+/// `(t + a * sin(2t), h * cos(t), d * cos(2t))` for `t` in `[0, 2 * PI * num_loop]`,
+/// and is shifted by `row_offset` in the y-direction from the previous row.
+/// The period of the loops in the x-direction is `2 * PI`.
+///
+/// Reference: Keenan Crane, "A Simple Parametric Model of Plain-Knit Yarns", 2023
+/// <https://github.com/keenancrane/plain-knit-yarn>
+///
+/// * `num_row` - number of rows in the wale direction (y-axis)
+/// * `num_loop` - number of loops in each row in the course direction (x-axis)
+/// * `num_seg_per_loop` - number of line segments in each loop
+/// * `row_offset` - spacing of the rows (`h + 0.5` in the reference)
+/// * `roundness` - loop roundness `a` (`1.5` in the reference)
+/// * `height` - loop height `h`, the amplitude in the y-direction (`4` in the reference)
+/// * `depth` - loop depth `d`, the amplitude in the z-direction (`1` in the reference)
+///
+/// Returns `(polyline2vtx, vtx2xyz)`, where the vertices of the `i`-th row are
+/// `polyline2vtx[i]..polyline2vtx[i + 1]`. Each row has `num_loop * num_seg_per_loop + 1` vertices.
+pub fn plain_knit<T>(
+    num_row: usize,
+    num_loop: usize,
+    num_seg_per_loop: usize,
+    row_offset: T,
+    roundness: T,
+    height: T,
+    depth: T,
+) -> (Vec<usize>, Vec<[T; 3]>)
+where
+    T: num_traits::Float + FloatConst + 'static,
+    usize: AsPrimitive<T>,
+{
+    assert!(num_loop > 0 && num_seg_per_loop > 0);
+    let two = T::one() + T::one();
+    let num_vtx_per_row = num_loop * num_seg_per_loop + 1;
+    let dt = two * T::PI() / num_seg_per_loop.as_();
+    let polyline2vtx = (0..=num_row).map(|i_row| i_row * num_vtx_per_row).collect();
+    let mut vtx2xyz = Vec::with_capacity(num_row * num_vtx_per_row);
+    for i_row in 0..num_row {
+        let y0 = row_offset * i_row.as_();
+        for i_vtx in 0..num_vtx_per_row {
+            let t = dt * i_vtx.as_();
+            vtx2xyz.push([
+                t + roundness * (two * t).sin(),
+                y0 + height * t.cos(),
+                depth * (two * t).cos(),
+            ]);
+        }
+    }
+    (polyline2vtx, vtx2xyz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use del_geo_core::vec3::Vec3;
     use rand::{RngExt, SeedableRng};
     use rand_chacha::ChaChaRng;
+
+    #[test]
+    fn test_plain_knit() -> anyhow::Result<()> {
+        let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
+        std::fs::create_dir_all(path_dir)?;
+        //
+        let (num_row, num_loop, num_seg) = (4, 5, 64);
+        let (row_offset, a, h, d) = (4.5f64, 1.5, 4.0, 1.0);
+        let (polyline2vtx, vtx2xyz) = plain_knit(num_row, num_loop, num_seg, row_offset, a, h, d);
+        crate::io_wavefront_obj::save_polyline2vtx_vtx2xyz(
+            path_dir.join("polyline3s__plain_knit.obj"),
+            &polyline2vtx,
+            &vtx2xyz,
+        )?;
+        let num_vtx_per_row = num_loop * num_seg + 1;
+        assert_eq!(polyline2vtx.len(), num_row + 1);
+        assert_eq!(polyline2vtx[num_row], vtx2xyz.len());
+        assert_eq!(vtx2xyz.len(), num_row * num_vtx_per_row);
+        for i_row in 0..num_row {
+            let row = &vtx2xyz[polyline2vtx[i_row]..polyline2vtx[i_row + 1]];
+            let y0 = row_offset * i_row as f64;
+            // both ends of the row are at the top of the loop
+            let x1 = 2.0 * std::f64::consts::PI * num_loop as f64;
+            assert!(row[0].sub(&[0.0, y0 + h, d]).norm() < 1.0e-10);
+            assert!(row[num_vtx_per_row - 1].sub(&[x1, y0 + h, d]).norm() < 1.0e-10);
+            // quarter of the loop: the side of the loop is on the back
+            let p = [std::f64::consts::FRAC_PI_2, y0, -d];
+            assert!(row[num_seg / 4].sub(&p).norm() < 1.0e-10);
+        }
+        // the reference uses the yarn radius 0.5, so the rows should be separated by its diameter
+        let row0 = &vtx2xyz[polyline2vtx[0]..polyline2vtx[1]];
+        let row1 = &vtx2xyz[polyline2vtx[1]..polyline2vtx[2]];
+        let mut min_dist = f64::MAX;
+        for s0 in row0.windows(2) {
+            for s1 in row1.windows(2) {
+                let [sqdist, _, _] =
+                    del_geo_core::edge3::nearest_to_edge3_accurate(&s0[0], &s0[1], &s1[0], &s1[1]);
+                min_dist = min_dist.min(sqdist.sqrt());
+            }
+        }
+        println!("minimum distance between adjacent rows: {min_dist}");
+        assert!(min_dist > 1.0);
+        Ok(())
+    }
 
     fn save_ribbon(file_name: &str, vtx2xyz: &[[f64; 3]], vtx2framex: &[[f64; 3]]) {
         let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
@@ -439,7 +540,7 @@ mod tests {
         let num_vtx = vtx2xyz_ini.len();
         let hair2rootvtx = [0, num_vtx];
         save_ribbon(
-            "hairs__static_random_initialization__rest.obj",
+            "polyline3s__static_random_initialization__rest.obj",
             &vtx2xyz_ini,
             &vtx2framex_ini,
         );
@@ -457,7 +558,7 @@ mod tests {
             0.1,
         );
         save_ribbon(
-            "hairs__static_random_initialization__ini.obj",
+            "polyline3s__static_random_initialization__ini.obj",
             &vtx2xyz_def,
             &vtx2framex_def,
         );
@@ -476,7 +577,7 @@ mod tests {
         .unwrap();
         println!("{conv_hist:?}");
         save_ribbon(
-            "hairs__static_random_initialization__end.obj",
+            "polyline3s__static_random_initialization__end.obj",
             &vtx2xyz_def,
             &vtx2framex_def,
         );
