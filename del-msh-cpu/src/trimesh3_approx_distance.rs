@@ -334,10 +334,9 @@ fn test_extend_avoid_intersection_bunny_1k_hairs() -> anyhow::Result<()> {
     let tri2cumsumarea = crate::trimesh::tri2cumsumarea(&tri2vtx, vtx2xyz.as_flattened(), 3);
     let mut vtx2xyz_hairs = vec![[0.; 3]; num_samples * (num_iter + 1)];
     for hair in vtx2xyz_hairs.chunks_exact_mut(num_iter + 1) {
-        let (i_tri, r0, r1) =
-            crate::trimesh::sample_uniformly(&tri2cumsumarea, rng.random(), rng.random());
-        let tri = crate::trimesh3::to_tri3(&tri2vtx, &vtx2xyz, i_tri);
-        hair[0] = tri.position_from_barycentric_coordinates(r0, r1);
+        let point = crate::trimesh::sample_uniformly(&tri2cumsumarea, rng.random(), rng.random());
+        let tri = crate::trimesh3::to_tri3(&tri2vtx, &vtx2xyz, point.i_tri);
+        hair[0] = point.position(&tri2vtx, &vtx2xyz);
         // Start along the face normal to avoid evaluating the integral on the surface.
         hair[1] = hair[0].add(&tri.unit_normal().scale(step));
     }

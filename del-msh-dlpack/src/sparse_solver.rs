@@ -74,7 +74,7 @@ pub fn sparse_square_mult_vec(
     chk_f32(x_vec, num_blk, num_dim, "x_vec")?;
     chk_f32(y_vec, num_blk, num_dim, "y_vec")?;
     //
-    use del_msh_cpu::sparse_solver::sparse_square::MatrixRef;
+    use del_msh_cpu::linear_solver::sparse_square::MatrixRef;
     let num_blk = num_blk as usize;
     let row2idx = slice!(row2idx, u32).unwrap();
     let idx2col = slice!(idx2col, u32).unwrap();

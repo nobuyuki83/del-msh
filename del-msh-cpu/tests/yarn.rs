@@ -15,9 +15,9 @@
 
 use del_geo_core::vec3::Vec3;
 use del_geo_core::{aabb3, ccd3, edge3, edgehinge3, point3_contact};
+use del_msh_cpu::linear_solver::sparse_ilu;
+use del_msh_cpu::linear_solver::sparse_square::MatrixOwned;
 use del_msh_cpu::polyloop3s::tube_mesh;
-use del_msh_cpu::sparse_solver::sparse_ilu;
-use del_msh_cpu::sparse_solver::sparse_square::MatrixOwned;
 use del_msh_cpu::vtx2xn;
 use rayon::prelude::*;
 
@@ -356,7 +356,7 @@ fn solve(ddw: &Hessian, vtx2dw: &[[f64; 3]]) -> anyhow::Result<Vec<[f64; 3]>> {
     let norm = vtx2xn::dot(vtx2dw, vtx2dw).sqrt();
     let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1. / norm)).collect();
     let mut vtx2dir = vec![];
-    del_msh_cpu::sparse_solver::cg::preconditioned_conjugate_gradient(
+    del_msh_cpu::linear_solver::cg::preconditioned_conjugate_gradient(
         &mut rhs,
         &mut vtx2dir,
         &mut vec![],

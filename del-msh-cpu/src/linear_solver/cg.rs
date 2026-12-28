@@ -1,4 +1,4 @@
-use crate::sparse_solver::sparse_square::{MatrixOwned, MatrixRef};
+use crate::linear_solver::sparse_square::{MatrixOwned, MatrixRef};
 
 /// solve linear system using the Conjugate Gradient (CG) method
 pub fn conjugate_gradient<T, const NDIMVAL: usize, const BLKSIZE: usize, Index>(
@@ -59,7 +59,7 @@ pub fn preconditioned_conjugate_gradient<T, const NDIMVAL: usize, const BLKSIZE:
     conv_ratio_tol: T,
     max_nitr: usize,
     mat: &MatrixOwned<[T; BLKSIZE], usize>,
-    ilu: &crate::sparse_solver::sparse_ilu::Preconditioner<[T; BLKSIZE]>,
+    ilu: &crate::linear_solver::sparse_ilu::Preconditioner<[T; BLKSIZE]>,
 ) -> Vec<T>
 where
     T: num_traits::Float + std::fmt::Debug,
@@ -88,7 +88,7 @@ where
     // {Pr} = [P]{r}
     copy(pr_vec, r_vec); // std::vector<double> Pr_vec(r_vec, r_vec + N);
 
-    crate::sparse_solver::sparse_ilu::solve_preconditioning_vec(pr_vec, ilu); // ilu.SolvePrecond(Pr_vec.data());
+    crate::linear_solver::sparse_ilu::solve_preconditioning_vec(pr_vec, ilu); // ilu.SolvePrecond(Pr_vec.data());
 
     // {p} = {Pr}
     copy(p_vec, pr_vec);
@@ -118,7 +118,7 @@ where
             // calc beta
             copy(pr_vec, r_vec);
             // {Pr} = [P]{r}
-            crate::sparse_solver::sparse_ilu::solve_preconditioning_vec(pr_vec, ilu);
+            crate::linear_solver::sparse_ilu::solve_preconditioning_vec(pr_vec, ilu);
             // rPr1 = ({r},{Pr})
             let rpr1 = dot(r_vec, pr_vec);
             // beta = rPr1/rPr

@@ -18,8 +18,8 @@
 
 use del_geo_core::vec3::Vec3;
 use del_geo_core::{aabb3, ccd3, point3_contact, sphere};
-use del_msh_cpu::sparse_solver::sparse_ilu;
-use del_msh_cpu::sparse_solver::sparse_square::MatrixOwned;
+use del_msh_cpu::linear_solver::sparse_ilu;
+use del_msh_cpu::linear_solver::sparse_square::MatrixOwned;
 use del_msh_cpu::vtx2xn;
 use rayon::prelude::*;
 
@@ -146,7 +146,7 @@ fn bunny_tet_mesh(ndiv: usize) -> anyhow::Result<(Vec<[usize; 4]>, Vec<[f64; 3]>
 }
 
 /// bounding box of the vertices while they move from `vtx2xyz0` to `vtx2xyz1`
-fn swept_aabb(
+fn vtx2aabb_swept(
     vtxs: impl IntoIterator<Item = usize>,
     vtx2xyz0: &[[f64; 3]],
     vtx2xyz1: &[[f64; 3]],
@@ -330,11 +330,11 @@ impl Bunnies {
                 .filter(|(_, aabb_elem)| is_close(aabb_elem, aabb, margin))
                 .collect()
         }
-        let swept = |vtxs: &[usize]| swept_aabb(vtxs.iter().copied(), vtx2xyz0, vtx2xyz1);
+        let swept = |vtxs: &[usize]| vtx2aabb_swept(vtxs.iter().copied(), vtx2xyz0, vtx2xyz1);
         let bunny2aabb: Vec<_> = self
             .bunnies
             .iter()
-            .map(|b| swept_aabb(b.range2vtx.clone(), vtx2xyz0, vtx2xyz1))
+            .map(|b| vtx2aabb_swept(b.range2vtx.clone(), vtx2xyz0, vtx2xyz1))
             .collect();
         let num_bunny = self.bunnies.len();
         let bunny_pairs: Vec<_> = itertools::iproduct!(0..num_bunny, 0..num_bunny)
@@ -654,10 +654,10 @@ impl Bunnies {
         let tri2aabb: Vec<_> = self
             .tri2vtx
             .iter()
-            .map(|node2vtx| swept_aabb(*node2vtx, vtx2xyz, vtx2xyz))
+            .map(|node2vtx| vtx2aabb_swept(*node2vtx, vtx2xyz, vtx2xyz))
             .collect();
         for (i_bunny, bunny_i) in self.bunnies.iter().enumerate() {
-            let aabb_i = swept_aabb(bunny_i.range2vtx.clone(), vtx2xyz, vtx2xyz);
+            let aabb_i = vtx2aabb_swept(bunny_i.range2vtx.clone(), vtx2xyz, vtx2xyz);
             for bunny_j in &self.bunnies[i_bunny + 1..] {
                 for j_tri in bunny_j.range2tri.clone() {
                     if !aabb3::is_intersect(&aabb_i, &tri2aabb[j_tri]) {
@@ -732,7 +732,7 @@ fn solve(ddw: &MatrixOwned<[f64; 9], usize>, vtx2dw: &[[f64; 3]]) -> Vec<[f64; 3
     let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1. / norm)).collect();
     let mut vtx2dir = vec![];
     let conv_ratio_tol = 1.0e-3;
-    let hist = del_msh_cpu::sparse_solver::cg::preconditioned_conjugate_gradient(
+    let hist = del_msh_cpu::linear_solver::cg::preconditioned_conjugate_gradient(
         &mut rhs,
         &mut vtx2dir,
         &mut vec![],

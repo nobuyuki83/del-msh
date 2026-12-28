@@ -9,7 +9,7 @@
 //!
 //! For a small strain, the shear modulus is `2 * (c1 + c2)` and the bulk modulus is `4 * stiff_comp`.
 
-use crate::sparse_solver::sparse_square::MatrixOwned;
+use crate::linear_solver::sparse_square::MatrixOwned;
 use del_geo_core::quadrature_line::{Quad, QuadratureLine};
 
 /// energy, gradient, and hessian (column-major 3x3 blocks) of a hexahedral element
@@ -128,7 +128,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sparse_solver::sparse_ilu;
+    use crate::linear_solver::sparse_ilu;
     use del_geo_core::vec3::Vec3;
     use rand::{RngExt, SeedableRng};
 
@@ -291,7 +291,7 @@ mod tests {
         let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1. / norm)).collect();
         let mut vtx2dir = vec![];
         let conv_ratio_tol = 1.0e-6;
-        let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient::<f64, 3, 9>(
+        let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient::<f64, 3, 9>(
             &mut rhs,
             &mut vtx2dir,
             &mut vec![],

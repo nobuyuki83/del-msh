@@ -3,7 +3,7 @@
 //! The matrix arises from the energy on a polyline whose elements consist of two consecutive
 //! vertices (e.g., stretching of the edges).
 
-use crate::sparse_solver::band;
+use crate::linear_solver::band;
 
 /// * `N` - dimension of a block
 /// * `NN` - size of a block (i.e., `N * N`)

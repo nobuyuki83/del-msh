@@ -97,10 +97,9 @@ fn sym_detector(
     for sample in samples.iter_mut() {
         let r0 = rng.random::<f32>();
         let r1 = rng.random::<f32>();
-        let (i_tri, r0, r1) = del_msh_cpu::trimesh::sample_uniformly(&tri2cumsumarea, r0, r1);
-        let p0 = del_msh_cpu::trimesh::position_from_barycentric_coordinate::<_, 3>(
-            tri2vtx, vtx2xyz, i_tri, r0, r1,
-        );
+        let point = del_msh_cpu::trimesh::sample_uniformly(&tri2cumsumarea, r0, r1);
+        let p0 = point.position(tri2vtx, vtx2xyz);
+        let i_tri = point.i_tri;
         let n0 = del_msh_cpu::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri).unit_normal();
         sample.xyz.copy_from_slice(&p0);
         sample.nrm.copy_from_slice(&n0);

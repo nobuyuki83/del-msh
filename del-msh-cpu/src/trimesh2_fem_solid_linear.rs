@@ -81,7 +81,7 @@ mod tests {
         tri2vtx: Vec<[usize; 3]>,
         vtx2xy_ini: Vec<[f64; 2]>,
         vtx2xy_def: Vec<[f64; 2]>,
-        bsm: crate::sparse_solver::sparse_square::MatrixOwned<[f64; 4], usize>,
+        bsm: crate::linear_solver::sparse_square::MatrixOwned<[f64; 4], usize>,
         r_vec: Vec<[f64; 2]>,
         lambda: f64,
         myu: f64,
@@ -108,7 +108,7 @@ mod tests {
         let mut bsm = {
             let vtx2vtx = crate::vtx2vtx::from_uniform_mesh(&tri2vtx, num_vtx, false);
             let num_idx = vtx2vtx.1.len();
-            crate::sparse_solver::sparse_square::MatrixOwned {
+            crate::linear_solver::sparse_square::MatrixOwned {
                 num_blk: num_vtx,
                 row2idx: vtx2vtx.0,
                 idx2col: vtx2vtx.1,
@@ -201,7 +201,7 @@ mod tests {
     }
 
     fn solve_and_check(sol_type: SolverType, prob: &Problem) -> (f64, f64, usize) {
-        use crate::sparse_solver::sparse_ilu::{
+        use crate::linear_solver::sparse_ilu::{
             copy_value, decompose, solve_preconditioning_vec, Preconditioner,
         };
         let num_vtx = prob.vtx2xy_ini.len();
@@ -212,7 +212,7 @@ mod tests {
                 let mut u_vec = vec![[0f64; 2]; num_vtx];
                 let mut p_vec = vec![[0f64; 2]; num_vtx];
                 let mut ap_vec = vec![[0f64; 2]; num_vtx];
-                let hist = crate::sparse_solver::cg::conjugate_gradient(
+                let hist = crate::linear_solver::cg::conjugate_gradient(
                     &mut r_vec,
                     &mut u_vec,
                     &mut ap_vec,
@@ -240,7 +240,7 @@ mod tests {
                 let mut u_vec = vec![[0f64; 2]; num_vtx];
                 let mut pr_vec = vec![[0f64; 2]; num_vtx];
                 let mut p_vec = vec![[0f64; 2]; num_vtx];
-                let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
+                let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
                     &mut r_vec,
                     &mut u_vec,
                     &mut pr_vec,
@@ -253,14 +253,14 @@ mod tests {
                 (u_vec, hist.len())
             }
             SolverType::PcgIluInf => {
-                let mut prec = crate::sparse_solver::sparse_ilu::Preconditioner::<[f64; 4]>::new();
+                let mut prec = crate::linear_solver::sparse_ilu::Preconditioner::<[f64; 4]>::new();
                 prec.initialize_iluk(&prob.bsm, usize::MAX);
                 copy_value(&mut prec, &prob.bsm);
                 decompose::<f64, 2, 4>(&mut prec).unwrap();
                 let mut u_vec = vec![[0f64; 2]; num_vtx];
                 let mut pr_vec = vec![[0f64; 2]; num_vtx];
                 let mut p_vec = vec![[0f64; 2]; num_vtx];
-                let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
+                let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
                     &mut r_vec,
                     &mut u_vec,
                     &mut pr_vec,

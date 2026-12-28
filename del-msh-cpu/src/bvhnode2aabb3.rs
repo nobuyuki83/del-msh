@@ -269,3 +269,33 @@ where
     );
     node2aabb
 }
+
+/// Pairs of the leaves of two BVHs where the distance between the bounding boxes is smaller than
+/// `margin` for all the axes
+pub fn search_pairs(
+    node2elem_btree_a: &[[usize; 3]],
+    node2aabb_a: &[[f64; 6]],
+    node2elem_btree_b: &[[usize; 3]],
+    node2aabb_b: &[[f64; 6]],
+    margin: f64,
+) -> Vec<(usize, usize)> {
+    use del_geo_core::aabb3;
+    let mut pairs = vec![];
+    let mut stack = vec![(0, 0)];
+    while let Some((ia, ib)) = stack.pop() {
+        let (a, b) = (&node2aabb_a[ia], &node2aabb_b[ib]);
+        if !(0..3).all(|i| a[i] < b[i + 3] + margin && b[i] < a[i + 3] + margin) {
+            continue;
+        }
+        let ([_, a0, a1], [_, b0, b1]) = (node2elem_btree_a[ia], node2elem_btree_b[ib]);
+        let (is_leaf_a, is_leaf_b) = (a1 == usize::MAX, b1 == usize::MAX);
+        if is_leaf_a && is_leaf_b {
+            pairs.push((a0, b0));
+        } else if is_leaf_b || (!is_leaf_a && aabb3::volume(a) > aabb3::volume(b)) {
+            stack.extend([(a0, ib), (a1, ib)]);
+        } else {
+            stack.extend([(ia, b0), (ia, b1)]);
+        }
+    }
+    pairs
+}

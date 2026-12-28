@@ -2,6 +2,18 @@
 
 use num_traits::AsPrimitive;
 
+/// bounding box `[x_min, y_min, x_max, y_max]` of the points
+pub fn aabb<'a>(points: impl Iterator<Item = &'a [f64; 2]>) -> [f64; 4] {
+    points.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+        [
+            b[0].min(p[0]),
+            b[1].min(p[1]),
+            b[2].max(p[0]),
+            b[3].max(p[1]),
+        ]
+    })
+}
+
 pub fn aabb2<Real>(vtx2xy: &[[Real; 2]]) -> [Real; 4]
 where
     Real: num_traits::Float,

@@ -1,29 +1,36 @@
 use num_traits::AsPrimitive;
 use std::collections::HashMap;
 
-pub fn position_from_barycentric_coordinate<Real, const N: usize>(
-    tri2vtx: &[[usize; 3]],
-    vtx2xyz: &[[Real; N]],
-    i_tri: usize,
-    r0: Real,
-    r1: Real,
-) -> [Real; N]
-where
-    Real: num_traits::Float,
-{
-    assert!(i_tri < tri2vtx.len());
-    let i0 = tri2vtx[i_tri][0];
-    let i1 = tri2vtx[i_tri][1];
-    let i2 = tri2vtx[i_tri][2];
-    let p0 = vtx2xyz[i0];
-    let p1 = vtx2xyz[i1];
-    let p2 = vtx2xyz[i2];
-    let r2 = Real::one() - r0 - r1;
-    let mut res = [Real::zero(); N];
-    for i in 0..N {
-        res[i] = r0 * p0[i] + r1 * p1[i] + r2 * p2[i];
+/// A point on a triangle mesh represented by a triangle index and barycentric coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointOnTriMesh<Real> {
+    pub i_tri: usize,
+    /// Weights in the order of `tri2vtx[i_tri]`. Their sum is one.
+    pub bc: [Real; 3],
+}
+
+impl<Real: num_traits::Float> PointOnTriMesh<Real> {
+    /// Uses the weights of the first two vertices and infers the third.
+    pub fn from_two_weights(i_tri: usize, r0: Real, r1: Real) -> Self {
+        Self {
+            i_tri,
+            bc: [r0, r1, Real::one() - r0 - r1],
+        }
     }
-    res
+
+    /// Interpolates the position using the three weights in triangle vertex order.
+    pub fn position<Index, const N: usize>(
+        &self,
+        tri2vtx: &[[Index; 3]],
+        vtx2xyz: &[[Real; N]],
+    ) -> [Real; N]
+    where
+        Index: AsPrimitive<usize>,
+    {
+        let [i0, i1, i2] = tri2vtx[self.i_tri].map(|i| i.as_());
+        let [r0, r1, r2] = self.bc;
+        std::array::from_fn(|i| r0 * vtx2xyz[i0][i] + r1 * vtx2xyz[i1][i] + r2 * vtx2xyz[i2][i])
+    }
 }
 
 pub fn tri2cumsumarea_with_condition<F: Fn(usize) -> bool, Real>(
@@ -60,26 +67,40 @@ where
     tri2cumsumarea_with_condition(tri2vtx, vtx2xyz, num_dim, |_itri| true)
 }
 
-/// sample points uniformly inside triangle mesh
-/// * val01_a - uniformly sampled float value `[0,1]`
-/// * val01_b - uniformly sampled float value `[0,1]`
-/// # Return
-/// (i_tri: usize, r0: Real, r1: Real)
+/// Samples a point uniformly by triangle area using two independent values in `[0, 1]`.
 pub fn sample_uniformly<Real>(
     tri2cumsumarea: &[Real],
     val01_a: Real,
     val01_b: Real,
-) -> (usize, Real, Real)
+) -> PointOnTriMesh<Real>
 where
     Real: num_traits::Float + std::fmt::Debug,
 {
-    let (i_tri_l, r0, _p0) = crate::cumsum::sample(tri2cumsumarea, val01_a);
+    let (i_tri, r0, _) = crate::cumsum::sample(tri2cumsumarea, val01_a);
     if r0 + val01_b > Real::one() {
-        let r0a = r0;
-        let r1a = val01_b;
-        return (i_tri_l, Real::one() - r1a, Real::one() - r0a);
+        PointOnTriMesh::from_two_weights(i_tri, Real::one() - val01_b, Real::one() - r0)
+    } else {
+        PointOnTriMesh::from_two_weights(i_tri, r0, val01_b)
     }
-    (i_tri_l, r0, val01_b)
+}
+
+#[test]
+fn test_sample_uniformly_and_locate() {
+    let tri2vtx = [[0usize, 1, 2], [2, 1, 3]];
+    let vtx2xy = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]];
+    let areas = tri2cumsumarea(&tri2vtx, vtx2xy.as_flattened(), 2);
+    for (a, b, i_tri, bc) in [
+        (0.125, 0.5, 0, [0.25, 0.5, 0.25]),
+        (0.875, 0.5, 1, [0.5, 0.25, 0.25]),
+    ] {
+        let point = sample_uniformly(&areas, a, b);
+        assert_eq!(point, PointOnTriMesh { i_tri, bc });
+        let q = point.position(&tri2vtx, &vtx2xy);
+        let found = crate::trimesh2::search_bruteforce_one_triangle_include_input_point(
+            &q, &tri2vtx, &vtx2xy,
+        );
+        assert_eq!(found, Some(point));
+    }
 }
 
 pub fn subdivide<Index, Real, const NDIM: usize>(

@@ -16,7 +16,7 @@ use num_traits::{AsPrimitive, FloatConst};
 
 /// block penta-diagonal linear system for the four DoFs on the vertices.
 /// The blocks between different hairs are zero.
-pub type LinearSystem<T> = crate::sparse_solver::band5::LinearSystem<T, 4, 16>;
+pub type LinearSystem<T> = crate::linear_solver::band5::LinearSystem<T, 4, 16>;
 
 /// make the x-axes of the frames unit vectors orthogonal to the edges
 pub fn orthonormalize_framex<T>(

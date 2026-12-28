@@ -169,7 +169,7 @@ where
                     &(img_shape.0 as f32, img_shape.1 as f32),
                     &transform_ndc2world,
                 );
-            if let Some((_t, i_tri, bc)) = crate::trimesh3_intersection_ray::first_intersection_ray(
+            if let Some((_t, point)) = crate::trimesh3_intersection_ray::first_intersection_ray(
                 &ray_org,
                 &ray_dir,
                 &crate::trimesh3_intersection_ray::TriMesh3WithBvhRef {
@@ -181,7 +181,13 @@ where
                 0,
                 f32::INFINITY,
             ) {
-                sum += model.fwd(&bc, i_tri as u32, tri2vtx, vtx2xyz, transform_world2ndc) / pdf;
+                sum += model.fwd(
+                    &point.bc,
+                    point.i_tri as u32,
+                    tri2vtx,
+                    vtx2xyz,
+                    transform_world2ndc,
+                ) / pdf;
             }
         }
         sum / num_sample as f32

@@ -11,8 +11,8 @@
 //! The sensitivity of the static equilibrium w.r.t. the undeformed shape is also computed.
 
 use del_geo_core::vec3::Vec3;
-use del_msh_cpu::sparse_solver::sparse_ilu;
-use del_msh_cpu::sparse_solver::sparse_square::MatrixOwned;
+use del_msh_cpu::linear_solver::sparse_ilu;
+use del_msh_cpu::linear_solver::sparse_square::MatrixOwned;
 use del_msh_cpu::trimesh_topology::trihinge2vtx;
 use del_msh_cpu::vtx2xn;
 
@@ -224,7 +224,7 @@ impl Cloth {
             sparse_ilu::decompose::<f64, 3, 9>(&mut ilu).map_err(anyhow::Error::msg)?;
             let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1.)).collect();
             let mut vtx2dir = vec![];
-            del_msh_cpu::sparse_solver::cg::preconditioned_conjugate_gradient(
+            del_msh_cpu::linear_solver::cg::preconditioned_conjugate_gradient(
                 &mut rhs,
                 &mut vtx2dir,
                 &mut vec![],
@@ -280,7 +280,7 @@ fn solve_linear_system(
     let mut rhs: Vec<_> = vtx2rhs.iter().map(|r| r.scale(1. / norm)).collect();
     let mut vtx2sol = vec![];
     let tol = 1.0e-10;
-    let hist = del_msh_cpu::sparse_solver::cg::preconditioned_conjugate_gradient(
+    let hist = del_msh_cpu::linear_solver::cg::preconditioned_conjugate_gradient(
         &mut rhs,
         &mut vtx2sol,
         &mut vec![],

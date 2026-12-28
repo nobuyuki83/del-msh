@@ -880,11 +880,8 @@ where
     let tri2cumarea = crate::trimesh::tri2cumsumarea(&tri2vtx, vtx2xyz.as_flattened(), 2);
     let mut vtx2vectwo: Vec<[f32; 2]> = vec![];
     for _iter in 0..num_iteration {
-        let (i_tri, r0, r1) =
-            crate::trimesh::sample_uniformly(&tri2cumarea, reng.random(), reng.random());
-        let pos = crate::trimesh::position_from_barycentric_coordinate::<f32, 2>(
-            &tri2vtx, &vtx2xyz, i_tri, r0, r1,
-        );
+        let point = crate::trimesh::sample_uniformly(&tri2cumarea, reng.random(), reng.random());
+        let pos = point.position(&tri2vtx, &vtx2xyz);
         let mut is_near = false;
         for pos0 in &vtx2vectwo {
             // TODO: use kd-tree to accelerate this process

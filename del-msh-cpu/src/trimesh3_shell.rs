@@ -10,8 +10,8 @@
 //! minimizing the incremental potential (elastic + inertia - external work) by the Newton's method.
 //! Since `omega` is reset to zero in every iteration, there is no singularity for a large rotation.
 
-use crate::sparse_solver::sparse_ilu;
-use crate::sparse_solver::sparse_square::MatrixOwned;
+use crate::linear_solver::sparse_ilu;
+use crate::linear_solver::sparse_square::MatrixOwned;
 use del_geo_core::vec3::Vec3;
 
 /// undeformed shape and material of a shell
@@ -316,7 +316,7 @@ where
     let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.map(|v| -v / norm)).collect();
     let mut vtx2dir = vec![];
     let conv_ratio_tol = T::epsilon().sqrt();
-    let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient(
+    let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient(
         &mut rhs,
         &mut vtx2dir,
         &mut vec![],

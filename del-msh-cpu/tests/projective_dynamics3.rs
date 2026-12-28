@@ -16,7 +16,7 @@
 //! the linear elasticity with zero Poisson's ratio and Young's modulus `2 * myu`.
 
 use del_geo_core::vec3::Vec3;
-use del_msh_cpu::sparse_solver::band::BlockBandedMatrix;
+use del_msh_cpu::linear_solver::band::BlockBandedMatrix;
 use del_msh_cpu::vtx2xn;
 use rayon::prelude::*;
 

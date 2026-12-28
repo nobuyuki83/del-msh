@@ -240,7 +240,7 @@ where
     /// solve `[mat]{x_vec} = {r_vec}` under the fixed boundary condition.
     /// `mat` is overwritten by its LU factorization, so call `begin_merge` before the next solve
     pub fn solve(&mut self) -> Result<(), String> {
-        use crate::sparse_solver::sparse_square::set_fix_dof_to_rhs_vector;
+        use crate::linear_solver::sparse_square::set_fix_dof_to_rhs_vector;
         self.mat.set_fixed(T::one(), &self.blk2isfix);
         set_fix_dof_to_rhs_vector(&mut self.r_vec, &self.blk2isfix);
         self.mat.decompose()?;

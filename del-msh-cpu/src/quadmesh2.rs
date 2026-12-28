@@ -1,6 +1,6 @@
 //! methods for 2D quad mesh
 
-use crate::sparse_solver::sparse_square::MatrixOwned;
+use crate::linear_solver::sparse_square::MatrixOwned;
 use del_geo_core::eqn_elastoplastic::{Material, PlasticState};
 
 /// global stiffness matrix of the static linear elastic solid in the plane strain condition
@@ -105,7 +105,7 @@ mod tests {
         [lambda, myu]: [f64; 2],
         force: f64,
     ) -> f64 {
-        use crate::sparse_solver::sparse_ilu;
+        use crate::linear_solver::sparse_ilu;
         let (quad2vtx, mut vtx2xy) = crate::quadmesh::from_grid::<f64>(nx, ny);
         for xy in vtx2xy.iter_mut() {
             *xy = [xy[0] * len / nx as f64, xy[1] * height / ny as f64];
@@ -132,7 +132,7 @@ mod tests {
         sparse_ilu::decompose::<f64, 2, 4>(&mut ilu).unwrap();
         let mut vtx2disp = vec![];
         let conv_ratio_tol = 1.0e-8;
-        let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient(
+        let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient(
             &mut vtx2force,
             &mut vtx2disp,
             &mut vec![],
@@ -194,7 +194,7 @@ mod tests {
     /// The initial shape is saved as an OBJ file and the history of the vertices as a PC2 file.
     #[test]
     fn test_cantilever_dynamic() -> anyhow::Result<()> {
-        use crate::sparse_solver::{cg::preconditioned_conjugate_gradient, sparse_ilu};
+        use crate::linear_solver::{cg::preconditioned_conjugate_gradient, sparse_ilu};
         use crate::vtx2xn::{add_scaled_vector, dot};
         let (len, height) = (10.0f64, 1.0f64);
         let (nx, ny) = (40, 4);
@@ -374,7 +374,7 @@ mod tests {
         tol_residual: f64,
         mat: &mut MatrixOwned<[f64; 4], usize>,
     ) -> usize {
-        use crate::sparse_solver::{cg::preconditioned_conjugate_gradient, sparse_ilu};
+        use crate::linear_solver::{cg::preconditioned_conjugate_gradient, sparse_ilu};
         use crate::vtx2xn::{add_scaled_vector, dot, set_fixed};
         // The state at the beginning of the step is always used during the iterations.
         // Otherwise, the plastic flow is accumulated by the number of the iterations.

@@ -848,7 +848,7 @@ mod test_shorten {
                     &vtx2vtx_cp.1,
                     num_vtx,
                 );
-                crate::sparse_solver::sparse_square::MatrixOwned::<[f32; 9], usize>::from_vtx2vtx(
+                crate::linear_solver::sparse_square::MatrixOwned::<[f32; 9], usize>::from_vtx2vtx(
                     &vtx2vtx.0, &vtx2vtx.1,
                 )
             };
@@ -929,7 +929,7 @@ mod test_shorten {
             }
             crate::vtx2xn::set_fixed(&mut grad, &blk2isfix);
             hess.set_fixed(0., &blk2isfix);
-            crate::sparse_solver::cg::conjugate_gradient(
+            crate::linear_solver::cg::conjugate_gradient(
                 &mut grad,
                 &mut vtx2uvw,
                 &mut vtx2ap,

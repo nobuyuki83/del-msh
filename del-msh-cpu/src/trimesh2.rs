@@ -3,6 +3,7 @@
 // --------------------------
 // below: vtx2***
 
+use crate::trimesh::PointOnTriMesh;
 use num_traits::AsPrimitive;
 
 pub fn vtx2area<Real>(tri2vtx: &[[usize; 3]], vtx2xy: &[[Real; 2]]) -> Vec<Real>
@@ -55,7 +56,7 @@ pub fn search_bruteforce_one_triangle_include_input_point<Index, Real>(
     q: &[Real; 2],
     tri2vtx: &[[Index; 3]],
     vtx2xy: &[[Real; 2]],
-) -> Option<(usize, Real, Real)>
+) -> Option<PointOnTriMesh<Real>>
 where
     Real: num_traits::Float,
     Index: 'static + Copy + AsPrimitive<usize>,
@@ -67,7 +68,7 @@ where
         else {
             continue;
         };
-        return Some((i_tri, r0, r1));
+        return Some(PointOnTriMesh::from_two_weights(i_tri, r0, r1));
     }
     None
 }

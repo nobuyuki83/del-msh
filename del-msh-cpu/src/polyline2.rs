@@ -31,7 +31,7 @@ pub struct ElasticRod<T> {
 }
 
 /// linear system for the 2D rod
-pub type LinearSystem<T> = crate::sparse_solver::band5::LinearSystem<T, 2, 4>;
+pub type LinearSystem<T> = crate::linear_solver::band5::LinearSystem<T, 2, 4>;
 
 impl<T> ElasticRod<T>
 where
@@ -138,7 +138,7 @@ where
     fn evaluate(&self, ls: &mut LinearSystem<T>, vtx2xy: &[[T; 2]]) -> State<T> {
         ls.begin_merge();
         let (w_elastic, w_external) = self.merge(ls, vtx2xy);
-        crate::sparse_solver::sparse_square::set_fix_dof_to_rhs_vector(
+        crate::linear_solver::sparse_square::set_fix_dof_to_rhs_vector(
             &mut ls.r_vec,
             &ls.blk2isfix,
         );

@@ -339,6 +339,31 @@ pub fn cog_and_area(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]]) -> Option<([f3
     Some((sum_cog, sum_area))
 }
 
+/// Volume, center of mass, and inertia tensor around the center of mass for the unit density.
+/// The mesh is closed, and it is decomposed into the tetrahedra between the origin and the triangles
+pub fn mass_property(tri2vtx: &[[usize; 3]], vtx2xyz: &[[f64; 3]]) -> (f64, [f64; 3], [f64; 9]) {
+    use del_geo_core::mat3_col_major::{self, Mat3ColMajor};
+    use del_geo_core::vec3::Vec3;
+    let mut volume = 0.;
+    let mut first = [0.; 3];
+    let mut second = [0.; 9]; // integral of x * x^T
+    for node2vtx in tri2vtx {
+        let ps = node2vtx.map(|i_vtx| vtx2xyz[i_vtx]);
+        let v = del_geo_core::tet::volume(&[0.; 3], &ps[0], &ps[1], &ps[2]);
+        let sum = ps[0].add(&ps[1]).add(&ps[2]);
+        volume += v;
+        first.add_in_place(&sum.scale(v / 4.));
+        for p in ps.iter().chain([&sum]) {
+            mat3_col_major::add_in_place_scaled_outer_product(&mut second, v / 20., p, p);
+        }
+    }
+    let cog = first.scale(1. / volume);
+    mat3_col_major::add_in_place_scaled_outer_product(&mut second, -volume, &cog, &cog);
+    let trace = second[0] + second[4] + second[8];
+    let inertia = <[f64; 9]>::from_diagonal(&[trace; 3]).sub(&second);
+    (volume, cog, inertia)
+}
+
 // ---------------------
 
 pub fn to_tri3<'a, Index, Real>(
@@ -362,7 +387,7 @@ where
 pub fn cotangent_laplacian<Index, Real>(
     tri2vtx: &[[Index; 3]],
     vtx2xyz: &[[Real; 3]],
-) -> crate::sparse_solver::sparse_square::MatrixOwned<Real, Index>
+) -> crate::linear_solver::sparse_square::MatrixOwned<Real, Index>
 where
     Index: num_traits::PrimInt + AsPrimitive<usize>,
     usize: AsPrimitive<Index>,
@@ -418,7 +443,7 @@ where
             row2val[i0_vtx] = row2val[i0_vtx] + cot201 + cot120;
         }
     }
-    crate::sparse_solver::sparse_square::MatrixOwned::<Real, Index> {
+    crate::linear_solver::sparse_square::MatrixOwned::<Real, Index> {
         num_blk: num_vtx,
         row2idx: vtx2jdx,
         idx2col: jdx2vtx,

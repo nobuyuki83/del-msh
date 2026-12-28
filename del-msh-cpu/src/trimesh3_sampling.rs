@@ -1,5 +1,6 @@
 //! Sampling on 3D triangle meshes.
 
+use crate::trimesh::PointOnTriMesh;
 use std::collections::HashMap;
 
 /// Poisson disk sampling on the surface of a 3D triangle mesh using simple dart throwing.
@@ -32,10 +33,8 @@ where
     // The cell width is `radius`, so conflicting points are always in the 3x3x3 neighbor cells.
     let mut cell2smpls = HashMap::<[i64; 3], Vec<usize>>::new();
     for _iter in 0..num_iteration {
-        let (i_tri, r0, r1) =
-            crate::trimesh::sample_uniformly(&tri2cumsumarea, reng.random(), reng.random());
-        let pos = crate::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri)
-            .position_from_barycentric_coordinates(r0, r1);
+        let point = crate::trimesh::sample_uniformly(&tri2cumsumarea, reng.random(), reng.random());
+        let pos = point.position(tri2vtx, vtx2xyz);
         let cell = pos.map(|x| (x / radius).floor() as i64);
         let is_near = itertools::iproduct!(-1..=1, -1..=1, -1..=1)
             .filter_map(|(dx, dy, dz)| cell2smpls.get(&[cell[0] + dx, cell[1] + dy, cell[2] + dz]))
@@ -144,28 +143,24 @@ fn triangles_in_sphere(
 }
 
 pub fn is_point_inside_sphere(
-    smpli: &(usize, f32, f32),
+    candidate: &PointOnTriMesh<f32>,
     rad: f32,
-    samples: &[(usize, f32, f32)],
+    samples: &[PointOnTriMesh<f32>],
     elem2smpl: &HashMap<usize, Vec<usize>>,
     vtx2xyz: &[[f32; 3]],
     tri2vtx: &[[usize; 3]],
     tri2adjtri: &[usize],
 ) -> bool {
     use del_geo_core::vec3;
-    let pos_i = crate::trimesh::position_from_barycentric_coordinate(
-        tri2vtx, vtx2xyz, smpli.0, smpli.1, smpli.2,
-    );
-    let indexes_tri = triangles_in_sphere(pos_i, rad, smpli.0, vtx2xyz, tri2vtx, tri2adjtri);
-    for idx_tri in indexes_tri.iter() {
-        if !elem2smpl.contains_key(idx_tri) {
+    let pos_i = candidate.position(tri2vtx, vtx2xyz);
+    let indexes_tri =
+        triangles_in_sphere(pos_i, rad, candidate.i_tri, vtx2xyz, tri2vtx, tri2adjtri);
+    for idx_tri in &indexes_tri {
+        let Some(indices) = elem2smpl.get(idx_tri) else {
             continue;
-        }
-        for &j_smpl in elem2smpl[idx_tri].iter() {
-            let smpl_j = samples[j_smpl];
-            let pos_j = crate::trimesh::position_from_barycentric_coordinate(
-                tri2vtx, vtx2xyz, smpl_j.0, smpl_j.1, smpl_j.2,
-            );
+        };
+        for &j_smpl in indices {
+            let pos_j = samples[j_smpl].position(tri2vtx, vtx2xyz);
             let dist = vec3::distance(&pos_i, &pos_j);
             if dist < rad {
                 return true;
@@ -226,16 +221,14 @@ where
             continue;
         }
         elem2smpl
-            .entry(candidate.0)
+            .entry(candidate.i_tri)
             .or_default()
             .push(samples.len());
         samples.push(candidate);
     }
     samples
         .into_iter()
-        .map(|(i_tri, r0, r1)| {
-            crate::trimesh::position_from_barycentric_coordinate(tri2vtx, vtx2xyz, i_tri, r0, r1)
-        })
+        .map(|point| point.position(tri2vtx, vtx2xyz))
         .collect()
 }
 

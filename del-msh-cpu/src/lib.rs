@@ -4,6 +4,7 @@ pub mod edge2vtx;
 pub mod elem2elem;
 pub mod tri2vtx;
 pub mod unify_index;
+pub mod vtx2color;
 pub mod vtx2elem;
 pub mod vtx2vtx;
 
@@ -32,6 +33,7 @@ pub mod trimesh2;
 pub mod trimesh2_plate_bending;
 pub mod trimesh2_solid;
 pub mod trimesh3;
+pub mod trimesh3_4rotsym;
 pub mod trimesh3_approx_distance;
 pub mod trimesh3_primitive;
 pub mod trimesh3_sampling;
@@ -86,6 +88,7 @@ pub mod convexhull2;
 pub mod convexhull2_intersection;
 pub mod cumsum;
 pub mod polygon_polyhedron_mesh;
+pub mod rigid3;
 pub mod trimesh;
 pub mod trimesh2_dynamic;
 pub mod trimesh2_fem_solid_linear;
@@ -111,7 +114,7 @@ pub mod mortons;
 
 // spatial volumetric
 pub mod adaptive_distance_field3;
+pub mod linear_solver;
 pub mod nbody;
 pub mod quad_oct_tree;
-pub mod sparse_solver;
 pub mod trimesh3_bem;

@@ -3,7 +3,7 @@
 //!
 //! See [`crate::trimesh3_shell`] for the shells under large deformation.
 
-use crate::sparse_solver::sparse_square::MatrixOwned;
+use crate::linear_solver::sparse_square::MatrixOwned;
 
 /// assemble the global stiffness matrix from the element stiffness matrices
 ///
@@ -101,7 +101,7 @@ mod tests {
         stiffness_matrix: impl Fn(&[[usize; 3]], &[[f64; 2]]) -> MatrixOwned<[f64; 9], usize>,
         name: &str,
     ) -> f64 {
-        use crate::sparse_solver::sparse_ilu;
+        use crate::linear_solver::sparse_ilu;
         let (quad2vtx, mut vtx2xy) = crate::quadmesh::from_grid::<f64>(nx, ny);
         let tri2vtx = crate::tri2vtx::from_quad_mesh(&quad2vtx);
         for xy in vtx2xy.iter_mut() {
@@ -129,7 +129,7 @@ mod tests {
         sparse_ilu::decompose::<f64, 3, 9>(&mut ilu).unwrap();
         let mut vtx2disp = vec![];
         let conv_ratio_tol = 1.0e-8;
-        let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient(
+        let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient(
             &mut vtx2force,
             &mut vtx2disp,
             &mut vec![],

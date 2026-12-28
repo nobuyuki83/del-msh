@@ -394,9 +394,9 @@ pub fn trimesh_sample_uniformly(
     let mut smpl2tri = Vec::<u32>::with_capacity(smpl2val01.len());
     let mut smpl2r01 = Vec::<f32>::with_capacity(smpl2val01.len() * 2);
     for &[a, b] in smpl2val01 {
-        let (i_tri, r0, r1) = del_msh_cpu::trimesh::sample_uniformly(cumsum, a, b);
-        smpl2tri.push(i_tri as u32);
-        smpl2r01.extend_from_slice(&[r0, r1]);
+        let point = del_msh_cpu::trimesh::sample_uniformly(cumsum, a, b);
+        smpl2tri.push(point.i_tri as u32);
+        smpl2r01.extend_from_slice(&point.bc[..2]);
     }
     Ok((
         capsule(py, vec![num_sample], smpl2tri),

@@ -2,7 +2,7 @@
 //!
 //! See [`crate::trimesh2_dynamic`] for the dynamic topology change of a 2D triangle mesh.
 
-use crate::sparse_solver::sparse_square::MatrixOwned;
+use crate::linear_solver::sparse_square::MatrixOwned;
 
 /// add the gradient and hessian of the elastic energy of the St.Venant-Kirchhoff material
 /// and return the energy (per unit thickness)
@@ -51,7 +51,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sparse_solver::sparse_ilu;
+    use crate::linear_solver::sparse_ilu;
     use del_geo_core::vec2::Vec2;
     use del_geo_core::{circle2, point2_contact};
 
@@ -325,7 +325,7 @@ mod tests {
         let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1. / norm)).collect();
         let mut vtx2dir = vec![];
         let conv_ratio_tol = 1.0e-6;
-        let hist = crate::sparse_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
+        let hist = crate::linear_solver::cg::preconditioned_conjugate_gradient::<f64, 2, 4>(
             &mut rhs,
             &mut vtx2dir,
             &mut vec![],

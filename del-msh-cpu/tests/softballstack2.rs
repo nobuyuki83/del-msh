@@ -12,9 +12,10 @@
 
 use del_geo_core::vec2::Vec2;
 use del_geo_core::{ccd2, circle2, edge2, point2_contact};
-use del_msh_cpu::sparse_solver::sparse_ilu;
-use del_msh_cpu::sparse_solver::sparse_square::MatrixOwned;
+use del_msh_cpu::linear_solver::sparse_ilu;
+use del_msh_cpu::linear_solver::sparse_square::MatrixOwned;
 use del_msh_cpu::vtx2xn;
+use del_msh_cpu::vtx2xy::aabb;
 
 const GRAVITY: f64 = 9.8;
 
@@ -62,18 +63,6 @@ struct Friction {
 struct State {
     vtx2xy: Vec<[f64; 2]>,
     vtx2velo: Vec<[f64; 2]>,
-}
-
-/// bounding box `[x_min, y_min, x_max, y_max]` of the points
-fn aabb<'a>(points: impl Iterator<Item = &'a [f64; 2]>) -> [f64; 4] {
-    points.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
-        [
-            b[0].min(p[0]),
-            b[1].min(p[1]),
-            b[2].max(p[0]),
-            b[3].max(p[1]),
-        ]
-    })
 }
 
 /// whether the distance between the bounding boxes is smaller than `margin` for both of the axes
@@ -510,7 +499,7 @@ fn solve(ddw: &MatrixOwned<[f64; 4], usize>, vtx2dw: &[[f64; 2]]) -> Vec<[f64; 2
     let mut rhs: Vec<_> = vtx2dw.iter().map(|r| r.scale(-1. / norm)).collect();
     let mut vtx2dir = vec![];
     let conv_ratio_tol = 1.0e-4;
-    let hist = del_msh_cpu::sparse_solver::cg::preconditioned_conjugate_gradient(
+    let hist = del_msh_cpu::linear_solver::cg::preconditioned_conjugate_gradient(
         &mut rhs,
         &mut vtx2dir,
         &mut vec![],
