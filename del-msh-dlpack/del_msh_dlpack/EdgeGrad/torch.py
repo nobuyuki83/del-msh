@@ -155,6 +155,8 @@ class Autograd(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dldw_pix2vout):
         tri2vtx, vtx2xyz, transform_world2pix, pix2tri, pix2vin = ctx.saved_tensors
+        # the gradient may be not contiguous, e.g., when the loss is the sum of the output
+        dldw_pix2vout = dldw_pix2vout.contiguous()
         dldw_vtx2xyz = bwd(
             tri2vtx,
             vtx2xyz.detach(),

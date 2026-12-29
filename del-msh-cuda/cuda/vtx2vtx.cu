@@ -10,6 +10,7 @@ void graph_screened_poisson(
     const int32_t *vtx2idx,
     const int32_t *idx2vtx,
     float lambda,
+    const uint32_t num_vdim,
     float *vtx2vars_next,
     const float *vtx2vars_prev,
     const float *vtx2trgs)
@@ -17,20 +18,20 @@ void graph_screened_poisson(
     int i_vtx = blockDim.x * blockIdx.x + threadIdx.x;
     if (i_vtx >= num_vtx) { return; }
     //
-    float rhs[3] = {
-        vtx2trgs[i_vtx*3+0],
-        vtx2trgs[i_vtx*3+1],
-        vtx2trgs[i_vtx*3+2] };
+    float *v = vtx2vars_next + i_vtx * num_vdim; // does not overlap with vtx2vars_prev
+    for(uint32_t i=0;i<num_vdim;++i){
+        v[i] = vtx2trgs[i_vtx*num_vdim+i];
+    }
     for(int32_t idx = vtx2idx[i_vtx]; idx < vtx2idx[i_vtx+1]; ++idx ) {
         int32_t j_vtx = idx2vtx[idx];
-        rhs[0] += lambda * vtx2vars_prev[j_vtx*3+0];
-        rhs[1] += lambda * vtx2vars_prev[j_vtx*3+1];
-        rhs[2] += lambda * vtx2vars_prev[j_vtx*3+2];
+        for(uint32_t i=0;i<num_vdim;++i){
+            v[i] += lambda * vtx2vars_prev[j_vtx*num_vdim+i];
+        }
     }
-    const float dtmp = 1.0 / (1.0 + float(vtx2idx[i_vtx+1] - vtx2idx[i_vtx]) * lambda);
-    vtx2vars_next[i_vtx*3+0] = rhs[0] * dtmp;
-    vtx2vars_next[i_vtx*3+1] = rhs[1] * dtmp;
-    vtx2vars_next[i_vtx*3+2] = rhs[2] * dtmp;
+    const float dtmp = 1.f / (1.f + float(vtx2idx[i_vtx+1] - vtx2idx[i_vtx]) * lambda);
+    for(uint32_t i=0;i<num_vdim;++i){
+        v[i] *= dtmp;
+    }
 }
 
 

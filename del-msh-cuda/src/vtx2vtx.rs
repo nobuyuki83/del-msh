@@ -74,22 +74,24 @@ pub fn from_uniform_mesh_with_vtx2elem(
     Ok((vtx2idx, idx2vtx))
 }
 
-/// CUDA version of `del_msh_cpu::vtx2vtx::graph_screend_poisson` for 3D vectors
+/// CUDA version of `del_msh_cpu::vtx2vtx::graph_screend_poisson`
+/// * `num_vdim` - number of the values for each vertex
 #[allow(clippy::too_many_arguments)]
 pub fn graph_screened_poisson(
     stream: cu::CUstream,
     vtx2idx_offset: &CuVec<u32>,
     idx2vtx: &CuVec<u32>,
     lambda: f32,
-    vtx2lhs: &CuVecMut<[f32; 3]>,
-    vtx2rhs: &CuVec<[f32; 3]>,
+    num_vdim: usize,
+    vtx2lhs: &CuVecMut<f32>,
+    vtx2rhs: &CuVec<f32>,
     num_iter: usize,
-    vtx2lhstmp: &CuVecMut<[f32; 3]>,
+    vtx2lhstmp: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_vtx = vtx2idx_offset.n - 1;
-    assert_eq!(vtx2lhs.n, num_vtx);
-    assert_eq!(vtx2rhs.n, num_vtx);
-    assert_eq!(vtx2lhstmp.n, num_vtx);
+    assert_eq!(vtx2lhs.n, num_vtx * num_vdim);
+    assert_eq!(vtx2rhs.n, num_vtx * num_vdim);
+    assert_eq!(vtx2lhstmp.n, num_vtx * num_vdim);
     for _iter in 0..num_iter {
         for (next, prev) in [(vtx2lhstmp, vtx2lhs), (vtx2lhs, vtx2lhstmp)] {
             launch(stream, MODULE, "graph_screened_poisson", num_vtx, |b| {
@@ -97,6 +99,7 @@ pub fn graph_screened_poisson(
                 b.arg_dptr(vtx2idx_offset.dptr);
                 b.arg_dptr(idx2vtx.dptr);
                 b.arg_f32(lambda);
+                b.arg_u32(num_vdim as u32);
                 b.arg_dptr(next.dptr);
                 b.arg_dptr(prev.dptr);
                 b.arg_dptr(vtx2rhs.dptr);
@@ -175,6 +178,49 @@ fn test_from_uniform_mesh() {
 }
 
 #[test]
+fn test_graph_screened_poisson() {
+    use crate::test_util::*;
+    use del_msh_cpu::vtx2vtx as cpu_vtx2vtx;
+    let s = Scene::new();
+    let num_vtx = s.vtx2xyz.len();
+    let (lambda, num_iter) = (0.7, 5);
+    let (vtx2idx_offset, idx2vtx) =
+        cpu_vtx2vtx::from_uniform_mesh::<u32, 3>(&s.tri2vtx, num_vtx, false);
+    // scalar, 2D and 3D vectors, and 3x4 affine matrix
+    for num_vdim in [1, 2, 3, 12] {
+        let vtx2rhs = random(num_vtx * num_vdim, 0);
+        let vtx2lhs0 = random(num_vtx * num_vdim, 1);
+        let mut expected = vtx2lhs0.clone();
+        cpu_vtx2vtx::graph_screend_poisson(
+            &vtx2idx_offset,
+            &idx2vtx,
+            lambda,
+            num_vdim,
+            &mut expected,
+            &vtx2rhs,
+            num_iter,
+            &mut vec![0f32; num_vtx * num_vdim],
+        );
+        with_stream(|stream| {
+            let vtx2lhs = gpu(&vtx2lhs0);
+            graph_screened_poisson(
+                stream,
+                &gpu(&vtx2idx_offset),
+                &gpu(&idx2vtx),
+                lambda,
+                num_vdim,
+                &vtx2lhs,
+                &gpu(&vtx2rhs),
+                num_iter,
+                &CuVecMut::with_capacity(num_vtx * num_vdim).unwrap(),
+            )
+            .unwrap();
+            assert_close(&cpu(&vtx2lhs), &expected, 1.0e-5);
+        });
+    }
+}
+
+#[test]
 fn test_smoothing() {
     use crate::test_util::*;
     use del_msh_cpu::vtx2vtx as cpu_vtx2vtx;
@@ -185,18 +231,6 @@ fn test_smoothing() {
         cpu_vtx2vtx::from_uniform_mesh::<u32, 3>(&s.tri2vtx, num_vtx, false);
     let vtx2rhs = random3(num_vtx, 0);
     let vtx2lhs0 = random3(num_vtx, 1);
-    //
-    let mut screened_poisson = vtx2lhs0.clone();
-    cpu_vtx2vtx::graph_screend_poisson(
-        &vtx2idx_offset,
-        &idx2vtx,
-        lambda,
-        3,
-        screened_poisson.as_flattened_mut(),
-        vtx2rhs.as_flattened(),
-        num_iter,
-        &mut vec![0f32; num_vtx * 3],
-    );
     // the averaged values keep the influence of the initial `vtx2ave`
     let mut smoothing = vtx2rhs.clone();
     cpu_vtx2vtx::laplacian_smoothing(
@@ -218,23 +252,6 @@ fn test_smoothing() {
     );
     with_stream(|stream| {
         let (vtx2idx_offset, idx2vtx) = (gpu(&vtx2idx_offset), gpu(&idx2vtx));
-        let vtx2lhs = gpu(&vtx2lhs0);
-        graph_screened_poisson(
-            stream,
-            &vtx2idx_offset,
-            &idx2vtx,
-            lambda,
-            &vtx2lhs,
-            &gpu(&vtx2rhs),
-            num_iter,
-            &CuVecMut::with_capacity(num_vtx).unwrap(),
-        )
-        .unwrap();
-        assert_close(
-            cpu(&vtx2lhs).as_flattened(),
-            screened_poisson.as_flattened(),
-            1.0e-5,
-        );
         let vtx2val = gpu(vtx2rhs.as_flattened());
         laplacian_smoothing(
             stream,

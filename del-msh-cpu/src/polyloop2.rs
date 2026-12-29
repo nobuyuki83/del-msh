@@ -925,3 +925,89 @@ fn test_sample_poisson_disk() {
         .unwrap();
     }
 }
+
+/// Find a pair of edges sharing a point other than the vertex between the adjacent edges.
+/// The loop is simple if the result is `None`.
+///
+/// The edges are sorted along the x-axis to skip the pairs far from each other.
+pub fn find_intersecting_edges<T>(vtx2xy: &[[T; 2]]) -> Option<(usize, usize)>
+where
+    T: num_traits::Float,
+{
+    let n = vtx2xy.len();
+    let pos = |i: usize| vtx2xy[i % n].map(|v| v.to_f64().unwrap());
+    let range = |i: usize, k: usize| {
+        let (a, b) = (pos(i)[k], pos(i + 1)[k]);
+        (a.min(b), a.max(b))
+    };
+    // twice the signed area
+    let area = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let mut edges: Vec<usize> = (0..n).collect();
+    edges.sort_by(|&i, &j| range(i, 0).0.total_cmp(&range(j, 0).0));
+    for (i, &i_edge) in edges.iter().enumerate() {
+        let (_, x_max) = range(i_edge, 0);
+        let (y_min, y_max) = range(i_edge, 1);
+        for &j_edge in &edges[i + 1..] {
+            if range(j_edge, 0).0 > x_max {
+                break;
+            }
+            let (y_min1, y_max1) = range(j_edge, 1);
+            if y_min1 > y_max || y_max1 < y_min {
+                continue;
+            }
+            let (e0, e1) = (i_edge.min(j_edge), i_edge.max(j_edge));
+            let is_intersecting = if e0 + 1 == e1 || (e0 == 0 && e1 + 1 == n) {
+                // adjacent edges overlap only if the loop is folded at the shared vertex
+                let i_vtx = if e0 + 1 == e1 { e1 } else { 0 };
+                let (a, b, c) = (pos(i_vtx + n - 1), pos(i_vtx), pos(i_vtx + 1));
+                let dot = (a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1]);
+                area(a, b, c) == 0. && dot >= 0.
+            } else {
+                let (p0, p1, q0, q1) = (pos(e0), pos(e0 + 1), pos(e1), pos(e1 + 1));
+                let is_separated = |a: f64, b: f64| (a > 0. && b > 0.) || (a < 0. && b < 0.);
+                // the bounding boxes overlap here, thus this is also valid for the parallel edges
+                !is_separated(area(p0, p1, q0), area(p0, p1, q1))
+                    && !is_separated(area(q0, q1, p0), area(q0, q1, p1))
+            };
+            if is_intersecting {
+                return Some((e0, e1));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn test_find_intersecting_edges() {
+    let square = [[0f32, 0.], [1., 0.], [1., 1.], [0., 1.]];
+    assert_eq!(find_intersecting_edges(&square), None);
+    let subdivided = [[0f32, 0.], [1., 0.], [2., 0.], [2., 1.], [1., 1.], [0., 1.]];
+    assert_eq!(find_intersecting_edges(&subdivided), None);
+    let bowtie = [[0f32, 0.], [1., 1.], [1., 0.], [0., 1.]];
+    assert_eq!(find_intersecting_edges(&bowtie), Some((0, 2)));
+    let touching = [[0f32, 0.], [2., 0.], [2., 2.], [1., 0.], [0., 2.]];
+    assert!(find_intersecting_edges(&touching).is_some());
+    let folded = [[0f32, 0.], [2., 0.], [1., 0.], [1., 1.]];
+    assert!(find_intersecting_edges(&folded).is_some());
+    let collinear = [[0f32, 0.], [1., 0.], [2., 0.]];
+    assert!(find_intersecting_edges(&collinear).is_some());
+    // compare with the test of all the pairs for random loops
+    use rand::{RngExt, SeedableRng};
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let mut num_simple = 0;
+    for _ in 0..1000 {
+        let n = rng.random_range(4..8);
+        let p: Vec<[f32; 2]> = (0..n).map(|_| [rng.random(), rng.random()]).collect();
+        let is_simple = (0..n).all(|i| {
+            (i + 2..n).filter(|&j| (j + 1) % n != i).all(|j| {
+                let (p0, p1, q0, q1) = (&p[i], &p[i + 1], &p[j], &p[(j + 1) % n]);
+                del_geo_core::edge2::intersection_edge2(p0, p1, q0, q1).is_none()
+            })
+        });
+        assert_eq!(find_intersecting_edges(&p).is_none(), is_simple);
+        num_simple += usize::from(is_simple);
+    }
+    assert!(num_simple > 50 && num_simple < 950);
+}

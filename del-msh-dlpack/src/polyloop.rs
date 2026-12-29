@@ -50,6 +50,15 @@ fn polyloop2_tesselation2d(
             "the loop must not contain zero-length edges",
         ));
     }
+    if let Some((e0, e1)) = del_msh_cpu::polyloop2::find_intersecting_edges(points) {
+        return Err(PyValueError::new_err(format!(
+            "the loop must not intersect or touch itself, but the edges {e0} and {e1} do"
+        )));
+    }
+    let points_f64: Vec<[f64; 2]> = points.iter().map(|p| p.map(f64::from)).collect();
+    if del_msh_cpu::polyloop2::area(&points_f64) <= 0. {
+        return Err(PyValueError::new_err("the loop must be counterclockwise"));
+    }
     // The CPU mesher squares its length threshold. Disable interior refinement
     // for the original Python API's default and near-zero resolutions.
     let target = if resolution_face > 1.0e-10 {

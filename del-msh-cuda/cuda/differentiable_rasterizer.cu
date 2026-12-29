@@ -26,10 +26,11 @@ public:
       const uint32_t ih1 = i_pix / img_width;
       list_i_pix = {
         ih1 * img_width + iw1,       // c
-        ih1 * img_width + iw1 - 1,   // w
-        ih1 * img_width + iw1 + 1,   // e
-        (ih1 - 1) * img_width + iw1, // s
-        (ih1 + 1) * img_width + iw1, // n
+        // the index outside the image should not be the one of a pixel in the next row
+        iw1 == 0 ? UINT32_MAX : i_pix - 1,             // w
+        iw1 + 1 == img_width ? UINT32_MAX : i_pix + 1, // e
+        ih1 == 0 ? UINT32_MAX : i_pix - img_width,     // s
+        i_pix + img_width,           // n: larger than the number of pixels if it is outside
       };
       list_pos_c[0] = {float(iw1) + 0.5f, float(ih1) + 0.5f}; // c
       list_pos_c[1] = {float(iw1) - 0.5f, float(ih1) + 0.5f}; // w
@@ -64,23 +65,20 @@ public:
 };
 
 
-extern "C" {
-
-__global__
-void antialias_fwd(
-  const uint32_t num_cedge,
+/// Call `f(i_pix, j_pix, ratio)` for each blending of the edge
+/// `pix2vout[i_pix] = ratio * pix2vin[i_pix] + (1 - ratio) * pix2vin[j_pix]`
+template<typename F>
+__device__
+void for_each_blend(
+  const uint32_t i_edge,
   const uint32_t *cedge2vtx,
   const float *vtx2xyz,
   const float *transform_world2pix,
   const uint32_t img_w,
   const uint32_t img_h,
   const uint32_t* pix2tri,
-  const float* pix2vin,
-  float* pix2vout)
+  F f)
 {
-    int i_edge = blockDim.x * blockIdx.x + threadIdx.x;
-    if( i_edge >= num_cedge ){ return; }
-    //
     const uint32_t i0_vtx = cedge2vtx[i_edge*2+0];
     const uint32_t i1_vtx = cedge2vtx[i_edge*2+1];
     const float* p0 = vtx2xyz + i0_vtx*3;
@@ -108,18 +106,115 @@ void antialias_fwd(
           if( !res ){ continue; }
           const float rc = res.value().r0;
           assert( 0.f<=rc && rc <= 1.f);
-          if( rc < 0.5  ){
-              const float r0 = 0.5f + rc;
-              pix2vout[ni.i_pix0] = r0 * pix2vin[ni.i_pix0] + (1.0-r0) * pix2vin[ni.i_pix1];
+          if( rc < 0.5f ){
+              f(ni.i_pix0, ni.i_pix1, 0.5f + rc);
           } else {
-              const float r0 = rc - 0.5f;
-              pix2vout[ni.i_pix1] = r0 * pix2vin[ni.i_pix0] + (1.0-r0) * pix2vin[ni.i_pix1];
+              f(ni.i_pix1, ni.i_pix0, 1.5f - rc);
           }
         }
       }
       if( !dda.is_valid() ){ break; } // this is here to allow overrun one pixel to make the line connected.
       dda.move();
     }
+}
+
+
+extern "C" {
+
+/// Choose the edge that writes to each pixel when several edges cross there.
+/// It is the last edge, as in the CPU version.
+/// `pix2edge` stores the index of the edge plus one, and should be zero at the beginning.
+__global__
+void antialias_pix2edge(
+  const uint32_t num_cedge,
+  const uint32_t *cedge2vtx,
+  const float *vtx2xyz,
+  const float *transform_world2pix,
+  const uint32_t img_w,
+  const uint32_t img_h,
+  const uint32_t* pix2tri,
+  uint32_t* pix2edge)
+{
+    const uint32_t i_edge = blockDim.x * blockIdx.x + threadIdx.x;
+    if( i_edge >= num_cedge ){ return; }
+    for_each_blend(
+      i_edge, cedge2vtx, vtx2xyz, transform_world2pix, img_w, img_h, pix2tri,
+      [&](uint32_t i_pix, uint32_t, float) {
+        atomicMax(pix2edge + i_pix, i_edge + 1);
+      });
+}
+
+
+__global__
+void antialias_fwd(
+  const uint32_t num_cedge,
+  const uint32_t *cedge2vtx,
+  const float *vtx2xyz,
+  const float *transform_world2pix,
+  const uint32_t img_w,
+  const uint32_t img_h,
+  const uint32_t* pix2tri,
+  const uint32_t* pix2edge,
+  const float* pix2vin,
+  float* pix2vout)
+{
+    const uint32_t i_edge = blockDim.x * blockIdx.x + threadIdx.x;
+    if( i_edge >= num_cedge ){ return; }
+    for_each_blend(
+      i_edge, cedge2vtx, vtx2xyz, transform_world2pix, img_w, img_h, pix2tri,
+      [&](uint32_t i_pix, uint32_t j_pix, float ratio) {
+        if( pix2edge[i_pix] != i_edge + 1 ){ return; }
+        pix2vout[i_pix] = ratio * pix2vin[i_pix] + (1.f - ratio) * pix2vin[j_pix];
+      });
+}
+
+
+/// Store the blending of each pixel: the pixel to blend with and the ratio
+__global__
+void antialias_pix2blend(
+  const uint32_t num_cedge,
+  const uint32_t *cedge2vtx,
+  const float *vtx2xyz,
+  const float *transform_world2pix,
+  const uint32_t img_w,
+  const uint32_t img_h,
+  const uint32_t* pix2tri,
+  const uint32_t* pix2edge,
+  uint32_t* pix2jpix,
+  float* pix2ratio)
+{
+    const uint32_t i_edge = blockDim.x * blockIdx.x + threadIdx.x;
+    if( i_edge >= num_cedge ){ return; }
+    for_each_blend(
+      i_edge, cedge2vtx, vtx2xyz, transform_world2pix, img_w, img_h, pix2tri,
+      [&](uint32_t i_pix, uint32_t j_pix, float ratio) {
+        if( pix2edge[i_pix] != i_edge + 1 ){ return; }
+        pix2jpix[i_pix] = j_pix;
+        pix2ratio[i_pix] = ratio;
+      });
+}
+
+
+/// Transpose of the blending. The gradient is added to `dldw_pix2vin`
+__global__
+void antialias_bwd_pix2vin(
+  const uint32_t num_pix,
+  const uint32_t* pix2edge,
+  const uint32_t* pix2jpix,
+  const float* pix2ratio,
+  const float* dldw_pix2vout,
+  float* dldw_pix2vin)
+{
+    const uint32_t i_pix = blockDim.x * blockIdx.x + threadIdx.x;
+    if( i_pix >= num_pix ){ return; }
+    const float dldv = dldw_pix2vout[i_pix];
+    if( pix2edge[i_pix] == 0 ){ // not blended
+        atomicAdd(dldw_pix2vin + i_pix, dldv);
+        return;
+    }
+    const float ratio = pix2ratio[i_pix];
+    atomicAdd(dldw_pix2vin + i_pix, ratio * dldv);
+    atomicAdd(dldw_pix2vin + pix2jpix[i_pix], (1.f - ratio) * dldv);
 }
 
 
@@ -134,7 +229,9 @@ void antialias_bwd(
        uint32_t img_h,
        const float* pix2val,
        const float *dldw_pix2val,
-       const uint32_t *pix2tri)
+       const uint32_t *pix2tri,
+       uint32_t *pix2edge,
+       const uint32_t *pix2jpix)
 {
     int i_edge = blockDim.x * blockIdx.x + threadIdx.x;
     if( i_edge >= num_cedge ){ return; }
@@ -168,8 +265,13 @@ void antialias_bwd(
           if( !res ){ continue; }
           const float rc = res.value().r0;
           assert( 0.f <= rc && rc <= 1.f);
+          const uint32_t i_pix = rc < 0.5f ? ni.i_pix0 : ni.i_pix1;
+          const uint32_t j_pix = rc < 0.5f ? ni.i_pix1 : ni.i_pix0;
+          // skip the blending overwritten in the forward
+          if( pix2edge[i_pix] != uint32_t(i_edge) + 1 || pix2jpix[i_pix] != j_pix ){ continue; }
+          pix2edge[i_pix] = 0; // do not count the same blending twice
           const float dv = pix2val[ni.i_pix0] - pix2val[ni.i_pix1];
-          const float dldr0 =  rc < 0.5f ? dldw_pix2val[ni.i_pix0] * dv : dldw_pix2val[ni.i_pix1] * dv;
+          const float dldr0 = dldw_pix2val[i_pix] * dv;
           const auto diff =
             edge2::dldw_intersection_edge2(ni.c0.data(), ni.c1.data(), q1.data(), q0.data(), dldr0, 0.f);
           const auto dldq1 = diff.dlds1;

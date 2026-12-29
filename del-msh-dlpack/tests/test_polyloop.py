@@ -70,6 +70,25 @@ def test_invalid_loop():
         loop_np.tesselation2d(np.zeros((3, 2), dtype=np.float32))
 
 
+@pytest.mark.parametrize("resolution", [-1.0, 0.1])
+@pytest.mark.parametrize(
+    "xy, message",
+    [
+        ([[0, 1], [1, 1], [1, 0], [0, 0]], "counterclockwise"),
+        ([[0, 0], [1, 1], [1, 0], [0, 1]], "intersect"),  # bow tie
+        ([[0, 0], [1, 0], [2, 0]], "intersect"),  # zero area
+        ([[0, 0], [2, 0], [2, 2], [1, 0], [0, 2]], "intersect"),  # vertex on edge
+        ([[0, 0], [2, 0], [1, 0], [1, 1]], "intersect"),  # folded edge
+    ],
+)
+def test_tesselation2d_not_simple(xy, message, resolution):
+    xy = np.array(xy, dtype=np.float32)
+    with pytest.raises(ValueError, match=message):
+        loop_np.tesselation2d(xy, resolution, resolution)
+    with pytest.raises(ValueError, match=message):
+        loop_torch.tesselation2d(torch.from_numpy(xy), resolution, resolution)
+
+
 def _circle(num_vtx, dtype):
     t = np.linspace(0, 2 * np.pi, num_vtx, endpoint=False)
     return np.stack([np.cos(t), np.sin(t), np.zeros_like(t)], axis=1).astype(dtype)

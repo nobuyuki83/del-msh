@@ -150,6 +150,24 @@ where
     node2vtx_btree
 }
 
+#[test]
+fn test_from_vtx2xyz() {
+    use rand::{RngExt, SeedableRng};
+    let num_vtx = 100000;
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    // the points are outside the unit cube to test the normalization of the coordinates
+    let vtx2xy: Vec<[f32; 2]> = (0..num_vtx)
+        .map(|_| std::array::from_fn(|_| rng.random_range(-3. ..5.)))
+        .collect();
+    let node2vtx_btree = from_vtx2xyz::<usize, 2>(&vtx2xy);
+    crate::bvhnodes::check_bvh_topology(&node2vtx_btree, num_vtx);
+    let vtx2xyz: Vec<[f32; 3]> = (0..num_vtx)
+        .map(|_| std::array::from_fn(|_| rng.random_range(-3. ..5.)))
+        .collect();
+    let node2vtx_btree = from_vtx2xyz::<usize, 3>(&vtx2xyz);
+    crate::bvhnodes::check_bvh_topology(&node2vtx_btree, num_vtx);
+}
+
 pub fn from_triangle_mesh<Index, const NDIM: usize>(
     tri2vtx: &[[Index; 3]],
     vtx2xy: &[[f32; NDIM]],

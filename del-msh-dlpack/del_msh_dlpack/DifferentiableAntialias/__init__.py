@@ -30,3 +30,25 @@ def bwd_antialias(
         pix2tri,
         stream_ptr,
     )
+
+
+def bwd_antialias_pix2vin(
+    cedge2vtx,
+    vtx2xyz,
+    transform_world2pix,
+    pix2tri,
+    dldw_pix2vout,
+    dldw_pix2vin,
+    stream_ptr=0,
+):
+    from ..del_msh_dlpack import differentiable_antialias_bwd_pix2vin
+
+    differentiable_antialias_bwd_pix2vin(
+        cedge2vtx,
+        vtx2xyz,
+        transform_world2pix,
+        pix2tri,
+        dldw_pix2vout,
+        dldw_pix2vin,
+        stream_ptr,
+    )
