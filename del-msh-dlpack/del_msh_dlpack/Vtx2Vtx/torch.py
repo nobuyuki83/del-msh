@@ -35,27 +35,36 @@ def graph_screened_poisson(
     """Solve the linear system from screened Poisson equation using Jacobi method:
     [I + lambda * L] {vtx2lhs} = {vtx2rhs}
     where L = [ .., -1, .., valence, ..,-1, .. ]
+
+    The values are smoothed independently for each component, so they can have any shape
+    for each vertex, e.g., (num_vtx, 2) for UV coordinates or (num_vtx, 3, 4) for affine
+    matrices.
+
+    Args:
+        vtx2idx: (num_vtx + 1,) uint32 - offsets of the adjacent vertices
+        idx2vtx: (num_idx,) uint32 - adjacent vertices
+        lambda0: strength of the smoothing
+        vtx2lhs: (num_vtx, ...) float32 - initial guess, overwritten by the solution
+        vtx2rhs: (num_vtx, ...) float32 - same shape as vtx2lhs
+        num_iter: number of iterations, each of which updates vtx2lhs twice
+        vtx2lhstmp: working array with the same shape as vtx2lhs, or None
     """
     device = vtx2idx.device
     num_vtx = vtx2idx.shape[0] - 1
     if vtx2lhstmp is None:
         vtx2lhstmp = torch.zeros_like(vtx2lhs)
     #
-    assert len(vtx2idx.shape) == 1
-    assert len(idx2vtx.shape) == 1
-    assert vtx2lhs.shape == vtx2rhs.shape
-    assert vtx2idx.dtype == torch.uint32
-    assert idx2vtx.dtype == torch.uint32
-    assert len(vtx2lhs.shape) == 2
-    assert vtx2lhs.shape[0] == num_vtx
-    assert vtx2lhs.shape == vtx2rhs.shape
-    assert vtx2lhs.dtype == vtx2rhs.dtype == torch.float32
+    shape = (num_vtx, *vtx2rhs.shape[1:])
+    util_torch.assert_shape_dtype_device(vtx2idx, (num_vtx + 1,), torch.uint32, device)
+    util_torch.assert_shape_dtype_device(
+        idx2vtx, (idx2vtx.shape[0],), torch.uint32, device
+    )
+    for vtx2val in (vtx2lhs, vtx2rhs, vtx2lhstmp):
+        util_torch.assert_shape_dtype_device(vtx2val, shape, torch.float32, device)
     assert num_iter >= 0
-    assert idx2vtx.device == device, "idx2vtx should be on the same device as vtx2idx"
-    assert vtx2rhs.device == device, "vtx2rhs should be on the same device as vtx2idx"
-    assert vtx2lhs.device == device, "vtx2lhs should be on the same device as vtx2lhs"
-    assert vtx2lhstmp.device == device, (
-        "the vtx2lhstmp should be on the same device as vtx2idx"
+    # these share the memory with the original tensors
+    vtx2lhs, vtx2rhs, vtx2lhstmp = (
+        v.view(num_vtx, -1) for v in (vtx2lhs, vtx2rhs, vtx2lhstmp)
     )
     #
     stream_ptr = 0

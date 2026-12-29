@@ -30,20 +30,35 @@ def graph_screened_poisson(
     """Solve the linear system from screened Poisson equation using Jacobi method:
     [I + lambda * L] {vtx2lhs} = {vtx2rhs}
     where L = [ .., -1, .., valence, ..,-1, .. ]
+
+    The values are smoothed independently for each component, so they can have any shape
+    for each vertex, e.g., (num_vtx, 2) for UV coordinates or (num_vtx, 3, 4) for affine
+    matrices.
+
+    Args:
+        vtx2idx: (num_vtx + 1,) uint32 - offsets of the adjacent vertices
+        idx2vtx: (num_idx,) uint32 - adjacent vertices
+        lambda0: strength of the smoothing
+        vtx2lhs: (num_vtx, ...) float32 - initial guess, overwritten by the solution
+        vtx2rhs: (num_vtx, ...) float32 - same shape as vtx2lhs
+        num_iter: number of iterations, each of which updates vtx2lhs twice
+        vtx2lhstmp: working array with the same shape as vtx2lhs, or None
     """
     num_vtx = vtx2idx.shape[0] - 1
     num_idx = idx2vtx.shape[0]
-    num_vdim = vtx2lhs.shape[1]
+    shape = (num_vtx, *vtx2rhs.shape[1:])
     #
     assert_shape_dtype(vtx2idx, (num_vtx + 1,), np.uint32)
     assert_shape_dtype(idx2vtx, (num_idx,), np.uint32)
-    assert_shape_dtype(vtx2lhs, (num_vtx, num_vdim), np.float32)
-    assert_shape_dtype(vtx2rhs, (num_vtx, num_vdim), np.float32)
-
     if vtx2lhstmp is None:
         vtx2lhstmp = np.zeros_like(vtx2lhs)
-    else:
-        assert_shape_dtype(vtx2lhstmp, (num_vtx, num_vdim), np.float32)
+    for vtx2val in (vtx2lhs, vtx2rhs, vtx2lhstmp):
+        assert_shape_dtype(vtx2val, shape, np.float32)
+        assert vtx2val.flags.c_contiguous
+    # these share the memory with the original arrays
+    vtx2lhs, vtx2rhs, vtx2lhstmp = (
+        v.reshape(num_vtx, -1) for v in (vtx2lhs, vtx2rhs, vtx2lhstmp)
+    )
     #
     from .. import Vtx2Vtx
 
