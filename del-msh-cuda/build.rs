@@ -86,7 +86,7 @@ fn main() {
         let e = e.unwrap();
         if e.file_type().is_file() && e.path().extension().and_then(|s| s.to_str()) == Some("cu") {
             //gen_fatbin(e.path(), &out_dir, &vec!());
-            gen_fatbin(e.path(), &out_dir, &vec![out_dir.as_path()]);
+            gen_fatbin(e.path(), &out_dir, &[out_dir.as_path()]);
             let stem = e.path().file_stem().unwrap().to_string_lossy().to_string();
             items.push(stem);
         }

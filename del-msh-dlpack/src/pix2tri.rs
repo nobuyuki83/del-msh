@@ -66,7 +66,7 @@ pub fn pix2tri_by_raycast(
             //
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
-                del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                del_msh_cuda::kernels::get("pix2tri").unwrap(),
                 "pix2tri_from_raycast",
             )
             .unwrap();
@@ -154,7 +154,7 @@ pub fn pix2tri_by_rasterization(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
-                    del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
                     "pix2packed_init",
                 )
                 .unwrap();
@@ -173,7 +173,7 @@ pub fn pix2tri_by_rasterization(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
-                    del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
                     "pix2tri_from_rasterization",
                 )
                 .unwrap();
@@ -202,7 +202,7 @@ pub fn pix2tri_by_rasterization(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
-                    del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
                     "pix2tri_unpack",
                 )
                 .unwrap();
@@ -282,7 +282,7 @@ pub fn pix2tri_interpolate(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
-                del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                del_msh_cuda::kernels::get("pix2tri").unwrap(),
                 "interpolate",
             )
             .unwrap();
@@ -382,7 +382,7 @@ pub fn pix2tri_interpolate_bwd(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
-                del_msh_cuda_kernels::get("pix2tri").unwrap(),
+                del_msh_cuda::kernels::get("pix2tri").unwrap(),
                 "interpolate_bwd",
             )
             .unwrap();

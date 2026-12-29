@@ -135,7 +135,7 @@ fn polyhedron_mesh_elem2center(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::elem2center",
-                del_msh_cuda_kernels::get("elem2center").unwrap(),
+                del_msh_cuda::kernels::get("elem2center").unwrap(),
                 "from_polygon_mesh_as_points",
             )
             .unwrap();
@@ -219,7 +219,7 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
                 del_cudarc::CuVec::<u32>::alloc_zeros(num_branch as usize, stream).unwrap();
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::bvhnode2aabb",
-                del_msh_cuda_kernels::get("bvhnode2aabb").unwrap(),
+                del_msh_cuda::kernels::get("bvhnode2aabb").unwrap(),
                 "from_polyhedron_mesh",
             )
             .unwrap();
@@ -319,7 +319,7 @@ fn polyhedron_mesh_search_elem_contain_points(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polyhedron_mesh",
-                del_msh_cuda_kernels::get("polyhedron_mesh").unwrap(),
+                del_msh_cuda::kernels::get("polyhedron_mesh").unwrap(),
                 "search_elem_contain_points",
             )
             .unwrap();
@@ -507,7 +507,7 @@ fn polyhedron_mesh_interpolate_values_at_points(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polyhedron_mesh",
-                del_msh_cuda_kernels::get("polyhedron_mesh").unwrap(),
+                del_msh_cuda::kernels::get("polyhedron_mesh").unwrap(),
                 "interpolate_values_at_points",
             )
             .unwrap();

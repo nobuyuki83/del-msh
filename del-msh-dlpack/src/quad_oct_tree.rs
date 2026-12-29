@@ -76,7 +76,7 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
             {
                 let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::quad_oct_tree",
-                    del_msh_cuda_kernels::get("quad_oct_tree").unwrap(),
+                    del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
                     "binary_radix_tree_and_depth",
                 )
                 .unwrap();
@@ -100,7 +100,7 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
             {
                 let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::quad_oct_tree",
-                    del_msh_cuda_kernels::get("quad_oct_tree").unwrap(),
+                    del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
                     "bnode2isonode_and_idx2bnode",
                 )
                 .unwrap();
@@ -219,7 +219,7 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let fnc = del_cudarc::cache_func::get_function_cached(
                 "del_msh::quad_oct_tree",
-                del_msh_cuda_kernels::get("quad_oct_tree").unwrap(),
+                del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
                 "make_tree_from_binary_radix_tree",
             )
             .unwrap();
@@ -299,7 +299,7 @@ pub fn quad_oct_tree_aggregate(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let fnc = del_cudarc::cache_func::get_function_cached(
                 "del_msh::quad_oct_tree",
-                del_msh_cuda_kernels::get("quad_oct_tree").unwrap(),
+                del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
                 "aggregate",
             )
             .unwrap();

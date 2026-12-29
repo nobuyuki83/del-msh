@@ -69,7 +69,7 @@ pub fn trimesh3_bem_eval_kelvinlet_bruteforce(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh::trimesh3_bem",
-                del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
+                del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
                 "eval_kelvinlet_bruteforce",
             )
             .unwrap();
@@ -168,7 +168,7 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
             {
                 let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::trimesh3_bem",
-                    del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
+                    del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
                     "kelvinlet_moments",
                 )
                 .unwrap();
@@ -196,7 +196,7 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
             {
                 let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::trimesh3_bem",
-                    del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
+                    del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
                     "eval_kelvinlet_barnes_hut",
                 )
                 .unwrap();

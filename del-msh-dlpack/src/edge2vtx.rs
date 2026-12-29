@@ -80,7 +80,7 @@ pub fn edge2vtx_contour_for_triangle_mesh(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edge2vtx",
-                    del_msh_cuda_kernels::get("edge2vtx").unwrap(),
+                    del_msh_cuda::kernels::get("edge2vtx").unwrap(),
                     "edge2vtx_contour_set_flag",
                 )
                 .unwrap();
@@ -161,7 +161,7 @@ pub fn edge2vtx_from_vtx2vtx(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::edge2vtx",
-                del_msh_cuda_kernels::get("edge2vtx").unwrap(),
+                del_msh_cuda::kernels::get("edge2vtx").unwrap(),
                 "edge2vtx_from_vtx2vtx",
             )
             .unwrap();

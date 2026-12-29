@@ -71,7 +71,7 @@ fn vtx2vtx_graph_screened_poisson(
             //let function = crate::load_get_function("vtx2vtx", "laplacian_smoothing").unwrap();
             let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__vtx2vtx",
-                del_msh_cuda_kernels::get("vtx2vtx").unwrap(),
+                del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
                 "graph_screened_poisson",
             )
             .unwrap();
@@ -174,7 +174,7 @@ fn vtx2vtx_laplacian_smoothing(
             //let function = crate::load_get_function("vtx2vtx", "laplacian_smoothing").unwrap();
             let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__vtx2vtx",
-                del_msh_cuda_kernels::get("vtx2vtx").unwrap(),
+                del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
                 "laplacian_smoothing",
             )
             .unwrap();
@@ -380,7 +380,7 @@ pub fn from_uniform_mesh(
         // let func = crate::load_get_function("vtx2vtx", "vtx2nvtx_from_uniform_mesh").unwrap();
         let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::vtx2vtx",
-            del_msh_cuda_kernels::get("vtx2vtx").unwrap(),
+            del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
             "vtx2nvtx_from_uniform_mesh",
         )
         .unwrap();
@@ -419,7 +419,7 @@ pub fn from_uniform_mesh(
          */
         let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::vtx2vtx",
-            del_msh_cuda_kernels::get("vtx2vtx").unwrap(),
+            del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
             "idx2vtx_from_vtx2buff_for_uniform_mesh",
         )
         .unwrap();
@@ -464,7 +464,7 @@ pub fn multiply_graph_laplacian(
     // let func = crate::load_get_function("vtx2vtx", "multiply_graph_laplacian").unwrap();
     let func = del_cudarc::cache_func::get_function_cached(
         "del_msh::vtx2vtx",
-        del_msh_cuda_kernels::get("vtx2vtx").unwrap(),
+        del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
         "multiply_graph_laplacian",
     )
     .unwrap();

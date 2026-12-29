@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 
 [features]
 cuda = [
-    "dep:del-msh-cuda-kernels",
+    "dep:del-msh-cuda",
     "del-dlpack/cuda"
 ]
 
@@ -21,7 +21,7 @@ slice-of-array.workspace = true
 del-geo-core.workspace = true
 
 # local crates
-del-msh-cuda-kernels = { path="../del-msh-cuda-kernels", optional = true }
+del-msh-cuda = { path="../del-msh-cuda", optional = true }
 
 # for develop (optional)
 #del-dlpack = {path ="../../del-dlpack" } # this should not be written in the "del-msh/Cargo.toml" as there is controled by the features

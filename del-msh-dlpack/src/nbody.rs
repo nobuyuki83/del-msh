@@ -136,7 +136,7 @@ fn filter_bruteforce(
             let (kernel_name, model_param) = cuda_kernel(&model, radius, false);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::nbody",
-                del_msh_cuda_kernels::get("nbody").unwrap(),
+                del_msh_cuda::kernels::get("nbody").unwrap(),
                 kernel_name,
             )
             .unwrap();
@@ -299,7 +299,7 @@ fn filter_acceleration(
             let (kernel_name, model_param) = cuda_kernel(&model, radius, true);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::nbody",
-                del_msh_cuda_kernels::get("nbody").unwrap(),
+                del_msh_cuda::kernels::get("nbody").unwrap(),
                 kernel_name,
             )
             .unwrap();

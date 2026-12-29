@@ -1,6 +1,6 @@
 [package]
-name = "del-msh-cuda-kernels"
-description = "hogehoge"
+name = "del-msh-cuda"
+description = "CUDA implementation of the mesh operations in del-msh"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
@@ -9,7 +9,11 @@ build = "build.rs"
 include = ["src/**", "cuda/**", "build.rs"]
 
 [dependencies]
+# This must be the same source as the one in "del-dlpack" so that the CUDA types and the module cache are shared
+del-cudarc = { git = "https://github.com/nobuyuki83/del-cudarc.git" }
 
+[dev-dependencies]
+del-msh-cpu = { path = "../del-msh-cpu" }
 
 [build-dependencies]
 walkdir = "2.5.0"

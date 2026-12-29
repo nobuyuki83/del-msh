@@ -75,7 +75,7 @@ pub fn edgegrad_bwd(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edgegrad",
-                    del_msh_cuda_kernels::get("edgegrad").unwrap(),
+                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
                     "bwd_hedge",
                 )
                 .unwrap();
@@ -105,7 +105,7 @@ pub fn edgegrad_bwd(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edgegrad",
-                    del_msh_cuda_kernels::get("edgegrad").unwrap(),
+                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
                     "bwd_vedge",
                 )
                 .unwrap();
@@ -215,7 +215,7 @@ pub fn edgegrad_edge_gradient_and_type(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edgegrad",
-                    del_msh_cuda_kernels::get("edgegrad").unwrap(),
+                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
                     "hedge_gradient_and_type",
                 )
                 .unwrap();
@@ -246,7 +246,7 @@ pub fn edgegrad_edge_gradient_and_type(
             {
                 let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edgegrad",
-                    del_msh_cuda_kernels::get("edgegrad").unwrap(),
+                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
                     "vedge_gradient_and_type",
                 )
                 .unwrap();

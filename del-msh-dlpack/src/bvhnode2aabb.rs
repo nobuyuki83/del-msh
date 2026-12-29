@@ -80,7 +80,7 @@ pub fn bvhnode2aabb_update_aabb(
             //
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::bvhnode2aabb",
-                del_msh_cuda_kernels::get("bvhnode2aabb").unwrap(),
+                del_msh_cuda::kernels::get("bvhnode2aabb").unwrap(),
                 "from_trimesh3",
             )
             .unwrap();

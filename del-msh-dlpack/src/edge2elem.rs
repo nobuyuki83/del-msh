@@ -60,7 +60,7 @@ pub fn edge2elem_from_edge2vtx_of_tri2vtx_with_vtx2vtx(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::edge2elem",
-                del_msh_cuda_kernels::get("edge2elem").unwrap(),
+                del_msh_cuda::kernels::get("edge2elem").unwrap(),
                 "edge2elem_from_edge2vtx_of_tri2vtx",
             )
             .unwrap();

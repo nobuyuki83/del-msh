@@ -55,7 +55,7 @@ pub fn grid2_nearest_to_fixed_cell(
             cuda_check!(cu::cuInit(0)).unwrap();
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_cell = (img_w * img_h) as u32;
-            let fatbin = del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap();
+            let fatbin = del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap();
             let fn_init = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 fatbin,
@@ -179,7 +179,7 @@ pub fn grid2_smooth_gauss_seidel(
             use del_dlpack::del_cudarc;
             let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
-                del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap(),
+                del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap(),
                 "smooth_red_black_gauss_seidel",
             )
             .unwrap();
@@ -260,7 +260,7 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
             let num_vals = num_cell as usize * num_vdim as usize;
             let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
-                del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap(),
+                del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap(),
                 "smooth_gauss_seidel_with_radius",
             )
             .unwrap();

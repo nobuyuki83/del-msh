@@ -89,7 +89,7 @@ pub fn from_uniform_mesh(
         // let func = crate::load_get_function("uniform_mesh", "vtx2nelem").unwrap();
         let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::uniform_mesh",
-            del_msh_cuda_kernels::get("uniform_mesh").unwrap(),
+            del_msh_cuda::kernels::get("uniform_mesh").unwrap(),
             "vtx2nelem",
         )
         .unwrap();
@@ -122,7 +122,7 @@ pub fn from_uniform_mesh(
         // let func = crate::load_get_function("uniform_mesh", "fill_idx2elem").unwrap();
         let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::uniform_mesh",
-            del_msh_cuda_kernels::get("uniform_mesh").unwrap(),
+            del_msh_cuda::kernels::get("uniform_mesh").unwrap(),
             "fill_idx2elem",
         )
         .unwrap();

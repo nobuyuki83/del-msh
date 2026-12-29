@@ -68,7 +68,7 @@ pub fn differentiable_antialias_bwd(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::differentiable_rasterizer",
-                del_msh_cuda_kernels::get("differentiable_rasterizer").unwrap(),
+                del_msh_cuda::kernels::get("differentiable_rasterizer").unwrap(),
                 "antialias_bwd",
             )
             .unwrap();
@@ -153,7 +153,7 @@ pub fn differentiable_antialias_fwd(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::differentiable_rasterizer",
-                del_msh_cuda_kernels::get("differentiable_rasterizer").unwrap(),
+                del_msh_cuda::kernels::get("differentiable_rasterizer").unwrap(),
                 "antialias_fwd",
             )
             .unwrap();

@@ -57,7 +57,7 @@ pub fn pix2depth_update(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2depth",
-                del_msh_cuda_kernels::get("pix2depth").unwrap(),
+                del_msh_cuda::kernels::get("pix2depth").unwrap(),
                 "fwd",
             )
             .unwrap();
@@ -158,7 +158,7 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2depth",
-                del_msh_cuda_kernels::get("pix2depth").unwrap(),
+                del_msh_cuda::kernels::get("pix2depth").unwrap(),
                 "bwd_wrt_vtx2xyz",
             )
             .unwrap();

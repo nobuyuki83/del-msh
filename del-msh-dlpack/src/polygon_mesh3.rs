@@ -164,7 +164,7 @@ fn find_nearest(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polygon_mesh3",
-                del_msh_cuda_kernels::get("polygon_mesh3").unwrap(),
+                del_msh_cuda::kernels::get("polygon_mesh3").unwrap(),
                 kernel,
             )
             .map_err(PyRuntimeError::new_err)?;
@@ -253,7 +253,7 @@ fn polygon_mesh3_interpolate_values_at_points(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polygon_mesh3",
-                del_msh_cuda_kernels::get("polygon_mesh3").unwrap(),
+                del_msh_cuda::kernels::get("polygon_mesh3").unwrap(),
                 "interpolate_values_at_points",
             )
             .unwrap();

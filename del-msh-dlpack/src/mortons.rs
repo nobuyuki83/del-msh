@@ -56,7 +56,7 @@ fn mortons_vtx2morton_from_vtx2co(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::mortons",
-                del_msh_cuda_kernels::get("mortons").unwrap(),
+                del_msh_cuda::kernels::get("mortons").unwrap(),
                 "vtx2morton",
             )
             .unwrap();
@@ -126,7 +126,7 @@ fn mortons_make_bvhnodes_from_sorted_mortons(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::bvhnodes_morton",
-                del_msh_cuda_kernels::get("bvhnodes_morton").unwrap(),
+                del_msh_cuda::kernels::get("bvhnodes_morton").unwrap(),
                 "kernel_MortonCode_BVHTopology",
             )
             .unwrap();
