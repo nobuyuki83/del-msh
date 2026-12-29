@@ -63,10 +63,10 @@ pub fn edge2vtx_contour_for_triangle_mesh(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check, CuVec};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let edge2flag = CuVec::<u32>::alloc_zeros(num_edge as usize + 1, stream).unwrap();
             let transform_ndc2world = {
                 let slice =
@@ -78,13 +78,13 @@ pub fn edge2vtx_contour_for_triangle_mesh(
                 CuVec::from_slice(&inv).unwrap()
             };
             {
-                let func = del_cudarc_sys::cache_func::get_function_cached(
+                let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::edge2vtx",
                     del_msh_cuda_kernels::get("edge2vtx").unwrap(),
                     "edge2vtx_contour_set_flag",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_u32(num_edge as u32);
                 builder.arg_dptr(edge2flag.dptr);
                 builder.arg_data(&edge2vtx.data);
@@ -96,7 +96,7 @@ pub fn edge2vtx_contour_for_triangle_mesh(
                 builder
                     .launch_kernel(
                         func,
-                        del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                             num_edge as u32,
                             func,
                             0,
@@ -108,8 +108,7 @@ pub fn edge2vtx_contour_for_triangle_mesh(
             }
             let edge2vtx =
                 CuVec::<u32>::from_dptr(edge2vtx.data as cu::CUdeviceptr, num_edge as usize * 2);
-            let cedge2vtx =
-                del_cudarc_sys::array1d::compaction_u32(stream, &edge2flag, 2, &edge2vtx);
+            let cedge2vtx = del_cudarc::array1d::compaction_u32(stream, &edge2flag, 2, &edge2vtx);
             let num_cedge = cedge2vtx.n / 2;
             Ok(del_dlpack::make_capsule_from_cuvec(
                 py,
@@ -156,17 +155,17 @@ pub fn edge2vtx_from_vtx2vtx(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::edge2vtx",
                 del_msh_cuda_kernels::get("edge2vtx").unwrap(),
                 "edge2vtx_from_vtx2vtx",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_vtx as u32);
             builder.arg_data(&vtx2idx_offset.data);
             builder.arg_data(&idx2vtx.data);
@@ -174,7 +173,7 @@ pub fn edge2vtx_from_vtx2vtx(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_vtx as u32,
                         func,
                         0,

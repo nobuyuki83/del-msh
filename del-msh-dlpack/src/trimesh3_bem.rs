@@ -63,17 +63,17 @@ pub fn trimesh3_bem_eval_kelvinlet_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let function = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh::trimesh3_bem",
                 del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
                 "eval_kelvinlet_bruteforce",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_tri as u32);
             builder.arg_data(&tri2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -86,7 +86,7 @@ pub fn trimesh3_bem_eval_kelvinlet_bruteforce(
             builder
                 .launch_kernel(
                     function,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_wtx as u32,
                         function,
                         0,
@@ -157,22 +157,22 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check, CuVec};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_node = (num_tri * 2 - 1) as usize;
             // 17 floats per node (see `NUM_MOMENT` in trimesh3_bem.cu)
             let node2moment = CuVec::<f32>::alloc_zeros(num_node * 17, stream).unwrap();
             let node2flag = CuVec::<u32>::alloc_zeros(num_node, stream).unwrap();
             {
-                let function = del_cudarc_sys::cache_func::get_function_cached(
+                let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::trimesh3_bem",
                     del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
                     "kelvinlet_moments",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_u32(num_node as u32);
                 builder.arg_data(&node2tri_btree.data);
                 builder.arg_data(&tri2vtx.data);
@@ -183,7 +183,7 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
                 builder
                     .launch_kernel(
                         function,
-                        del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                             num_node as u32,
                             function,
                             0,
@@ -194,13 +194,13 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
                     .unwrap();
             }
             {
-                let function = del_cudarc_sys::cache_func::get_function_cached(
+                let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::trimesh3_bem",
                     del_msh_cuda_kernels::get("trimesh3_bem").unwrap(),
                     "eval_kelvinlet_barnes_hut",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_data(&tri2vtx.data);
                 builder.arg_data(&vtx2xyz.data);
                 builder.arg_data(&vtx2rhs.data);
@@ -215,7 +215,7 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
                 builder
                     .launch_kernel(
                         function,
-                        del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                             num_wtx as u32,
                             function,
                             0,

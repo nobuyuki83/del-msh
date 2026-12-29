@@ -152,7 +152,7 @@ fn find_nearest(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_dlpack::del_cudarc_sys::{self, cu, cuda_check};
+            use del_dlpack::del_cudarc::{self, cu, cuda_check};
             use pyo3::exceptions::{PyRuntimeError, PyValueError};
             // The BVH kernel uses one thread per query, the brute-force kernel one warp.
             let (kernel, queries_per_block) = if bvh.is_some() {
@@ -161,14 +161,14 @@ fn find_nearest(
                 ("find_nearest_bruteforce", 4)
             };
             cuda_check!(cu::cuInit(0)).map_err(PyRuntimeError::new_err)?;
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polygon_mesh3",
                 del_msh_cuda_kernels::get("polygon_mesh3").unwrap(),
                 kernel,
             )
             .map_err(PyRuntimeError::new_err)?;
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             for size in [num_wtx, num_elem, num_idx, num_vtx] {
                 builder.arg_u32(
                     u32::try_from(size)
@@ -185,7 +185,7 @@ fn find_nearest(
                 builder.arg_data(&nodes.data);
                 builder.arg_data(&boxes.data);
             }
-            let cfg = del_cudarc_sys::LaunchConfig {
+            let cfg = del_cudarc::LaunchConfig {
                 grid_dim: ((num_wtx as u32).div_ceil(queries_per_block), 1, 1),
                 block_dim: (128, 1, 1),
                 shared_mem_bytes: 0,
@@ -248,16 +248,16 @@ fn polygon_mesh3_interpolate_values_at_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_dlpack::del_cudarc_sys::{self, cu, cuda_check};
+            use del_dlpack::del_cudarc::{self, cu, cuda_check};
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::polygon_mesh3",
                 del_msh_cuda_kernels::get("polygon_mesh3").unwrap(),
                 "interpolate_values_at_points",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             let num_elem = (shape(elem2idx_offset, 0).unwrap() - 1).max(0);
             let sizes = [
                 num_wtx,
@@ -283,7 +283,7 @@ fn polygon_mesh3_interpolate_values_at_points(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_wtx as u32,
                         func,
                         0,

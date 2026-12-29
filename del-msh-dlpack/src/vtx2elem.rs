@@ -1,7 +1,7 @@
 #[cfg(feature = "cuda")]
-use del_cudarc_sys::{cu, CuVec, LaunchConfig};
+use del_cudarc::{cu, CuVec, LaunchConfig};
 #[cfg(feature = "cuda")]
-use del_dlpack::del_cudarc_sys;
+use del_dlpack::del_cudarc;
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, make_capsule_from_vec as capsule, pyo3, slice,
@@ -44,10 +44,10 @@ fn vtx2elem_from_uniform_mesh(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec};
+            use del_cudarc::{cu, cuda_check, CuVec};
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            use del_cudarc_sys::cu::CUdeviceptr;
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            use del_cudarc::cu::CUdeviceptr;
             let elem2vtx = CuVec::<u32>::new(
                 elem2vtx.data as CUdeviceptr,
                 (num_elem * num_node) as usize,
@@ -83,17 +83,17 @@ pub fn from_uniform_mesh(
     {
         /*
         let (func, _mdl) =
-            del_cudarc_sys::load_function_in_module(del_msh_cuda_kernel::UNIFORM_MESH, "vtx2nelem")
+            del_cudarc::load_function_in_module(del_msh_cuda_kernel::UNIFORM_MESH, "vtx2nelem")
                 .unwrap();
          */
         // let func = crate::load_get_function("uniform_mesh", "vtx2nelem").unwrap();
-        let func = del_cudarc_sys::cache_func::get_function_cached(
+        let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::uniform_mesh",
             del_msh_cuda_kernels::get("uniform_mesh").unwrap(),
             "vtx2nelem",
         )
         .unwrap();
-        let mut builder = del_cudarc_sys::Builder::new(stream);
+        let mut builder = del_cudarc::Builder::new(stream);
         builder.arg_u32(num_elem as u32);
         builder.arg_dptr(elem2vtx.dptr);
         builder.arg_u32(num_node as u32);
@@ -107,26 +107,26 @@ pub fn from_uniform_mesh(
             .unwrap();
     }
     let vtx2idx0 = CuVec::<u32>::with_capacity(vtx2valence.n).unwrap();
-    del_cudarc_sys::cumsum::exclusive_scan(stream, &vtx2valence, &vtx2idx0);
+    del_cudarc::cumsum::exclusive_scan(stream, &vtx2valence, &vtx2idx0);
     // dbg!(vtx2idx0.copy_to_host());
     let num_idx = vtx2idx0.last().unwrap();
     let idx2elem: CuVec<u32> = CuVec::with_capacity(num_idx as usize).unwrap();
     {
         /*
-        let (func, _mdl) = del_cudarc_sys::load_function_in_module(
+        let (func, _mdl) = del_cudarc::load_function_in_module(
             del_msh_cuda_kernel::UNIFORM_MESH,
             "fill_idx2elem",
         )
         .unwrap();
          */
         // let func = crate::load_get_function("uniform_mesh", "fill_idx2elem").unwrap();
-        let func = del_cudarc_sys::cache_func::get_function_cached(
+        let func = del_cudarc::cache_func::get_function_cached(
             "del_msh::uniform_mesh",
             del_msh_cuda_kernels::get("uniform_mesh").unwrap(),
             "fill_idx2elem",
         )
         .unwrap();
-        let mut builder = del_cudarc_sys::Builder::new(stream);
+        let mut builder = del_cudarc::Builder::new(stream);
         builder.arg_u32(num_elem as u32);
         builder.arg_dptr(elem2vtx.dptr);
         builder.arg_u32(num_node as u32);
@@ -141,7 +141,7 @@ pub fn from_uniform_mesh(
             .unwrap();
     }
     // dbg!(vtx2idx0.copy_to_host());
-    let vtx2idx = del_cudarc_sys::array1d::shift_array_right(stream, &vtx2idx0);
-    del_cudarc_sys::offset_array::sort(stream, &vtx2idx, &idx2elem);
+    let vtx2idx = del_cudarc::array1d::shift_array_right(stream, &vtx2idx0);
+    del_cudarc::offset_array::sort(stream, &vtx2idx, &idx2elem);
     (vtx2idx, idx2elem)
 }

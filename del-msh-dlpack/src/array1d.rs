@@ -43,23 +43,17 @@ pub fn array1d_permute(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let old2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                old2val.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            let new2old = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                new2old.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            let new2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                new2val.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            del_cudarc_sys::array1d::permute(stream, &new2val, &new2old, &old2val);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let old2val =
+                del_cudarc::CuVec::<u32>::from_dptr(old2val.data as cu::CUdeviceptr, n as usize);
+            let new2old =
+                del_cudarc::CuVec::<u32>::from_dptr(new2old.data as cu::CUdeviceptr, n as usize);
+            let new2val =
+                del_cudarc::CuVec::<u32>::from_dptr(new2val.data as cu::CUdeviceptr, n as usize);
+            del_cudarc::array1d::permute(stream, &new2val, &new2old, &old2val);
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -125,25 +119,21 @@ pub fn array1d_argsort(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             //
-            let jdx2idx = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                jdx2idx.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            del_cudarc_sys::array1d::set_consecutive_sequence(stream, &jdx2idx);
-            let idx2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                idx2val.data as cu::CUdeviceptr,
-                n as usize,
-            );
+            let jdx2idx =
+                del_cudarc::CuVec::<u32>::from_dptr(jdx2idx.data as cu::CUdeviceptr, n as usize);
+            del_cudarc::array1d::set_consecutive_sequence(stream, &jdx2idx);
+            let idx2val =
+                del_cudarc::CuVec::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
             /*
-            del_cudarc_sys::sort_by_key_u32::radix_sort_by_key_u32(stream, &idx2val, &jdx2idx)
+            del_cudarc::sort_by_key_u32::radix_sort_by_key_u32(stream, &idx2val, &jdx2idx)
                 .unwrap();
              */
-            del_cudarc_sys::sort_by_key_thrust::sort_u32_by_u32_key(stream, &idx2val, &jdx2idx)
+            del_cudarc::sort_by_key_thrust::sort_u32_by_u32_key(stream, &idx2val, &jdx2idx)
                 .unwrap();
         }
         _ => {
@@ -172,15 +162,13 @@ pub fn array1d_has_duplicate_sorted_array(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let idx2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                idx2val.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            del_cudarc_sys::sorted_array1d::has_duplicates(stream, &idx2val)
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let idx2val =
+                del_cudarc::CuVec::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
+            del_cudarc::sorted_array1d::has_duplicates(stream, &idx2val)
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -216,19 +204,15 @@ pub fn array1d_unique_for_sorted_array(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let idx2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                idx2val.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            let idx2jdx = del_cudarc_sys::CuVec::<u32>::from_dptr(
-                idx2jdx.data as cu::CUdeviceptr,
-                n as usize,
-            );
-            del_cudarc_sys::sorted_array1d::unique(stream, &idx2val, &idx2jdx);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let idx2val =
+                del_cudarc::CuVec::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
+            let idx2jdx =
+                del_cudarc::CuVec::<u32>::from_dptr(idx2jdx.data as cu::CUdeviceptr, n as usize);
+            del_cudarc::sorted_array1d::unique(stream, &idx2val, &idx2jdx);
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -277,28 +261,28 @@ pub fn array1d_unique_jdx2val_jdx2idx(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let idx2jdx = del_cudarc_sys::CuVec::<u32>::from_dptr(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let idx2jdx = del_cudarc::CuVec::<u32>::from_dptr(
                 idx2jdx.data as cu::CUdeviceptr,
                 num_idx as usize,
             );
-            let jdx2idx_offset = del_cudarc_sys::CuVec::<u32>::from_dptr(
+            let jdx2idx_offset = del_cudarc::CuVec::<u32>::from_dptr(
                 jdx2idx_offset.data as cu::CUdeviceptr,
                 num_jdx as usize + 1,
             );
-            del_cudarc_sys::offset_array::inverse_map(stream, &idx2jdx, &jdx2idx_offset);
-            let idx2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
+            del_cudarc::offset_array::inverse_map(stream, &idx2jdx, &jdx2idx_offset);
+            let idx2val = del_cudarc::CuVec::<u32>::from_dptr(
                 idx2val.data as cu::CUdeviceptr,
                 num_idx as usize,
             );
-            let jdx2val = del_cudarc_sys::CuVec::<u32>::from_dptr(
+            let jdx2val = del_cudarc::CuVec::<u32>::from_dptr(
                 jdx2val.data as cu::CUdeviceptr,
                 num_jdx as usize,
             );
-            del_cudarc_sys::array1d::permute(stream, &jdx2val, &jdx2idx_offset, &idx2val);
+            del_cudarc::array1d::permute(stream, &jdx2val, &jdx2idx_offset, &idx2val);
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

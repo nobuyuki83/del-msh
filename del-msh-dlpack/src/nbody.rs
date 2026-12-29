@@ -1,7 +1,7 @@
 #[cfg(feature = "cuda")]
-use del_cudarc_sys::{cu::CUdeviceptr, CuVec};
+use del_cudarc::{cu::CUdeviceptr, CuVec};
 #[cfg(feature = "cuda")]
-use del_dlpack::del_cudarc_sys;
+use del_dlpack::del_cudarc;
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -83,7 +83,7 @@ fn cuda_kernel(model: &NBodyModel, radius: PyRadius, is_acceleration: bool) -> (
 
 /// the radius is passed to the kernel as `float` (fixed) or `const float*` (per vertex)
 #[cfg(feature = "cuda")]
-fn arg_radius(builder: &mut del_cudarc_sys::Builder, radius: &PyRadius) {
+fn arg_radius(builder: &mut del_cudarc::Builder, radius: &PyRadius) {
     match radius {
         PyRadius::Fixed(rad) => builder.arg_f32(*rad),
         PyRadius::PerVertex(vtx2rad) => builder.arg_data(&vtx2rad.data),
@@ -130,17 +130,17 @@ fn filter_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
+            use del_cudarc::{cu, cuda_check};
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let (kernel_name, model_param) = cuda_kernel(&model, radius, false);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::nbody",
                 del_msh_cuda_kernels::get("nbody").unwrap(),
                 kernel_name,
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_wtx as u32);
             builder.arg_data(&wtx2co.data);
             builder.arg_data(&wtx2lhs.data);
@@ -152,7 +152,7 @@ fn filter_bruteforce(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_wtx as u32,
                         func,
                         0,
@@ -286,9 +286,9 @@ fn filter_acceleration(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
+            use del_cudarc::{cu, cuda_check};
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let transform_unit2world = {
                 let a = CuVec::<f32>::new(transform_world2unit.data as CUdeviceptr, 16, false);
                 let a = a.copy_to_host().unwrap();
@@ -297,13 +297,13 @@ fn filter_acceleration(
                 CuVec::from_slice(b.as_slice()).unwrap()
             };
             let (kernel_name, model_param) = cuda_kernel(&model, radius, true);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::nbody",
                 del_msh_cuda_kernels::get("nbody").unwrap(),
                 kernel_name,
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_wtx as u32);
             builder.arg_data(&wtx2co.data);
             builder.arg_data(&wtx2lhs.data);
@@ -326,7 +326,7 @@ fn filter_acceleration(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_wtx as u32,
                         func,
                         0,

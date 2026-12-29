@@ -46,17 +46,17 @@ pub fn trimesh3_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let function = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh::trimesh3",
                 del_msh_cuda_kernels::get("trimesh3").unwrap(),
                 "tri2normal",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_tri as u32);
             builder.arg_data(&tri2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -64,7 +64,7 @@ pub fn trimesh3_tri2normal(
             builder
                 .launch_kernel(
                     function,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_tri as u32,
                         function,
                         0,
@@ -117,10 +117,10 @@ pub fn trimesh3_bwd_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             {
                 let dptr: cu::CUdeviceptr = dw_vtx2xyz.data as cu::CUdeviceptr;
                 cuda_check!(cu::cuMemsetD32Async(
@@ -133,13 +133,13 @@ pub fn trimesh3_bwd_tri2normal(
                 cuda_check!(cu::cuStreamSynchronize(stream)).unwrap();
             }
             {
-                let function = del_cudarc_sys::cache_func::get_function_cached(
+                let function = del_cudarc::cache_func::get_function_cached(
                     "del_msh::trimesh3",
                     del_msh_cuda_kernels::get("trimesh3").unwrap(),
                     "bwd_tri2normal",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_u32(num_tri as u32);
                 builder.arg_data(&tri2vtx.data);
                 builder.arg_data(&vtx2xyz.data);
@@ -148,7 +148,7 @@ pub fn trimesh3_bwd_tri2normal(
                 builder
                     .launch_kernel(
                         function,
-                        del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                             num_tri as u32,
                             function,
                             0,

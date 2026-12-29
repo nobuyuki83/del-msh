@@ -50,45 +50,44 @@ pub fn grid2_nearest_to_fixed_cell(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check, CuVec};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_cell = (img_w * img_h) as u32;
             let fatbin = del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap();
-            let fn_init = del_cudarc_sys::cache_func::get_function_cached(
+            let fn_init = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 fatbin,
                 "nearest_to_fixed_cell_initialize",
             )
             .unwrap();
-            let fn_jfa = del_cudarc_sys::cache_func::get_function_cached(
+            let fn_jfa = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 fatbin,
                 "nearest_to_fixed_cell_jump_flood",
             )
             .unwrap();
-            let fn_dist = del_cudarc_sys::cache_func::get_function_cached(
+            let fn_dist = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 fatbin,
                 "nearest_to_fixed_cell_compute_distance",
             )
             .unwrap();
-            let cfg_init = del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+            let cfg_init = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                 num_cell, fn_init, 0, 0,
             )
             .unwrap();
-            let cfg_jfa = del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_cell, fn_jfa, 0, 0,
-            )
-            .unwrap();
-            let cfg_dist = del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+            let cfg_jfa =
+                del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(num_cell, fn_jfa, 0, 0)
+                    .unwrap();
+            let cfg_dist = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                 num_cell, fn_dist, 0, 0,
             )
             .unwrap();
             // Initialize cell2nearest from cell2isfixed
             {
-                let mut b = del_cudarc_sys::Builder::new(stream);
+                let mut b = del_cudarc::Builder::new(stream);
                 b.arg_u32(img_w as u32);
                 b.arg_u32(img_h as u32);
                 b.arg_data(&cell2isfixed.data);
@@ -108,7 +107,7 @@ pub fn grid2_nearest_to_fixed_cell(
             }
             while step >= 1 {
                 {
-                    let mut b = del_cudarc_sys::Builder::new(stream);
+                    let mut b = del_cudarc::Builder::new(stream);
                     b.arg_u32(img_w as u32);
                     b.arg_u32(img_h as u32);
                     b.arg_dptr(src_dptr);
@@ -121,12 +120,11 @@ pub fn grid2_nearest_to_fixed_cell(
             }
             // If the final result ended up in the temp buffer, copy it to cell2nearest
             if src_dptr != cell_dptr {
-                del_cudarc_sys::memcpy_d2d_32(cell_dptr, src_dptr, num_cell as usize, stream)
-                    .unwrap();
+                del_cudarc::memcpy_d2d_32(cell_dptr, src_dptr, num_cell as usize, stream).unwrap();
             }
             // Compute Euclidean distances from nearest indices
             {
-                let mut b = del_cudarc_sys::Builder::new(stream);
+                let mut b = del_cudarc::Builder::new(stream);
                 b.arg_u32(img_w as u32);
                 b.arg_u32(img_h as u32);
                 b.arg_data(&cell2nearest.data);
@@ -177,20 +175,20 @@ pub fn grid2_smooth_gauss_seidel(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
-            let function = del_cudarc_sys::cache_func::get_function_cached(
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
+            let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap(),
                 "smooth_red_black_gauss_seidel",
             )
             .unwrap();
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_cell = (img_w * img_h) as u32;
             for i_iter in 0..num_iter * 2 {
                 // Two passes per iteration: red (color=0) then black (color=1)
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_u32(img_w as u32);
                 builder.arg_u32(img_h as u32);
                 builder.arg_data(&cell2isfix.data);
@@ -200,7 +198,7 @@ pub fn grid2_smooth_gauss_seidel(
                 builder
                     .launch_kernel(
                         function,
-                        del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                             num_cell, function, 0, 0,
                         )
                         .unwrap(),
@@ -254,13 +252,13 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check, CuVec};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_cell = (img_w * img_h) as u32;
             let num_vals = num_cell as usize * num_vdim as usize;
-            let function = del_cudarc_sys::cache_func::get_function_cached(
+            let function = del_cudarc::cache_func::get_function_cached(
                 "del_msh__grid2_partially_fixed",
                 del_msh_cuda_kernels::get("grid2_partially_fixed").unwrap(),
                 "smooth_gauss_seidel_with_radius",
@@ -269,7 +267,7 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
             // Temp buffer acts as the write target (Jacobi ping-pong)
             let tmp = CuVec::<f32>::with_capacity(num_vals).unwrap();
             {
-                let mut b = del_cudarc_sys::Builder::new(stream);
+                let mut b = del_cudarc::Builder::new(stream);
                 b.arg_u32(img_w as u32);
                 b.arg_u32(img_h as u32);
                 b.arg_data(&cell2isfixed.data);
@@ -280,7 +278,7 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
                 b.arg_dptr(tmp.dptr); // pos (write)
                 b.launch_kernel(
                     function,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_cell, function, 0, 0,
                     )
                     .unwrap(),
@@ -288,13 +286,8 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
                 .unwrap();
             }
             // Copy result back to cell2val in-place
-            del_cudarc_sys::memcpy_d2d_32(
-                cell2val.data as cu::CUdeviceptr,
-                tmp.dptr,
-                num_vals,
-                stream,
-            )
-            .unwrap();
+            del_cudarc::memcpy_d2d_32(cell2val.data as cu::CUdeviceptr, tmp.dptr, num_vals, stream)
+                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

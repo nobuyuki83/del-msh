@@ -62,17 +62,17 @@ pub fn differentiable_antialias_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::differentiable_rasterizer",
                 del_msh_cuda_kernels::get("differentiable_rasterizer").unwrap(),
                 "antialias_bwd",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_cedge as u32);
             builder.arg_data(&cedge2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -87,7 +87,7 @@ pub fn differentiable_antialias_bwd(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig {
+                    del_cudarc::LaunchConfig {
                         grid_dim: ((num_cedge as u32).div_ceil(NUM_THREADS_BWD), 1, 1),
                         block_dim: (NUM_THREADS_BWD, 1, 1),
                         shared_mem_bytes: 0,
@@ -147,17 +147,17 @@ pub fn differentiable_antialias_fwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::differentiable_rasterizer",
                 del_msh_cuda_kernels::get("differentiable_rasterizer").unwrap(),
                 "antialias_fwd",
             )
             .unwrap();
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_u32(num_cedge as u32);
             builder.arg_data(&cedge2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -171,7 +171,7 @@ pub fn differentiable_antialias_fwd(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig {
+                    del_cudarc::LaunchConfig {
                         grid_dim: ((num_cedge as u32).div_ceil(NUM_THREADS_FWD), 1, 1),
                         block_dim: (NUM_THREADS_FWD, 1, 1),
                         shared_mem_bytes: 0,

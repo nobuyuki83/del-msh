@@ -59,19 +59,19 @@ pub fn pix2tri_by_raycast(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             //
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
                 del_msh_cuda_kernels::get("pix2tri").unwrap(),
                 "pix2tri_from_raycast",
             )
             .unwrap();
             let num_pix = (img_shape[0] * img_shape[1]) as usize;
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_data(&pix2tri.data);
             builder.arg_u32(num_tri as u32);
             builder.arg_data(&tri2vtx.data);
@@ -84,7 +84,7 @@ pub fn pix2tri_by_raycast(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_pix as u32,
                         func,
                         0,
@@ -143,22 +143,22 @@ pub fn pix2tri_by_rasterization(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check, CuVec, LaunchConfig};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check, CuVec, LaunchConfig};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
             let num_pix = img_w * img_h;
             // Temporary device buffer: packed (orderable_depth << 32) | tri_id.
             let pix2packed = CuVec::<u64>::with_capacity(num_pix as usize).unwrap();
             // Kernel 1: fill with background sentinel (orderable(-inf) | UINT32_MAX).
             {
-                let func = del_cudarc_sys::cache_func::get_function_cached(
+                let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
                     del_msh_cuda_kernels::get("pix2tri").unwrap(),
                     "pix2packed_init",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_dptr(pix2packed.dptr);
                 builder.arg_u32(num_pix as u32);
                 builder
@@ -171,13 +171,13 @@ pub fn pix2tri_by_rasterization(
             }
             // Kernel 2: rasterize triangles into pix2packed using atomicMax.
             {
-                let func = del_cudarc_sys::cache_func::get_function_cached(
+                let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
                     del_msh_cuda_kernels::get("pix2tri").unwrap(),
                     "pix2tri_from_rasterization",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_dptr(pix2packed.dptr);
                 builder.arg_u32(num_tri as u32);
                 builder.arg_data(&tri2vtx.data);
@@ -200,13 +200,13 @@ pub fn pix2tri_by_rasterization(
             }
             // Kernel 3: unpack pix2packed Ã¢â€ â€™ pix2tri, pix2depth.
             {
-                let func = del_cudarc_sys::cache_func::get_function_cached(
+                let func = del_cudarc::cache_func::get_function_cached(
                     "del_msh::pix2tri",
                     del_msh_cuda_kernels::get("pix2tri").unwrap(),
                     "pix2tri_unpack",
                 )
                 .unwrap();
-                let mut builder = del_cudarc_sys::Builder::new(stream);
+                let mut builder = del_cudarc::Builder::new(stream);
                 builder.arg_data(&pix2tri.data);
                 builder.arg_data(&pix2depth.data);
                 builder.arg_dptr(pix2packed.dptr);
@@ -276,18 +276,18 @@ pub fn pix2tri_interpolate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
                 del_msh_cuda_kernels::get("pix2tri").unwrap(),
                 "interpolate",
             )
             .unwrap();
             let num_pix = (img_h * img_w) as usize;
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_data(&pix2tri.data);
             builder.arg_data(&tri2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -300,7 +300,7 @@ pub fn pix2tri_interpolate(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_pix as u32,
                         func,
                         0,
@@ -376,18 +376,18 @@ pub fn pix2tri_interpolate_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc_sys::{cu, cuda_check};
-            use del_dlpack::del_cudarc_sys;
+            use del_cudarc::{cu, cuda_check};
+            use del_dlpack::del_cudarc;
             cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc_sys::stream_from_u64(stream_ptr);
-            let func = del_cudarc_sys::cache_func::get_function_cached(
+            let stream = del_cudarc::stream_from_u64(stream_ptr);
+            let func = del_cudarc::cache_func::get_function_cached(
                 "del_msh::pix2tri",
                 del_msh_cuda_kernels::get("pix2tri").unwrap(),
                 "interpolate_bwd",
             )
             .unwrap();
             let num_pix = (img_h * img_w) as usize;
-            let mut builder = del_cudarc_sys::Builder::new(stream);
+            let mut builder = del_cudarc::Builder::new(stream);
             builder.arg_data(&pix2tri.data);
             builder.arg_data(&tri2vtx.data);
             builder.arg_data(&vtx2xyz.data);
@@ -402,7 +402,7 @@ pub fn pix2tri_interpolate_bwd(
             builder
                 .launch_kernel(
                     func,
-                    del_cudarc_sys::LaunchConfig::from_num_thread_for_max_occupancy(
+                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
                         num_pix as u32,
                         func,
                         0,

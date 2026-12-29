@@ -9,7 +9,6 @@ crate-type = ["cdylib"]
 
 [features]
 cuda = [
-    "dep:del-cudarc-kernels",
     "dep:del-msh-cuda-kernels",
     "del-dlpack/cuda"
 ]
@@ -25,12 +24,7 @@ del-geo-core.workspace = true
 del-msh-cuda-kernels = { path="../del-msh-cuda-kernels", optional = true }
 
 # for develop (optional)
-#del-cudarc-kernels = { path = "../../del-cudarc/del-cudarc-kernels", optional = true}
 #del-dlpack = {path ="../../del-dlpack" } # this should not be written in the "del-msh/Cargo.toml" as there is controled by the features
 
 # for push (optional)
-del-cudarc-kernels = {git = "https://github.com/nobuyuki83/del-cudarc.git", optional = true}
 del-dlpack = {git="https://github.com/nobuyuki83/del-dlpack"}
-
-# not using
-#del-cudarc-safe = {git = "https://github.com/nobuyuki83/del-cudarc.git", optional = true}
