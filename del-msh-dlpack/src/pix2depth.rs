@@ -51,50 +51,17 @@ pub fn pix2depth_update(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::pix2depth",
-                del_msh_cuda::kernels::get("pix2depth").unwrap(),
-                "fwd",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2depth::pix2depth_from_pix2tri(
+                stream(stream_ptr),
+                &cuvec(pix2depth),
+                &cuvec(pix2tri),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                (img_shape[0] as usize, img_shape[1] as usize),
+                &cuvec(transform_ndc2world),
             )
             .unwrap();
-            let transform_world2ndc = {
-                let transform_ndc2world = del_cudarc::CuVec::<f32>::from_dptr(
-                    transform_ndc2world.data as del_cudarc::cu::CUdeviceptr,
-                    16,
-                );
-                let transform_ndc2world = transform_ndc2world.copy_to_host().unwrap();
-                let ndc2world = arrayref::array_ref![&transform_ndc2world, 0, 16];
-                del_geo_core::mat4_col_major::try_inverse_with_pivot(ndc2world).unwrap()
-            };
-            let transform_world2ndc =
-                del_cudarc::CuVec::<f32>::from_slice(&transform_world2ndc).unwrap();
-            let num_pix = (img_shape[0] * img_shape[1]) as usize;
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&pix2depth.data);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_u32(num_tri as u32);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_u32(img_shape[0] as u32);
-            builder.arg_u32(img_shape[1] as u32);
-            builder.arg_data(&transform_ndc2world.data);
-            builder.arg_dptr(transform_world2ndc.dptr);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_pix as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()
@@ -152,50 +119,18 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::pix2depth",
-                del_msh_cuda::kernels::get("pix2depth").unwrap(),
-                "bwd_wrt_vtx2xyz",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2depth::bwd_wrt_vtx2xyz(
+                stream(stream_ptr),
+                &cuvec(pix2tri),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(dldw_pix2depth),
+                &cuvec(transform_ndc2world),
+                (img_shape[0] as usize, img_shape[1] as usize),
+                &cuvec(dldw_vtx2xyz),
             )
             .unwrap();
-            let transform_world2ndc = {
-                let transform_ndc2world = del_cudarc::CuVec::<f32>::from_dptr(
-                    transform_ndc2world.data as del_cudarc::cu::CUdeviceptr,
-                    16,
-                );
-                let transform_ndc2world = transform_ndc2world.copy_to_host().unwrap();
-                let ndc2world = arrayref::array_ref![&transform_ndc2world, 0, 16];
-                del_geo_core::mat4_col_major::try_inverse_with_pivot(ndc2world).unwrap()
-            };
-            let transform_world2ndc =
-                del_cudarc::CuVec::<f32>::from_slice(&transform_world2ndc).unwrap();
-            let num_pix = (img_shape[0] * img_shape[1]) as usize;
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&dldw_vtx2xyz.data);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&dldw_pix2depth.data);
-            builder.arg_u32(img_shape[0] as u32);
-            builder.arg_u32(img_shape[1] as u32);
-            builder.arg_data(&transform_ndc2world.data);
-            builder.arg_dptr(transform_world2ndc.dptr);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_pix as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()

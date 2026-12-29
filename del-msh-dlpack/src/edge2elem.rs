@@ -54,35 +54,16 @@ pub fn edge2elem_from_edge2vtx_of_tri2vtx_with_vtx2vtx(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::edge2elem",
-                del_msh_cuda::kernels::get("edge2elem").unwrap(),
-                "edge2elem_from_edge2vtx_of_tri2vtx",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::edge2elem::from_edge2vtx_of_tri2vtx_with_vtx2vtx(
+                stream(stream_ptr),
+                &cuvec(edge2vtx),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2idx_offset),
+                &cuvec(idx2vtx),
+                &cuvec(edge2tri),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_edge as u32);
-            builder.arg_data(&edge2vtx.data);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&edge2tri.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_edge as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {}
     }

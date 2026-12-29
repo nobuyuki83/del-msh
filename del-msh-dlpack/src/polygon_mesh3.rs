@@ -152,47 +152,31 @@ fn find_nearest(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_dlpack::del_cudarc::{self, cu, cuda_check};
-            use pyo3::exceptions::{PyRuntimeError, PyValueError};
-            // The BVH kernel uses one thread per query, the brute-force kernel one warp.
-            let (kernel, queries_per_block) = if bvh.is_some() {
-                ("find_nearest_with_bvh", 128)
-            } else {
-                ("find_nearest_bruteforce", 4)
-            };
-            cuda_check!(cu::cuInit(0)).map_err(PyRuntimeError::new_err)?;
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::polygon_mesh3",
-                del_msh_cuda::kernels::get("polygon_mesh3").unwrap(),
-                kernel,
-            )
-            .map_err(PyRuntimeError::new_err)?;
-            let mut builder = del_cudarc::Builder::new(stream);
-            for size in [num_wtx, num_elem, num_idx, num_vtx] {
-                builder.arg_u32(
-                    u32::try_from(size)
-                        .map_err(|_| PyValueError::new_err("invalid mesh or query size"))?,
-                );
-            }
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&wtx2xyz.data);
-            builder.arg_data(&wtx2elem.data);
-            builder.arg_data(&wtx2uv.data);
+            use crate::cuda::{cuvec, stream};
             if let Some((nodes, boxes)) = bvh {
-                builder.arg_data(&nodes.data);
-                builder.arg_data(&boxes.data);
+                del_msh_cuda::polygon_mesh3::find_nearest_with_bvh(
+                    stream(stream_ptr),
+                    &cuvec(elem2idx_offset),
+                    &cuvec(idx2vtx),
+                    &cuvec(vtx2xyz),
+                    &cuvec(wtx2xyz),
+                    &cuvec(nodes),
+                    &cuvec(boxes),
+                    &cuvec(wtx2elem),
+                    &cuvec(wtx2uv),
+                )
+            } else {
+                del_msh_cuda::polygon_mesh3::find_nearest_bruteforce(
+                    stream(stream_ptr),
+                    &cuvec(elem2idx_offset),
+                    &cuvec(idx2vtx),
+                    &cuvec(vtx2xyz),
+                    &cuvec(wtx2xyz),
+                    &cuvec(wtx2elem),
+                    &cuvec(wtx2uv),
+                )
             }
-            let cfg = del_cudarc::LaunchConfig {
-                grid_dim: ((num_wtx as u32).div_ceil(queries_per_block), 1, 1),
-                block_dim: (128, 1, 1),
-                shared_mem_bytes: 0,
-            };
-            builder
-                .launch_kernel(func, cfg)
-                .map_err(PyRuntimeError::new_err)
+            .map_err(pyo3::exceptions::PyRuntimeError::new_err)
         }
         _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "GPU not supported (compile with --features cuda)",
@@ -248,50 +232,18 @@ fn polygon_mesh3_interpolate_values_at_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_dlpack::del_cudarc::{self, cu, cuda_check};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::polygon_mesh3",
-                del_msh_cuda::kernels::get("polygon_mesh3").unwrap(),
-                "interpolate_values_at_points",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::polygon_mesh3::interpolate_values_at_points(
+                stream(stream_ptr),
+                &cuvec(elem2idx_offset),
+                &cuvec(idx2vtx),
+                &cuvec(vtx2value),
+                &cuvec(wtx2elem),
+                &cuvec(wtx2uv),
+                dim as usize,
+                &cuvec(wtx2value),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            let num_elem = (shape(elem2idx_offset, 0).unwrap() - 1).max(0);
-            let sizes = [
-                num_wtx,
-                num_elem,
-                shape(idx2vtx, 0).unwrap(),
-                shape(vtx2value, 0).unwrap(),
-                dim,
-            ];
-            // arg_u32 stores pointers into vec_u32. Keep them stable until launch.
-            builder.vec_u32.reserve(sizes.len());
-            for size in sizes {
-                builder.arg_u32(
-                    u32::try_from(size)
-                        .map_err(|_| PyValueError::new_err("tensor size exceeds uint32"))?,
-                );
-            }
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2value.data);
-            builder.arg_data(&wtx2elem.data);
-            builder.arg_data(&wtx2uv.data);
-            builder.arg_data(&wtx2value.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_wtx as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

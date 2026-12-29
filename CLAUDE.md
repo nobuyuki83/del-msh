@@ -50,7 +50,7 @@ Tests of `del-msh-cpu` write files directly in `target/out_del_msh_cpu/` with th
 When asked to commit, follow these steps in order:
 
 1. Check if there is no local external dependency specified by path outside this workspace.
-   - For `del-geo` (`del-geo-core` in the workspace `Cargo.toml`, `del-geo-cpp-headers` in `del-msh-cuda/Cargo.toml`):
+   - For `del-geo` (`del-geo-core` in the workspace `Cargo.toml`, `del-geo-core` and `del-geo-cpp-headers` in `del-msh-cuda/Cargo.toml`):
      do not bump or release `del-geo`. Instead, push `del-geo` first, then switch the path dependency to the
      git dependency of the "for GitHub push" section (e.g., `del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.43"}`),
      run `cargo update -p "git+https://github.com/nobuyuki83/del-geo.git#del-geo-core@<version>"`, and

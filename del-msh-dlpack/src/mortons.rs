@@ -50,34 +50,15 @@ fn mortons_vtx2morton_from_vtx2co(
         },
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::mortons",
-                del_msh_cuda::kernels::get("mortons").unwrap(),
-                "vtx2morton",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::mortons::vtx2morton_from_vtx2co(
+                stream(stream_ptr),
+                num_dim as usize,
+                &cuvec(vtx2co),
+                &cuvec(transform_co2unit),
+                &cuvec(vtx2morton),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_vtx as u32);
-            builder.arg_data(&vtx2co.data);
-            builder.arg_u32(num_dim as u32);
-            builder.arg_data(&transform_co2unit.data);
-            builder.arg_data(&vtx2morton.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_vtx as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -120,32 +101,14 @@ fn mortons_make_bvhnodes_from_sorted_mortons(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::bvhnodes_morton",
-                del_msh_cuda::kernels::get("bvhnodes_morton").unwrap(),
-                "kernel_MortonCode_BVHTopology",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::bvhnodes_morton::update_bvhnodes(
+                stream(stream_ptr),
+                &cuvec(node2obj_btree),
+                &cuvec(idx2obj),
+                &cuvec(idx2morton),
             )
             .unwrap();
-            {
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(n as u32);
-                builder.arg_dptr(node2obj_btree.data as cu::CUdeviceptr);
-                builder.arg_dptr(idx2morton.data as cu::CUdeviceptr);
-                builder.arg_dptr(idx2obj.data as cu::CUdeviceptr);
-                builder
-                    .launch_kernel(
-                        func,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            n as u32, func, 0, 0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-            }
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

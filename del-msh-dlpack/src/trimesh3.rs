@@ -46,17 +46,14 @@ pub fn trimesh3_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let tri2vtx =
-                CuVec::<[u32; 3]>::from_dptr(tri2vtx.data as cu::CUdeviceptr, num_tri as usize);
-            let vtx2xyz =
-                CuVec::<[f32; 3]>::from_dptr(vtx2xyz.data as cu::CUdeviceptr, num_vtx as usize);
-            let tri2nrm =
-                CuVec::<[f32; 3]>::from_dptr(tri2nrm.data as cu::CUdeviceptr, num_tri as usize);
-            del_msh_cuda::trimesh3::tri2normal(stream, &tri2vtx, &vtx2xyz, &tri2nrm).unwrap();
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::trimesh3::tri2normal(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(tri2nrm),
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -101,47 +98,15 @@ pub fn trimesh3_bwd_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            {
-                let dptr: cu::CUdeviceptr = dw_vtx2xyz.data as cu::CUdeviceptr;
-                cuda_check!(cu::cuMemsetD32Async(
-                    dptr,
-                    0,
-                    (num_vtx * 3) as usize,
-                    stream
-                ))
-                .unwrap();
-                cuda_check!(cu::cuStreamSynchronize(stream)).unwrap();
-            }
-            {
-                let function = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::trimesh3",
-                    del_msh_cuda::kernels::get("trimesh3").unwrap(),
-                    "bwd_tri2normal",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(num_tri as u32);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&dw_tri2nrm.data);
-                builder.arg_data(&dw_vtx2xyz.data);
-                builder
-                    .launch_kernel(
-                        function,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            num_tri as u32,
-                            function,
-                            0,
-                            0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-            }
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::trimesh3::bwd_tri2normal(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(dw_tri2nrm),
+                &cuvec(dw_vtx2xyz),
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

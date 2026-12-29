@@ -11,9 +11,12 @@ include = ["src/**", "cuda/**", "build.rs"]
 [dependencies]
 # This must be the same source as the one in "del-dlpack" so that the CUDA types and the module cache are shared
 del-cudarc = { git = "https://github.com/nobuyuki83/del-cudarc.git" }
+del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.44" }
+del-msh-cpu = { path = "../del-msh-cpu" }
 
 [dev-dependencies]
-del-msh-cpu = { path = "../del-msh-cpu" }
+rand = "0.10.1"
+rand_chacha = "0.10.0"
 
 [build-dependencies]
 walkdir = "2.5.0"

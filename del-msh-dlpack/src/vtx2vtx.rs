@@ -5,11 +5,6 @@ use del_dlpack::{
 };
 use pyo3::{types::PyModule, Bound, PyAny, PyResult, Python};
 
-#[cfg(feature = "cuda")]
-use del_cudarc::{cu, CuVec, LaunchConfig};
-#[cfg(feature = "cuda")]
-use del_dlpack::del_cudarc;
-
 pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
     use pyo3::prelude::PyModuleMethods;
     m.add_function(pyo3::wrap_pyfunction!(vtx2vtx_laplacian_smoothing, m)?)?;
@@ -68,62 +63,18 @@ fn vtx2vtx_graph_screened_poisson(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            //let function = crate::load_get_function("vtx2vtx", "laplacian_smoothing").unwrap();
-            let function = del_cudarc::cache_func::get_function_cached(
-                "del_msh__vtx2vtx",
-                del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
-                "graph_screened_poisson",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::vtx2vtx::graph_screened_poisson(
+                stream(stream_ptr),
+                &cuvec(vtx2idx_offset),
+                &cuvec(idx2vtx),
+                lambda,
+                &cuvec(vtx2lhs),
+                &cuvec(vtx2rhs),
+                num_iter,
+                &cuvec(vtx2lhstmp),
             )
             .unwrap();
-            use del_cudarc::{cu, cuda_check};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            for _itr in 0..num_iter {
-                {
-                    let mut builder = del_cudarc::Builder::new(stream);
-                    builder.arg_u32(num_vtx as u32);
-                    builder.arg_data(&vtx2idx_offset.data);
-                    builder.arg_data(&idx2vtx.data);
-                    builder.arg_f32(lambda);
-                    builder.arg_data(&vtx2lhstmp.data);
-                    builder.arg_data(&vtx2lhs.data);
-                    builder.arg_data(&vtx2rhs.data);
-                    builder
-                        .launch_kernel(
-                            function,
-                            del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                                num_vtx as u32,
-                                function,
-                                0,
-                                0,
-                            )
-                            .unwrap(),
-                        )
-                        .unwrap();
-                }
-                {
-                    let mut builder = del_cudarc::Builder::new(stream);
-                    builder.arg_u32(num_vtx as u32);
-                    builder.arg_data(&vtx2idx_offset.data);
-                    builder.arg_data(&idx2vtx.data);
-                    builder.arg_f32(lambda);
-                    builder.arg_data(&vtx2lhs.data);
-                    builder.arg_data(&vtx2lhstmp.data);
-                    builder.arg_data(&vtx2rhs.data);
-                    builder
-                        .launch_kernel(
-                            function,
-                            del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                                num_vtx as u32,
-                                function,
-                                0,
-                                0,
-                            )
-                            .unwrap(),
-                        )
-                        .unwrap();
-                }
-            }
         }
         _ => println!("Unknown device type {}", vtx2idx_offset.ctx.device_type),
     }
@@ -171,47 +122,18 @@ fn vtx2vtx_laplacian_smoothing(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            //let function = crate::load_get_function("vtx2vtx", "laplacian_smoothing").unwrap();
-            let function = del_cudarc::cache_func::get_function_cached(
-                "del_msh__vtx2vtx",
-                del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
-                "laplacian_smoothing",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::vtx2vtx::laplacian_smoothing(
+                stream(stream_ptr),
+                &cuvec(vtx2idx_offset),
+                &cuvec(idx2vtx),
+                lambda,
+                num_vdim as usize,
+                &cuvec(vtx2val),
+                &cuvec(vtx2ave),
+                num_iter,
             )
             .unwrap();
-            use del_cudarc::{cu, cuda_check};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            for _itr in 0..num_iter {
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(num_vtx as u32);
-                builder.arg_data(&vtx2idx_offset.data);
-                builder.arg_data(&idx2vtx.data);
-                builder.arg_f32(lambda);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&vtx2val.data);
-                builder.arg_data(&vtx2ave.data);
-                builder
-                    .launch_kernel(
-                        function,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            num_vtx as u32,
-                            function,
-                            0,
-                            0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-                {
-                    del_cudarc::memcpy_d2d_32(
-                        vtx2val.data as del_cudarc::cu::CUdeviceptr,
-                        vtx2ave.data as del_cudarc::cu::CUdeviceptr,
-                        (num_vtx * num_vdim) as usize,
-                        stream,
-                    )
-                    .unwrap();
-                }
-            }
         }
         _ => println!("Unknown device type {}", vtx2idx_offset.ctx.device_type),
     }
@@ -258,25 +180,16 @@ fn vtx2vtx_multiply_graph_laplacian(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cu::CUdeviceptr, cuda_check, CuVec};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let vtx2idx =
-                CuVec::<u32>::from_dptr(vtx2idx.data as CUdeviceptr, num_vtx as usize + 1);
-            let idx2vtx =
-                CuVec::<u32>::from_dptr(idx2vtx.data as CUdeviceptr, num_idx as usize + 1);
-            let vtx2rhs =
-                CuVec::<f32>::from_dptr(vtx2rhs.data as CUdeviceptr, (num_vtx * num_vdim) as usize);
-            let vtx2lhs =
-                CuVec::<f32>::from_dptr(vtx2lhs.data as CUdeviceptr, (num_vtx * num_vdim) as usize);
-            multiply_graph_laplacian(
-                stream,
-                &vtx2idx,
-                &idx2vtx,
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::vtx2vtx::multiply_graph_laplacian(
+                stream(stream_ptr),
+                &cuvec(vtx2idx),
+                &cuvec(idx2vtx),
                 num_vdim as usize,
-                &vtx2rhs,
-                &vtx2lhs,
-            );
+                &cuvec(vtx2rhs),
+                &cuvec(vtx2lhs),
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -324,161 +237,22 @@ fn vtx2vtx_from_uniform_mesh(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            use del_cudarc::cu::CUdeviceptr;
-            let elem2vtx = CuVec::new(
-                elem2vtx.data as CUdeviceptr,
-                (num_elem * num_node) as usize,
-                false,
-            );
-            let (vtx2idx, idx2vtx) =
-                from_uniform_mesh(stream, &elem2vtx, num_elem as usize, num_vtx, is_self);
-            let vtx2idx_cap =
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx);
-            let idx2vtx_cap =
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2vtx.n as i64], idx2vtx);
-            Ok((vtx2idx_cap, idx2vtx_cap))
+            use crate::cuda::{cuvec, stream};
+            let (vtx2idx, idx2vtx) = del_msh_cuda::vtx2vtx::from_uniform_mesh(
+                stream(stream_ptr),
+                &cuvec(elem2vtx),
+                num_elem as usize,
+                num_vtx,
+                is_self,
+            )
+            .unwrap();
+            Ok((
+                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx),
+                del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2vtx.n as i64], idx2vtx),
+            ))
         }
         _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "GPU not supported (compile with --features cuda)",
         )),
     }
-}
-
-// ------------------------------
-
-#[cfg(feature = "cuda")]
-pub fn from_uniform_mesh(
-    stream: cu::CUstream,
-    elem2vtx: &CuVec<u32>,
-    num_elem: usize,
-    num_vtx: usize,
-    is_self: bool,
-) -> (CuVec<u32>, CuVec<u32>) {
-    let num_node = elem2vtx.n / num_elem;
-    assert_eq!(elem2vtx.n, num_elem * num_node);
-    let (vtx2jdx, jdx2elem) =
-        crate::vtx2elem::from_uniform_mesh(stream, elem2vtx, num_elem, num_vtx);
-    let num_buff = if is_self {
-        jdx2elem.n * num_node
-    } else {
-        jdx2elem.n * (num_node - 1)
-    };
-    let jdx2buff = CuVec::<u32>::with_capacity(num_buff).unwrap();
-    let vtx2nvtx = CuVec::<u32>::with_capacity(num_vtx + 1).unwrap();
-    vtx2nvtx.set_zeros(stream).unwrap();
-    {
-        /*
-        let (func, _mdl) = del_cudarc::load_function_in_module(
-            del_msh_cuda_kernel::VTX2VTX,
-            "vtx2nvtx_from_uniform_mesh",
-        )
-        .unwrap();
-         */
-        // let func = crate::load_get_function("vtx2vtx", "vtx2nvtx_from_uniform_mesh").unwrap();
-        let func = del_cudarc::cache_func::get_function_cached(
-            "del_msh::vtx2vtx",
-            del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
-            "vtx2nvtx_from_uniform_mesh",
-        )
-        .unwrap();
-        let mut builder = del_cudarc::Builder::new(stream);
-        builder.arg_u32(num_vtx as u32);
-        builder.arg_dptr(elem2vtx.dptr);
-        builder.arg_u32(num_node as u32);
-        builder.arg_bool(is_self);
-        builder.arg_dptr(vtx2jdx.dptr);
-        builder.arg_dptr(jdx2elem.dptr);
-        builder.arg_dptr(vtx2nvtx.dptr);
-        builder.arg_dptr(jdx2buff.dptr);
-        builder
-            .launch_kernel(
-                func,
-                LaunchConfig::from_num_thread_for_max_occupancy(num_vtx as u32, func, 0, 0)
-                    .unwrap(),
-            )
-            .unwrap();
-    }
-    let vtx2idx = CuVec::<u32>::with_capacity(vtx2nvtx.n).unwrap();
-    del_cudarc::cumsum::exclusive_scan(stream, &vtx2nvtx, &vtx2idx);
-    let num_idx = vtx2idx.last().unwrap();
-    let idx2vtx: CuVec<u32> = CuVec::with_capacity(num_idx as usize).unwrap();
-    {
-        /*
-        let (func, _mdl) = del_cudarc::load_function_in_module(
-            del_msh_cuda_kernel::VTX2VTX,
-            "idx2vtx_from_vtx2buff_for_uniform_mesh",
-        )
-        .unwrap();
-         */
-        /*
-        let func =
-            crate::load_get_function("vtx2vtx", "idx2vtx_from_vtx2buff_for_uniform_mesh").unwrap();
-         */
-        let func = del_cudarc::cache_func::get_function_cached(
-            "del_msh::vtx2vtx",
-            del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
-            "idx2vtx_from_vtx2buff_for_uniform_mesh",
-        )
-        .unwrap();
-        let mut builder = del_cudarc::Builder::new(stream);
-        builder.arg_u32(num_vtx as u32);
-        builder.arg_dptr(vtx2jdx.dptr);
-        builder.arg_u32(num_node as u32);
-        builder.arg_bool(is_self);
-        builder.arg_dptr(vtx2idx.dptr);
-        builder.arg_dptr(jdx2buff.dptr);
-        builder.arg_dptr(idx2vtx.dptr);
-        builder
-            .launch_kernel(
-                func,
-                LaunchConfig::from_num_thread_for_max_occupancy(num_vtx as u32, func, 0, 0)
-                    .unwrap(),
-            )
-            .unwrap();
-    }
-    (vtx2idx, idx2vtx)
-}
-
-#[cfg(feature = "cuda")]
-pub fn multiply_graph_laplacian(
-    stream: cu::CUstream,
-    vtx2idx_offset: &CuVec<u32>,
-    idx2vtx: &CuVec<u32>,
-    num_vdim: usize,
-    vtx2rhs: &CuVec<f32>,
-    vtx2lhs: &CuVec<f32>,
-) {
-    let num_vtx = vtx2idx_offset.n - 1;
-    assert_eq!(vtx2rhs.n, num_vtx * num_vdim);
-    assert_eq!(vtx2lhs.n, num_vtx * num_vdim);
-    /*
-    let (func, _mdl) = del_cudarc::load_function_in_module(
-        del_msh_cuda_kernel::VTX2VTX,
-        "multiply_graph_laplacian",
-    )
-    .unwrap();
-     */
-    // let func = crate::load_get_function("vtx2vtx", "multiply_graph_laplacian").unwrap();
-    let func = del_cudarc::cache_func::get_function_cached(
-        "del_msh::vtx2vtx",
-        del_msh_cuda::kernels::get("vtx2vtx").unwrap(),
-        "multiply_graph_laplacian",
-    )
-    .unwrap();
-    let mut builder = del_cudarc::Builder::new(stream);
-    builder.arg_u32(num_vtx as u32);
-    builder.arg_dptr(vtx2idx_offset.dptr);
-    builder.arg_dptr(idx2vtx.dptr);
-    builder.arg_u32(num_vdim as u32);
-    builder.arg_dptr(vtx2rhs.dptr);
-    builder.arg_dptr(vtx2lhs.dptr);
-    builder
-        .launch_kernel(
-            func,
-            LaunchConfig::from_num_thread_for_max_occupancy(num_vtx as u32, func, 0, 0).unwrap(),
-        )
-        .unwrap();
 }

@@ -62,38 +62,19 @@ pub fn differentiable_antialias_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::differentiable_rasterizer",
-                del_msh_cuda::kernels::get("differentiable_rasterizer").unwrap(),
-                "antialias_bwd",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::antialias::bwd_antialias(
+                stream(stream_ptr),
+                &cuvec(cedge2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(dldw_vtx2xyz),
+                &cuvec(transform_world2pix),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2val),
+                &cuvec(dldw_pix2val),
+                &cuvec(pix2tri),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_cedge as u32);
-            builder.arg_data(&cedge2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&dldw_vtx2xyz.data);
-            builder.arg_data(&transform_world2pix.data);
-            builder.arg_u32(img_w as u32);
-            builder.arg_u32(img_h as u32);
-            builder.arg_data(&pix2val.data);
-            builder.arg_data(&dldw_pix2val.data);
-            builder.arg_data(&pix2tri.data);
-            const NUM_THREADS_BWD: u32 = 128;
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig {
-                        grid_dim: ((num_cedge as u32).div_ceil(NUM_THREADS_BWD), 1, 1),
-                        block_dim: (NUM_THREADS_BWD, 1, 1),
-                        shared_mem_bytes: 0,
-                    },
-                )
-                .unwrap();
         }
         _ => {
             todo!()
@@ -147,37 +128,18 @@ pub fn differentiable_antialias_fwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::differentiable_rasterizer",
-                del_msh_cuda::kernels::get("differentiable_rasterizer").unwrap(),
-                "antialias_fwd",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::antialias::antialias(
+                stream(stream_ptr),
+                &cuvec(cedge2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(transform_world2pix),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2tri),
+                &cuvec(pix2vin),
+                &cuvec(pix2vout),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_cedge as u32);
-            builder.arg_data(&cedge2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&transform_world2pix.data);
-            builder.arg_u32(img_w as u32);
-            builder.arg_u32(img_h as u32);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_data(&pix2vin.data);
-            builder.arg_data(&pix2vout.data);
-            const NUM_THREADS_FWD: u32 = 128;
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig {
-                        grid_dim: ((num_cedge as u32).div_ceil(NUM_THREADS_FWD), 1, 1),
-                        block_dim: (NUM_THREADS_FWD, 1, 1),
-                        shared_mem_bytes: 0,
-                    },
-                )
-                .unwrap();
         }
         _ => {
             todo!()

@@ -69,42 +69,15 @@ pub fn bvhnode2aabb_update_aabb(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            //
-            let num_branch = num_elem - 1;
-            let branch2flag =
-                del_cudarc::CuVec::<u32>::alloc_zeros(num_branch as usize, stream).unwrap();
-            //
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::bvhnode2aabb",
-                del_msh_cuda::kernels::get("bvhnode2aabb").unwrap(),
-                "from_trimesh3",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::bvhnode2aabb3::update_for_trimesh_with_bvh(
+                stream(stream_ptr),
+                &cuvec(node2aabb),
+                &cuvec(node2elem_btree),
+                &cuvec(elem2vtx),
+                &cuvec(vtx2xyz0),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&node2aabb.data);
-            builder.arg_dptr(branch2flag.dptr);
-            builder.arg_u32(num_node as u32);
-            builder.arg_data(&node2elem_btree.data);
-            builder.arg_u32(num_elem as u32);
-            builder.arg_data(&elem2vtx.data);
-            builder.arg_data(&vtx2xyz0.data);
-            builder.arg_f32(0f32);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_elem as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()

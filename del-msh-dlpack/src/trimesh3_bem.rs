@@ -63,38 +63,18 @@ pub fn trimesh3_bem_eval_kelvinlet_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let function = del_cudarc::cache_func::get_function_cached(
-                "del_msh::trimesh3_bem",
-                del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
-                "eval_kelvinlet_bruteforce",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::trimesh3_bem::eval_kelvinlet_bruteforce(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(vtx2rhs),
+                &cuvec(wtx2xyz),
+                &cuvec(wtx2lhs),
+                mu,
+                nu,
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_tri as u32);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&vtx2rhs.data);
-            builder.arg_u32(num_wtx as u32);
-            builder.arg_data(&wtx2xyz.data);
-            builder.arg_data(&wtx2lhs.data);
-            builder.arg_f32(mu);
-            builder.arg_f32(nu);
-            builder
-                .launch_kernel(
-                    function,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_wtx as u32,
-                        function,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -157,74 +137,20 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_node = (num_tri * 2 - 1) as usize;
-            // 17 floats per node (see `NUM_MOMENT` in trimesh3_bem.cu)
-            let node2moment = CuVec::<f32>::alloc_zeros(num_node * 17, stream).unwrap();
-            let node2flag = CuVec::<u32>::alloc_zeros(num_node, stream).unwrap();
-            {
-                let function = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::trimesh3_bem",
-                    del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
-                    "kelvinlet_moments",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(num_node as u32);
-                builder.arg_data(&node2tri_btree.data);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&vtx2rhs.data);
-                builder.arg_dptr(node2moment.dptr);
-                builder.arg_dptr(node2flag.dptr);
-                builder
-                    .launch_kernel(
-                        function,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            num_node as u32,
-                            function,
-                            0,
-                            0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-            }
-            {
-                let function = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::trimesh3_bem",
-                    del_msh_cuda::kernels::get("trimesh3_bem").unwrap(),
-                    "eval_kelvinlet_barnes_hut",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&vtx2rhs.data);
-                builder.arg_u32(num_wtx as u32);
-                builder.arg_data(&wtx2xyz.data);
-                builder.arg_data(&wtx2lhs.data);
-                builder.arg_f32(mu);
-                builder.arg_f32(nu);
-                builder.arg_data(&node2tri_btree.data);
-                builder.arg_dptr(node2moment.dptr);
-                builder.arg_f32(theta);
-                builder
-                    .launch_kernel(
-                        function,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            num_wtx as u32,
-                            function,
-                            0,
-                            0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-            }
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::trimesh3_bem::eval_kelvinlet_barnes_hut(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(vtx2rhs),
+                &cuvec(wtx2xyz),
+                &cuvec(wtx2lhs),
+                mu,
+                nu,
+                &cuvec(node2tri_btree),
+                theta,
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

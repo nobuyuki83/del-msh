@@ -5,6 +5,8 @@ use pyo3::{types::PyModule, Bound, PyResult, Python};
 
 mod array1d;
 mod bvhnode2aabb;
+#[cfg(feature = "cuda")]
+mod cuda;
 mod differentiable_antialias;
 mod edge2elem;
 mod edge2vtx;

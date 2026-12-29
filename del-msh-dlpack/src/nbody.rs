@@ -1,7 +1,3 @@
-#[cfg(feature = "cuda")]
-use del_cudarc::{cu::CUdeviceptr, CuVec};
-#[cfg(feature = "cuda")]
-use del_dlpack::del_cudarc;
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -33,6 +29,31 @@ impl<'a> PyRadius<'a> {
             PyRadius::PerVertex(vtx2rad) => Radius::PerVertex(slice!(vtx2rad, f32).unwrap()),
         }
     }
+
+    #[cfg(feature = "cuda")]
+    fn to_cuda(self) -> CudaRadius {
+        match self {
+            PyRadius::Fixed(rad) => CudaRadius::Fixed(rad),
+            PyRadius::PerVertex(vtx2rad) => CudaRadius::PerVertex(crate::cuda::cuvec(vtx2rad)),
+        }
+    }
+}
+
+/// `PyRadius` on the device
+#[cfg(feature = "cuda")]
+enum CudaRadius {
+    Fixed(f32),
+    PerVertex(del_dlpack::del_cudarc::CuVec<f32>),
+}
+
+#[cfg(feature = "cuda")]
+impl CudaRadius {
+    fn as_radius(&self) -> del_msh_cuda::nbody::Radius<'_> {
+        match self {
+            CudaRadius::Fixed(rad) => del_msh_cuda::nbody::Radius::Fixed(*rad),
+            CudaRadius::PerVertex(vtx2rad) => del_msh_cuda::nbody::Radius::PerVertex(vtx2rad),
+        }
+    }
 }
 
 fn get_radius<'a>(
@@ -47,47 +68,6 @@ fn get_radius<'a>(
     let vtx2rad = get_tensor(radius)?;
     chk1::<f32>(vtx2rad, num_vtx, device).unwrap();
     Ok(PyRadius::PerVertex(vtx2rad))
-}
-
-/// CUDA kernel (in `nbody.cu`) and its model parameter for the given combination
-#[cfg(feature = "cuda")]
-fn cuda_kernel(model: &NBodyModel, radius: PyRadius, is_acceleration: bool) -> (&'static str, f32) {
-    let is_fixed = matches!(radius, PyRadius::Fixed(_));
-    match (model, is_acceleration, is_fixed) {
-        (NBodyModel::ScreenedPoison { lambda, .. }, false, true) => {
-            ("filter_bruteforce_fixed_rad_spoisson", *lambda)
-        }
-        (NBodyModel::ScreenedPoison { lambda, .. }, false, false) => {
-            ("filter_bruteforce_adaptive_rad_spoisson", *lambda)
-        }
-        (NBodyModel::ScreenedPoison { lambda, .. }, true, true) => {
-            ("filter_acceleration_fixed_rad_spoisson", *lambda)
-        }
-        (NBodyModel::ScreenedPoison { lambda, .. }, true, false) => {
-            ("filter_acceleration_adaptive_rad_spoisson", *lambda)
-        }
-        (NBodyModel::Elastic { nu, .. }, false, true) => {
-            ("filter_bruteforce_fixed_rad_elastic", *nu)
-        }
-        (NBodyModel::Elastic { nu, .. }, false, false) => {
-            ("filter_bruteforce_adaptive_rad_elastic", *nu)
-        }
-        (NBodyModel::Elastic { nu, .. }, true, true) => {
-            ("filter_acceleration_fixed_rad_elastic", *nu)
-        }
-        (NBodyModel::Elastic { nu, .. }, true, false) => {
-            ("filter_acceleration_adaptive_rad_elastic", *nu)
-        }
-    }
-}
-
-/// the radius is passed to the kernel as `float` (fixed) or `const float*` (per vertex)
-#[cfg(feature = "cuda")]
-fn arg_radius(builder: &mut del_cudarc::Builder, radius: &PyRadius) {
-    match radius {
-        PyRadius::Fixed(rad) => builder.arg_f32(*rad),
-        PyRadius::PerVertex(vtx2rad) => builder.arg_data(&vtx2rad.data),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,37 +110,18 @@ fn filter_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let (kernel_name, model_param) = cuda_kernel(&model, radius, false);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::nbody",
-                del_msh_cuda::kernels::get("nbody").unwrap(),
-                kernel_name,
+            use crate::cuda::{cuvec, stream};
+            let radius = radius.to_cuda();
+            del_msh_cuda::nbody::filter_bruteforce(
+                stream(stream_ptr),
+                &model,
+                &cuvec(wtx2co),
+                &cuvec(wtx2lhs),
+                &cuvec(vtx2co),
+                &cuvec(vtx2rhs),
+                radius.as_radius(),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_wtx as u32);
-            builder.arg_data(&wtx2co.data);
-            builder.arg_data(&wtx2lhs.data);
-            builder.arg_u32(num_vtx as u32);
-            builder.arg_data(&vtx2co.data);
-            builder.arg_data(&vtx2rhs.data);
-            builder.arg_f32(model_param);
-            arg_radius(&mut builder, &radius);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_wtx as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()
@@ -286,55 +247,29 @@ fn filter_acceleration(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let transform_unit2world = {
-                let a = CuVec::<f32>::new(transform_world2unit.data as CUdeviceptr, 16, false);
-                let a = a.copy_to_host().unwrap();
-                let a = arrayref::array_ref![&a, 0, 16];
-                let b = del_geo_core::mat4_col_major::try_inverse_with_pivot(a).unwrap();
-                CuVec::from_slice(b.as_slice()).unwrap()
-            };
-            let (kernel_name, model_param) = cuda_kernel(&model, radius, true);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::nbody",
-                del_msh_cuda::kernels::get("nbody").unwrap(),
-                kernel_name,
+            use crate::cuda::{cuvec, stream};
+            let radius = radius.to_cuda();
+            del_msh_cuda::nbody::filter_acceleration(
+                stream(stream_ptr),
+                &model,
+                &cuvec(vtx2co),
+                &cuvec(vtx2rhs),
+                &cuvec(wtx2co),
+                &cuvec(wtx2lhs),
+                &cuvec(transform_world2unit),
+                del_msh_cuda::nbody::Octree {
+                    onodes: &cuvec(onode2idx_tree),
+                    onode2center: &cuvec(onode2center),
+                    onode2depth: &cuvec(onode2depth),
+                },
+                &cuvec(idx2jdx_offset),
+                &cuvec(jdx2vtx),
+                &cuvec(onode2gcunit),
+                &cuvec(onode2rhs),
+                theta,
+                radius.as_radius(),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_wtx as u32);
-            builder.arg_data(&wtx2co.data);
-            builder.arg_data(&wtx2lhs.data);
-            builder.arg_u32(num_vtx as u32);
-            builder.arg_data(&vtx2co.data);
-            builder.arg_data(&vtx2rhs.data);
-            builder.arg_f32(model_param);
-            arg_radius(&mut builder, &radius);
-            builder.arg_data(&transform_world2unit.data);
-            builder.arg_dptr(transform_unit2world.dptr);
-            builder.arg_u32(num_onode as u32);
-            builder.arg_data(&onode2idx_tree.data);
-            builder.arg_data(&onode2center.data);
-            builder.arg_data(&onode2depth.data);
-            builder.arg_data(&idx2jdx_offset.data);
-            builder.arg_data(&jdx2vtx.data);
-            builder.arg_data(&onode2gcunit.data);
-            builder.arg_data(&onode2rhs.data);
-            builder.arg_f32(theta);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_wtx as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()

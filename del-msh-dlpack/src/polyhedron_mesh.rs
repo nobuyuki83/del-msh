@@ -129,35 +129,16 @@ fn polyhedron_mesh_elem2center(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::elem2center",
-                del_msh_cuda::kernels::get("elem2center").unwrap(),
-                "from_polygon_mesh_as_points",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::elem2center::from_polygon_mesh_as_points(
+                stream(stream_ptr),
+                &cuvec(elem2idx_offset),
+                &cuvec(idx2vtx),
+                num_dim as usize,
+                &cuvec(vtx2xyz),
+                &cuvec(elem2center),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_elem as u32);
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_u32(num_dim as u32);
-            builder.arg_data(&elem2center.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_elem as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -210,41 +191,16 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_branch = num_elem - 1;
-            let branch2flag =
-                del_cudarc::CuVec::<u32>::alloc_zeros(num_branch as usize, stream).unwrap();
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::bvhnode2aabb",
-                del_msh_cuda::kernels::get("bvhnode2aabb").unwrap(),
-                "from_polyhedron_mesh",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh(
+                stream(stream_ptr),
+                &cuvec(node2aabb),
+                &cuvec(node2elem_btree),
+                &cuvec(elem2idx_offset),
+                &cuvec(idx2vtx),
+                &cuvec(vtx2xyz),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&node2aabb.data);
-            builder.arg_dptr(branch2flag.dptr);
-            builder.arg_u32(num_node as u32);
-            builder.arg_data(&node2elem_btree.data);
-            builder.arg_u32(num_elem as u32);
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_f32(0f32);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_elem as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -313,35 +269,19 @@ fn polyhedron_mesh_search_elem_contain_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::polyhedron_mesh",
-                del_msh_cuda::kernels::get("polyhedron_mesh").unwrap(),
-                "search_elem_contain_points",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::polyhedron_mesh::search_elem_contain_points(
+                stream(stream_ptr),
+                &cuvec(node2elem_btree),
+                &cuvec(node2aabb),
+                &cuvec(elem2idx_offset),
+                &cuvec(idx2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(wtx2xyz),
+                &cuvec(wtx2elem),
+                &cuvec(wtx2param),
             )
             .unwrap();
-            let confg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_wtx as u32,
-                func,
-                0,
-                0,
-            )
-            .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_elem as u32);
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&node2elem_btree.data);
-            builder.arg_data(&node2aabb.data);
-            builder.arg_u32(num_wtx as u32);
-            builder.arg_data(&wtx2xyz.data);
-            builder.arg_data(&wtx2elem.data);
-            builder.arg_data(&wtx2param.data);
-            builder.launch_kernel(func, confg).unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -501,37 +441,18 @@ fn polyhedron_mesh_interpolate_values_at_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::polyhedron_mesh",
-                del_msh_cuda::kernels::get("polyhedron_mesh").unwrap(),
-                "interpolate_values_at_points",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::polyhedron_mesh::interpolate_values_at_points(
+                stream(stream_ptr),
+                &cuvec(elem2idx_offset),
+                &cuvec(idx2vtx),
+                &cuvec(vtx2value),
+                &cuvec(wtx2elem),
+                &cuvec(wtx2param),
+                num_value_dim as usize,
+                &cuvec(wtx2value),
             )
             .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_wtx as u32);
-            builder.arg_data(&elem2idx_offset.data);
-            builder.arg_data(&idx2vtx.data);
-            builder.arg_data(&vtx2value.data);
-            builder.arg_data(&wtx2elem.data);
-            builder.arg_data(&wtx2param.data);
-            builder.arg_u32(num_value_dim as u32);
-            builder.arg_data(&wtx2value.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_wtx as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

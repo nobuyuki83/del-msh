@@ -51,31 +51,15 @@ fn offset_array_aggregate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let fnc = del_cudarc::cache_func::get_function_cached(
-                "del_cudarc::offset_array",
-                del_cudarc::kernels::get("offset_array").unwrap(),
-                "aggregate",
-            )
-            .unwrap();
-            let cfg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_idx as u32,
-                fnc,
-                0,
-                0,
-            )
-            .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_idx as u32);
-            builder.arg_data(&idx2jdx_offset.data);
-            builder.arg_data(&jdx2kdx.data);
-            builder.arg_u32(num_dim as u32);
-            builder.arg_data(&kdx2val.data);
-            builder.arg_data(&idx2aggval.data);
-            builder.launch_kernel(fnc, cfg).unwrap();
+            use crate::cuda::{cuvec, stream};
+            del_dlpack::del_cudarc::offset_array::aggregate(
+                stream(stream_ptr),
+                &cuvec(idx2jdx_offset),
+                &cuvec(jdx2kdx),
+                num_dim as usize,
+                &cuvec(kdx2val),
+                &cuvec(idx2aggval),
+            );
         }
         _ => {
             todo!();

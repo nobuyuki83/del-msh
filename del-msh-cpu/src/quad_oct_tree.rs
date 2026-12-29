@@ -425,10 +425,10 @@ pub fn aggregate(
             for i_vdim in 0..num_vdim {
                 onode2aggval[i_onode * num_vdim + i_vdim] += idx2val[idx * num_vdim + i_vdim];
             }
-            if onode2idx_tree[i_onode * 9] == u32::MAX {
+            if onode2idx_tree[i_onode * num_link] == u32::MAX {
                 break;
             }
-            i_onode = onode2idx_tree[i_onode * 9] as usize;
+            i_onode = onode2idx_tree[i_onode * num_link] as usize;
             assert!(i_onode < num_onode);
         }
     }
@@ -454,12 +454,13 @@ pub fn aggregate_with_map<const NLINK: usize>(
     //
     onode2aggval.fill([0f32; 3]);
     for idx in 0..num_idx {
-        let mut i_onode = idx2onode[idx] as usize;
-        assert!(i_onode < num_onode);
         for jdx in idx2jdx_offset[idx]..idx2jdx_offset[idx + 1] {
             let i_vtx = jdx2vtx[jdx as usize] as usize;
             assert!(i_vtx < num_vtx);
             let val = &vtx2val[i_vtx];
+            // start from the leaf for each vertex
+            let mut i_onode = idx2onode[idx] as usize;
+            assert!(i_onode < num_onode);
             loop {
                 for i_vdim in 0..num_vdim {
                     onode2aggval[i_onode][i_vdim] += val[i_vdim];
@@ -472,6 +473,61 @@ pub fn aggregate_with_map<const NLINK: usize>(
             }
         }
     }
+}
+
+#[test]
+fn test_aggregate_quadtree() {
+    const X: u32 = u32::MAX;
+    // node 0 (root) -> node 1 -> node 2. The leaves are numbered from `num_onode = 3`.
+    let onode2idx_tree: [[u32; 5]; 3] = [
+        [X, 1, 3, X, X], // root has idx 0
+        [0, 2, 4, X, X], // node 1 has idx 1
+        [1, 5, 6, X, X], // node 2 has idx 2 and idx 3
+    ];
+    let idx2onode = [0, 1, 2, 2];
+    let idx2val = [1., 10., 100., 1000.];
+    let mut onode2aggval = [0f32; 3];
+    aggregate(
+        1,
+        &idx2val,
+        &idx2onode,
+        5,
+        onode2idx_tree.as_flattened(),
+        &mut onode2aggval,
+    );
+    // each node has the sum of all the values below it
+    assert_eq!(onode2aggval, [1111., 1110., 1100.]);
+}
+
+#[test]
+fn test_aggregate_with_map_duplicated_points() {
+    const X: u32 = u32::MAX;
+    // node 0 (root) -> node 1 -> node 2. The leaves are numbered from `num_onode = 3`.
+    let onode2idx_tree: [[u32; 9]; 3] = [
+        [X, 1, 3, X, X, X, X, X, X], // root has idx 0
+        [0, 2, X, X, X, X, X, X, X],
+        [1, 4, X, X, X, X, X, X, X], // node 2 has idx 1
+    ];
+    let idx2onode = [0, 2];
+    // idx 1 has three vertices with the same Morton code
+    let idx2jdx_offset = [0, 1, 4];
+    let jdx2vtx = [2, 0, 3, 1];
+    let vtx2val = [[10., 0., 1.], [100., 0., 1.], [1., 0., 1.], [1000., 0., 1.]];
+    let mut onode2aggval = [[0f32; 3]; 3];
+    aggregate_with_map(
+        &idx2jdx_offset,
+        3,
+        &jdx2vtx,
+        &vtx2val,
+        &idx2onode,
+        &onode2idx_tree,
+        &mut onode2aggval,
+    );
+    // each node has the sum of all the values below it
+    assert_eq!(
+        onode2aggval,
+        [[1111., 0., 4.], [1110., 0., 3.], [1110., 0., 3.]]
+    );
 }
 
 pub fn onode2gcuint_for_octree(

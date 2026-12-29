@@ -66,71 +66,20 @@ pub fn edgegrad_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            const BLOCK: u32 = 16;
-            // hedge: grid covers img_w Ãƒâ€” (img_h - 1)
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::edgegrad",
-                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
-                    "bwd_hedge",
-                )
-                .unwrap();
-                let cfg = del_cudarc::LaunchConfig {
-                    grid_dim: (
-                        (img_w as u32).div_ceil(BLOCK),
-                        ((img_h - 1) as u32).div_ceil(BLOCK),
-                        1,
-                    ),
-                    block_dim: (BLOCK, BLOCK, 1),
-                    shared_mem_bytes: 0,
-                };
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&dldw_vtx2xyz.data);
-                builder.arg_data(&transform_world2pix.data);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&pix2tri.data);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&pix2val.data);
-                builder.arg_data(&dldw_pix2val.data);
-                builder.launch_kernel(func, cfg).unwrap();
-            }
-            // vedge: grid covers (img_w - 1) Ãƒâ€” img_h
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::edgegrad",
-                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
-                    "bwd_vedge",
-                )
-                .unwrap();
-                let cfg = del_cudarc::LaunchConfig {
-                    grid_dim: (
-                        ((img_w - 1) as u32).div_ceil(BLOCK),
-                        (img_h as u32).div_ceil(BLOCK),
-                        1,
-                    ),
-                    block_dim: (BLOCK, BLOCK, 1),
-                    shared_mem_bytes: 0,
-                };
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&dldw_vtx2xyz.data);
-                builder.arg_data(&transform_world2pix.data);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&pix2tri.data);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&pix2val.data);
-                builder.arg_data(&dldw_pix2val.data);
-                builder.launch_kernel(func, cfg).unwrap();
-            }
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::edgegrad::bwd(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(dldw_vtx2xyz),
+                &cuvec(transform_world2pix),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2tri),
+                num_vdim as usize,
+                &cuvec(pix2val),
+                &cuvec(dldw_pix2val),
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(format!(
@@ -206,73 +155,23 @@ pub fn edgegrad_edge_gradient_and_type(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            const BLOCK: u32 = 16;
-            // horizontal edges: img_w * (img_h - 1) work items
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::edgegrad",
-                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
-                    "hedge_gradient_and_type",
-                )
-                .unwrap();
-                let cfg = del_cudarc::LaunchConfig {
-                    grid_dim: (
-                        (img_w as u32).div_ceil(BLOCK),
-                        ((img_h - 1) as u32).div_ceil(BLOCK),
-                        1,
-                    ),
-                    block_dim: (BLOCK, BLOCK, 1),
-                    shared_mem_bytes: 0,
-                };
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&transform_world2pix.data);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&pix2tri.data);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&pix2val.data);
-                builder.arg_data(&dldw_pixval.data);
-                builder.arg_data(&hedge2type.data);
-                builder.arg_data(&hedge2dldr.data);
-                builder.launch_kernel(func, cfg).unwrap();
-            }
-            // vertical edges: (img_w - 1) * img_h work items
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::edgegrad",
-                    del_msh_cuda::kernels::get("edgegrad").unwrap(),
-                    "vedge_gradient_and_type",
-                )
-                .unwrap();
-                let cfg = del_cudarc::LaunchConfig {
-                    grid_dim: (
-                        ((img_w - 1) as u32).div_ceil(BLOCK),
-                        (img_h as u32).div_ceil(BLOCK),
-                        1,
-                    ),
-                    block_dim: (BLOCK, BLOCK, 1),
-                    shared_mem_bytes: 0,
-                };
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_data(&transform_world2pix.data);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&pix2tri.data);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&pix2val.data);
-                builder.arg_data(&dldw_pixval.data);
-                builder.arg_data(&vedge2type.data);
-                builder.arg_data(&vedge2dldr.data);
-                builder.launch_kernel(func, cfg).unwrap();
-            }
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::edgegrad::edge_gradient_and_type(
+                stream(stream_ptr),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(transform_world2pix),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2tri),
+                num_vdim as usize,
+                &cuvec(pix2val),
+                &cuvec(dldw_pixval),
+                &cuvec(hedge2type),
+                &cuvec(hedge2dldr),
+                &cuvec(vedge2type),
+                &cuvec(vedge2dldr),
+            )
+            .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(

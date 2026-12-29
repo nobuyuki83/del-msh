@@ -68,62 +68,24 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            //
-            {
-                let function = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::quad_oct_tree",
-                    del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
-                    "binary_radix_tree_and_depth",
-                )
-                .unwrap();
-                let num_bnode = num_idx as u32 - 1;
-                let cfg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                    num_bnode, function, 0, 0,
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(num_bnode);
-                builder.arg_data(&idx2morton.data);
-                builder.arg_u32(num_dim as u32);
-                builder.arg_u32(max_depth as u32);
-                builder.arg_data(&bnodes.data);
-                builder.arg_data(&bnode2depth.data);
-                builder.launch_kernel(function, cfg).unwrap();
-            }
-            let bnode2isonode =
-                del_cudarc::CuVec::<u32>::with_capacity(num_bnode as usize).unwrap();
-            bnode2isonode.set_zeros(stream).unwrap();
-            {
-                let function = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::quad_oct_tree",
-                    del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
-                    "bnode2isonode_and_idx2bnode",
-                )
-                .unwrap();
-                let cfg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                    num_bnode as u32,
-                    function,
-                    0,
-                    0,
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(num_bnode as u32);
-                builder.arg_data(&bnodes.data);
-                builder.arg_data(&bnode2depth.data);
-                builder.arg_dptr(bnode2isonode.dptr);
-                builder.arg_data(&idx2bnode.data);
-                builder.launch_kernel(function, cfg).unwrap();
-            }
-            let bnode2onode = del_cudarc::CuVec::<u32>::from_dptr(
-                bnode2onode.data as cu::CUdeviceptr,
-                num_bnode as usize,
-            );
-            del_cudarc::cumsum::exclusive_scan(stream, &bnode2isonode, &bnode2onode);
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::quad_oct_tree::binary_radix_tree_and_depth(
+                stream(stream_ptr),
+                &cuvec(idx2morton),
+                num_dim,
+                max_depth,
+                &cuvec(bnodes),
+                &cuvec(bnode2depth),
+            )
+            .unwrap();
+            del_msh_cuda::quad_oct_tree::bnode2onode_and_idx2bnode(
+                stream(stream_ptr),
+                &cuvec(bnodes),
+                &cuvec(bnode2depth),
+                &cuvec(bnode2onode),
+                &cuvec(idx2bnode),
+            )
+            .unwrap();
         }
         _ => {
             todo!()
@@ -213,39 +175,23 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let fnc = del_cudarc::cache_func::get_function_cached(
-                "del_msh::quad_oct_tree",
-                del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
-                "make_tree_from_binary_radix_tree",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::quad_oct_tree::make_tree_from_binary_radix_tree(
+                stream(stream_ptr),
+                num_dim,
+                &cuvec(bnodes),
+                &cuvec(bnode2onode),
+                &cuvec(bnode2depth),
+                &cuvec(idx2bnode),
+                &cuvec(idx2morton),
+                max_depth,
+                &cuvec(onodes),
+                &cuvec(onode2depth),
+                &cuvec(onode2center),
+                &cuvec(idx2onode),
+                &cuvec(idx2center),
             )
             .unwrap();
-            let cfg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_idx as u32,
-                fnc,
-                0,
-                0,
-            )
-            .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_idx as u32);
-            builder.arg_data(&bnodes.data);
-            builder.arg_data(&bnode2onode.data);
-            builder.arg_data(&bnode2depth.data);
-            builder.arg_data(&idx2bnode.data);
-            builder.arg_data(&idx2morton.data);
-            builder.arg_u32(num_onode as u32);
-            builder.arg_u32(max_depth as u32);
-            builder.arg_u32(num_dim as u32);
-            builder.arg_data(&onodes.data);
-            builder.arg_data(&onode2depth.data);
-            builder.arg_data(&onode2center.data);
-            builder.arg_data(&idx2onode.data);
-            builder.arg_data(&idx2center.data);
-            builder.launch_kernel(fnc, cfg).unwrap();
         }
         _ => {
             todo!()
@@ -293,32 +239,17 @@ pub fn quad_oct_tree_aggregate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let fnc = del_cudarc::cache_func::get_function_cached(
-                "del_msh::quad_oct_tree",
-                del_msh_cuda::kernels::get("quad_oct_tree").unwrap(),
-                "aggregate",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::quad_oct_tree::aggregate(
+                stream(stream_ptr),
+                num_vdim as usize,
+                &cuvec(idx2val),
+                &cuvec(idx2onode),
+                num_link as usize,
+                &cuvec(onodes),
+                &cuvec(onode2aggval),
             )
             .unwrap();
-            let cfg = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_idx as u32,
-                fnc,
-                0,
-                0,
-            )
-            .unwrap();
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_u32(num_idx as u32);
-            builder.arg_u32(num_vdim as u32);
-            builder.arg_data(&idx2val.data);
-            builder.arg_data(&idx2onode.data);
-            builder.arg_u32(num_link as u32);
-            builder.arg_data(&onodes.data);
-            builder.arg_data(&onode2aggval.data);
-            builder.launch_kernel(fnc, cfg).unwrap();
         }
         _ => {
             todo!()

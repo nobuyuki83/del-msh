@@ -1,0 +1,178 @@
+use crate::launch::{launch_with_config, to_u32};
+use del_cudarc::{cu, CuVec};
+
+const NUM_THREAD_PER_BLOCK: u32 = 128;
+
+/// CUDA version of `del_msh_cpu::antialias::antialias`
+/// * `img_shape` - (width, height)
+#[allow(clippy::too_many_arguments)]
+pub fn antialias(
+    stream: cu::CUstream,
+    cedge2vtx: &CuVec<[u32; 2]>,
+    vtx2xyz: &CuVec<[f32; 3]>,
+    transform_world2pix: &CuVec<f32>,
+    img_shape: (usize, usize),
+    pix2tri: &CuVec<u32>,
+    pix2vin: &CuVec<f32>,
+    pix2vout: &CuVec<f32>,
+) -> Result<(), String> {
+    let num_pix = img_shape.0 * img_shape.1;
+    assert_eq!(transform_world2pix.n, 16);
+    assert_eq!(pix2tri.n, num_pix);
+    assert_eq!(pix2vin.n, num_pix);
+    assert_eq!(pix2vout.n, num_pix);
+    let num_cedge = to_u32(cedge2vtx.n)?;
+    launch_with_config(
+        stream,
+        "del_msh::differentiable_rasterizer",
+        "antialias_fwd",
+        (num_cedge.div_ceil(NUM_THREAD_PER_BLOCK), 1, 1),
+        (NUM_THREAD_PER_BLOCK, 1, 1),
+        |b| {
+            b.arg_u32(num_cedge);
+            b.arg_dptr(cedge2vtx.dptr);
+            b.arg_dptr(vtx2xyz.dptr);
+            b.arg_dptr(transform_world2pix.dptr);
+            b.arg_u32(img_shape.0 as u32);
+            b.arg_u32(img_shape.1 as u32);
+            b.arg_dptr(pix2tri.dptr);
+            b.arg_dptr(pix2vin.dptr);
+            b.arg_dptr(pix2vout.dptr);
+        },
+    )
+}
+
+/// CUDA version of `del_msh_cpu::antialias::bwd_antialias`
+/// * `img_shape` - (width, height)
+#[allow(clippy::too_many_arguments)]
+pub fn bwd_antialias(
+    stream: cu::CUstream,
+    cedge2vtx: &CuVec<[u32; 2]>,
+    vtx2xyz: &CuVec<[f32; 3]>,
+    dldw_vtx2xyz: &CuVec<[f32; 3]>,
+    transform_world2pix: &CuVec<f32>,
+    img_shape: (usize, usize),
+    pix2val: &CuVec<f32>,
+    dldw_pix2val: &CuVec<f32>,
+    pix2tri: &CuVec<u32>,
+) -> Result<(), String> {
+    let num_pix = img_shape.0 * img_shape.1;
+    assert_eq!(vtx2xyz.n, dldw_vtx2xyz.n);
+    assert_eq!(transform_world2pix.n, 16);
+    assert_eq!(pix2val.n, num_pix);
+    assert_eq!(dldw_pix2val.n, num_pix);
+    assert_eq!(pix2tri.n, num_pix);
+    let num_cedge = to_u32(cedge2vtx.n)?;
+    launch_with_config(
+        stream,
+        "del_msh::differentiable_rasterizer",
+        "antialias_bwd",
+        (num_cedge.div_ceil(NUM_THREAD_PER_BLOCK), 1, 1),
+        (NUM_THREAD_PER_BLOCK, 1, 1),
+        |b| {
+            b.arg_u32(num_cedge);
+            b.arg_dptr(cedge2vtx.dptr);
+            b.arg_dptr(vtx2xyz.dptr);
+            b.arg_dptr(dldw_vtx2xyz.dptr);
+            b.arg_dptr(transform_world2pix.dptr);
+            b.arg_u32(img_shape.0 as u32);
+            b.arg_u32(img_shape.1 as u32);
+            b.arg_dptr(pix2val.dptr);
+            b.arg_dptr(dldw_pix2val.dptr);
+            b.arg_dptr(pix2tri.dptr);
+        },
+    )
+}
+
+#[test]
+fn test_antialias() {
+    use crate::test_util::*;
+    let s = Scene::new();
+    let cedge2vtx = s.contour();
+    let pix2vin = s.occupancy();
+    // When several edges write to the same pixel, the value of one of them remains.
+    // It is the last edge on the CPU, but the order is not deterministic on the GPU.
+    // Hence, compare with the values written by each edge.
+    let edge2pix2vout: Vec<Vec<f32>> = cedge2vtx
+        .chunks(1)
+        .map(|cedge2vtx| {
+            let mut pix2vout = pix2vin.clone();
+            del_msh_cpu::antialias::antialias(
+                cedge2vtx,
+                &s.vtx2xyz,
+                &s.world2pix,
+                s.img_shape,
+                &s.pix2tri,
+                &pix2vin,
+                &mut pix2vout,
+            );
+            pix2vout
+        })
+        .collect();
+    let dldw_pix2val = random(s.num_pix(), 0);
+    let mut dldw_vtx2xyz = vec![[0f32; 3]; s.vtx2xyz.len()];
+    del_msh_cpu::antialias::bwd_antialias(
+        &cedge2vtx,
+        &s.vtx2xyz,
+        &mut dldw_vtx2xyz,
+        &s.world2pix,
+        s.img_shape,
+        &pix2vin,
+        &dldw_pix2val,
+        &s.pix2tri,
+    );
+    with_stream(|stream| {
+        let (cedge2vtx, vtx2xyz) = (gpu(&cedge2vtx), gpu(&s.vtx2xyz));
+        let (world2pix, pix2tri) = (gpu(&s.world2pix), gpu(&s.pix2tri));
+        let pix2val = gpu(&pix2vin);
+        let d_pix2vout = gpu(&pix2vin);
+        antialias(
+            stream,
+            &cedge2vtx,
+            &vtx2xyz,
+            &world2pix,
+            s.img_shape,
+            &pix2tri,
+            &pix2val,
+            &d_pix2vout,
+        )
+        .unwrap();
+        let mut num_changed = 0;
+        for (i_pix, &vout) in cpu(&d_pix2vout).iter().enumerate() {
+            let vin = pix2vin[i_pix];
+            let mut candidates = edge2pix2vout
+                .iter()
+                .map(|pix2vout| pix2vout[i_pix])
+                .filter(|&v| v != vin)
+                .peekable();
+            if candidates.peek().is_none() {
+                assert!((vout - vin).abs() < 1.0e-4, "{i_pix}: {vout} {vin}");
+            } else {
+                num_changed += 1;
+                assert!(
+                    candidates.any(|v| (vout - v).abs() < 1.0e-4),
+                    "{i_pix}: {vout}"
+                );
+            }
+        }
+        assert!(num_changed > 0);
+        let d_dldw_vtx2xyz = CuVec::alloc_zeros(vtx2xyz.n, stream).unwrap();
+        bwd_antialias(
+            stream,
+            &cedge2vtx,
+            &vtx2xyz,
+            &d_dldw_vtx2xyz,
+            &world2pix,
+            s.img_shape,
+            &pix2val,
+            &gpu(&dldw_pix2val),
+            &pix2tri,
+        )
+        .unwrap();
+        assert_close(
+            cpu(&d_dldw_vtx2xyz).as_flattened(),
+            dldw_vtx2xyz.as_flattened(),
+            1.0e-4,
+        );
+    });
+}

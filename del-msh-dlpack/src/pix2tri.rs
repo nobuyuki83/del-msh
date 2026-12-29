@@ -59,40 +59,18 @@ pub fn pix2tri_by_raycast(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            //
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::pix2tri",
-                del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                "pix2tri_from_raycast",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2tri::pix2tri_by_raycast(
+                stream(stream_ptr),
+                &cuvec(pix2tri),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                &cuvec(node2tri_btree),
+                &cuvec(node2aabb),
+                (img_shape[0] as usize, img_shape[1] as usize),
+                &cuvec(transform_ndc2world),
             )
             .unwrap();
-            let num_pix = (img_shape[0] * img_shape[1]) as usize;
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_u32(num_tri as u32);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_u32(img_shape[0] as u32);
-            builder.arg_u32(img_shape[1] as u32);
-            builder.arg_data(&transform_ndc2world.data);
-            builder.arg_data(&node2tri_btree.data);
-            builder.arg_data(&node2aabb.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_pix as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!()
@@ -143,83 +121,17 @@ pub fn pix2tri_by_rasterization(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec, LaunchConfig};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_pix = img_w * img_h;
-            // Temporary device buffer: packed (orderable_depth << 32) | tri_id.
-            let pix2packed = CuVec::<u64>::with_capacity(num_pix as usize).unwrap();
-            // Kernel 1: fill with background sentinel (orderable(-inf) | UINT32_MAX).
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::pix2tri",
-                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                    "pix2packed_init",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_dptr(pix2packed.dptr);
-                builder.arg_u32(num_pix as u32);
-                builder
-                    .launch_kernel(
-                        func,
-                        LaunchConfig::from_num_thread_for_max_occupancy(num_pix as u32, func, 0, 0)
-                            .unwrap(),
-                    )
-                    .unwrap();
-            }
-            // Kernel 2: rasterize triangles into pix2packed using atomicMax.
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::pix2tri",
-                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                    "pix2tri_from_rasterization",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_dptr(pix2packed.dptr);
-                builder.arg_u32(num_tri as u32);
-                builder.arg_data(&tri2vtx.data);
-                builder.arg_data(&vtx2xyz.data);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&transform_world2ndc.data);
-                /*
-                builder
-                    .launch_kernel(func, LaunchConfig::for_num_elems_with_num_threads(num_tri as u32, 256))
-                    .unwrap();
-                 */
-                builder
-                    .launch_kernel(
-                        func,
-                        LaunchConfig::from_num_thread_for_max_occupancy(num_tri as u32, func, 0, 0)
-                            .unwrap(),
-                    )
-                    .unwrap();
-            }
-            // Kernel 3: unpack pix2packed Ã¢â€ â€™ pix2tri, pix2depth.
-            {
-                let func = del_cudarc::cache_func::get_function_cached(
-                    "del_msh::pix2tri",
-                    del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                    "pix2tri_unpack",
-                )
-                .unwrap();
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_data(&pix2tri.data);
-                builder.arg_data(&pix2depth.data);
-                builder.arg_dptr(pix2packed.dptr);
-                builder.arg_u32(num_pix as u32);
-                builder
-                    .launch_kernel(
-                        func,
-                        LaunchConfig::from_num_thread_for_max_occupancy(num_pix as u32, func, 0, 0)
-                            .unwrap(),
-                    )
-                    .unwrap();
-            }
-            // pix2packed drops here and frees device memory.
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2tri::pix2tri_by_rasterization(
+                stream(stream_ptr),
+                &cuvec(pix2tri),
+                &cuvec(pix2depth),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                (img_w as usize, img_h as usize),
+                &cuvec(transform_world2ndc),
+            )
+            .unwrap();
         }
         _ => {
             todo!()
@@ -276,39 +188,19 @@ pub fn pix2tri_interpolate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::pix2tri",
-                del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                "interpolate",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2tri::interpolate(
+                stream(stream_ptr),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2tri),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                num_vdim as usize,
+                &cuvec(vtx2val),
+                &cuvec(transform_ndc2world),
+                &cuvec(pix2val),
             )
             .unwrap();
-            let num_pix = (img_h * img_w) as usize;
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&vtx2val.data);
-            builder.arg_u32(num_vdim as u32);
-            builder.arg_data(&transform_ndc2world.data);
-            builder.arg_u32(img_w as u32);
-            builder.arg_u32(img_h as u32);
-            builder.arg_data(&pix2val.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_pix as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!("unsupported device {}", device)
@@ -376,41 +268,21 @@ pub fn pix2tri_interpolate_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let func = del_cudarc::cache_func::get_function_cached(
-                "del_msh::pix2tri",
-                del_msh_cuda::kernels::get("pix2tri").unwrap(),
-                "interpolate_bwd",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::pix2tri::interpolate_bwd(
+                stream(stream_ptr),
+                (img_w as usize, img_h as usize),
+                &cuvec(pix2tri),
+                &cuvec(tri2vtx),
+                &cuvec(vtx2xyz),
+                num_vdim as usize,
+                &cuvec(vtx2val),
+                &cuvec(transform_ndc2world),
+                &cuvec(dldw_pix2val),
+                &cuvec(dldw_vtx2xyz),
+                &cuvec(dldw_vtx2val),
             )
             .unwrap();
-            let num_pix = (img_h * img_w) as usize;
-            let mut builder = del_cudarc::Builder::new(stream);
-            builder.arg_data(&pix2tri.data);
-            builder.arg_data(&tri2vtx.data);
-            builder.arg_data(&vtx2xyz.data);
-            builder.arg_data(&vtx2val.data);
-            builder.arg_u32(num_vdim as u32);
-            builder.arg_data(&transform_ndc2world.data);
-            builder.arg_data(&dldw_pix2val.data);
-            builder.arg_u32(img_w as u32);
-            builder.arg_u32(img_h as u32);
-            builder.arg_data(&dldw_vtx2xyz.data);
-            builder.arg_data(&dldw_vtx2val.data);
-            builder
-                .launch_kernel(
-                    func,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_pix as u32,
-                        func,
-                        0,
-                        0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
         }
         _ => {
             todo!("unsupported device")

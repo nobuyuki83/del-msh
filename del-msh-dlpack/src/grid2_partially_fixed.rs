@@ -50,87 +50,15 @@ pub fn grid2_nearest_to_fixed_cell(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_cell = (img_w * img_h) as u32;
-            let fatbin = del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap();
-            let fn_init = del_cudarc::cache_func::get_function_cached(
-                "del_msh__grid2_partially_fixed",
-                fatbin,
-                "nearest_to_fixed_cell_initialize",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::grid2_partially_fixed::nearest_to_fixed_cell(
+                stream(stream_ptr),
+                (img_w as usize, img_h as usize),
+                &cuvec(cell2isfixed),
+                &cuvec(cell2nearest),
+                &cuvec(cell2distance),
             )
             .unwrap();
-            let fn_jfa = del_cudarc::cache_func::get_function_cached(
-                "del_msh__grid2_partially_fixed",
-                fatbin,
-                "nearest_to_fixed_cell_jump_flood",
-            )
-            .unwrap();
-            let fn_dist = del_cudarc::cache_func::get_function_cached(
-                "del_msh__grid2_partially_fixed",
-                fatbin,
-                "nearest_to_fixed_cell_compute_distance",
-            )
-            .unwrap();
-            let cfg_init = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_cell, fn_init, 0, 0,
-            )
-            .unwrap();
-            let cfg_jfa =
-                del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(num_cell, fn_jfa, 0, 0)
-                    .unwrap();
-            let cfg_dist = del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                num_cell, fn_dist, 0, 0,
-            )
-            .unwrap();
-            // Initialize cell2nearest from cell2isfixed
-            {
-                let mut b = del_cudarc::Builder::new(stream);
-                b.arg_u32(img_w as u32);
-                b.arg_u32(img_h as u32);
-                b.arg_data(&cell2isfixed.data);
-                b.arg_data(&cell2nearest.data);
-                b.launch_kernel(fn_init, cfg_init).unwrap();
-            }
-            // JFA ping-pong: allocate a temp buffer for the second slot
-            let tmp = CuVec::<u32>::with_capacity(num_cell as usize).unwrap();
-            let cell_dptr = cell2nearest.data as cu::CUdeviceptr;
-            let mut src_dptr = cell_dptr;
-            let mut dst_dptr = tmp.dptr;
-            // Start step = largest power of 2 <= max(w, h), halve until step = 0
-            let max_dim = (img_w as u32).max(img_h as u32);
-            let mut step = max_dim.next_power_of_two();
-            if step > 1 {
-                step >>= 1;
-            }
-            while step >= 1 {
-                {
-                    let mut b = del_cudarc::Builder::new(stream);
-                    b.arg_u32(img_w as u32);
-                    b.arg_u32(img_h as u32);
-                    b.arg_dptr(src_dptr);
-                    b.arg_dptr(dst_dptr);
-                    b.arg_u32(step);
-                    b.launch_kernel(fn_jfa, cfg_jfa).unwrap();
-                }
-                std::mem::swap(&mut src_dptr, &mut dst_dptr);
-                step >>= 1;
-            }
-            // If the final result ended up in the temp buffer, copy it to cell2nearest
-            if src_dptr != cell_dptr {
-                del_cudarc::memcpy_d2d_32(cell_dptr, src_dptr, num_cell as usize, stream).unwrap();
-            }
-            // Compute Euclidean distances from nearest indices
-            {
-                let mut b = del_cudarc::Builder::new(stream);
-                b.arg_u32(img_w as u32);
-                b.arg_u32(img_h as u32);
-                b.arg_data(&cell2nearest.data);
-                b.arg_data(&cell2distance.data);
-                b.launch_kernel(fn_dist, cfg_dist).unwrap();
-            }
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -175,36 +103,16 @@ pub fn grid2_smooth_gauss_seidel(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check};
-            use del_dlpack::del_cudarc;
-            let function = del_cudarc::cache_func::get_function_cached(
-                "del_msh__grid2_partially_fixed",
-                del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap(),
-                "smooth_red_black_gauss_seidel",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::grid2_partially_fixed::smooth_gauss_seidel(
+                stream(stream_ptr),
+                (img_w as usize, img_h as usize),
+                &cuvec(cell2isfix),
+                num_vdim as usize,
+                &cuvec(cell2val),
+                num_iter,
             )
             .unwrap();
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_cell = (img_w * img_h) as u32;
-            for i_iter in 0..num_iter * 2 {
-                // Two passes per iteration: red (color=0) then black (color=1)
-                let mut builder = del_cudarc::Builder::new(stream);
-                builder.arg_u32(img_w as u32);
-                builder.arg_u32(img_h as u32);
-                builder.arg_data(&cell2isfix.data);
-                builder.arg_u32(num_vdim as u32);
-                builder.arg_data(&cell2val.data);
-                builder.arg_u32((i_iter % 2) as u32);
-                builder
-                    .launch_kernel(
-                        function,
-                        del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                            num_cell, function, 0, 0,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap();
-            }
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
@@ -252,42 +160,17 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use del_cudarc::{cu, cuda_check, CuVec};
-            use del_dlpack::del_cudarc;
-            cuda_check!(cu::cuInit(0)).unwrap();
-            let stream = del_cudarc::stream_from_u64(stream_ptr);
-            let num_cell = (img_w * img_h) as u32;
-            let num_vals = num_cell as usize * num_vdim as usize;
-            let function = del_cudarc::cache_func::get_function_cached(
-                "del_msh__grid2_partially_fixed",
-                del_msh_cuda::kernels::get("grid2_partially_fixed").unwrap(),
-                "smooth_gauss_seidel_with_radius",
+            use crate::cuda::{cuvec, stream};
+            del_msh_cuda::grid2_partially_fixed::smooth_gauss_seidel_with_radius(
+                stream(stream_ptr),
+                (img_w as usize, img_h as usize),
+                &cuvec(cell2isfixed),
+                &cuvec(cell2dist),
+                ratio,
+                num_vdim as usize,
+                &cuvec(cell2val),
             )
             .unwrap();
-            // Temp buffer acts as the write target (Jacobi ping-pong)
-            let tmp = CuVec::<f32>::with_capacity(num_vals).unwrap();
-            {
-                let mut b = del_cudarc::Builder::new(stream);
-                b.arg_u32(img_w as u32);
-                b.arg_u32(img_h as u32);
-                b.arg_data(&cell2isfixed.data);
-                b.arg_data(&cell2dist.data);
-                b.arg_f32(ratio);
-                b.arg_u32(num_vdim as u32);
-                b.arg_data(&cell2val.data); // pre (read)
-                b.arg_dptr(tmp.dptr); // pos (write)
-                b.launch_kernel(
-                    function,
-                    del_cudarc::LaunchConfig::from_num_thread_for_max_occupancy(
-                        num_cell, function, 0, 0,
-                    )
-                    .unwrap(),
-                )
-                .unwrap();
-            }
-            // Copy result back to cell2val in-place
-            del_cudarc::memcpy_d2d_32(cell2val.data as cu::CUdeviceptr, tmp.dptr, num_vals, stream)
-                .unwrap();
         }
         _ => {
             return Err(pyo3::exceptions::PyNotImplementedError::new_err(
