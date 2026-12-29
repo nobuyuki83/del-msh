@@ -15,6 +15,7 @@ del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0
 del-msh-cpu = { path = "../del-msh-cpu" }
 
 [dev-dependencies]
+anyhow = "1.0.100"
 rand = "0.10.1"
 rand_chacha = "0.10.0"
 

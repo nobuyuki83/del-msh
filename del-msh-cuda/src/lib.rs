@@ -27,7 +27,9 @@ pub mod polyhedron_mesh;
 pub mod quad_oct_tree;
 #[cfg(test)]
 mod test_util;
+pub mod tetmesh_pbd;
 pub mod trimesh3;
 pub mod trimesh3_bem;
+pub mod vtx2color;
 pub mod vtx2elem;
 pub mod vtx2vtx;

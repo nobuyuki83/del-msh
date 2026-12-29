@@ -14,10 +14,27 @@ pub fn from_uniform_mesh(
     num_vtx: usize,
     is_self: bool,
 ) -> Result<(CuVecMut<u32>, CuVecMut<u32>), String> {
-    let num_node = elem2vtx.n / num_elem;
-    assert_eq!(elem2vtx.n, num_elem * num_node);
     let (vtx2jdx, jdx2elem) =
         crate::vtx2elem::from_uniform_mesh(stream, elem2vtx, num_elem, num_vtx)?;
+    from_uniform_mesh_with_vtx2elem(stream, elem2vtx, num_elem, &vtx2jdx, &jdx2elem, is_self)
+}
+
+/// CUDA version of `del_msh_cpu::vtx2vtx::from_uniform_mesh_with_vtx2elem`
+/// * `elem2vtx` - flat array with the same number of vertices for each element
+/// * `vtx2jdx`, `jdx2elem` - elements around each vertex
+///
+/// Returns `(vtx2idx_offset, idx2vtx)`
+pub fn from_uniform_mesh_with_vtx2elem(
+    stream: cu::CUstream,
+    elem2vtx: &CuVec<u32>,
+    num_elem: usize,
+    vtx2jdx: &CuVec<u32>,
+    jdx2elem: &CuVec<u32>,
+    is_self: bool,
+) -> Result<(CuVecMut<u32>, CuVecMut<u32>), String> {
+    let num_vtx = vtx2jdx.n - 1;
+    let num_node = elem2vtx.n / num_elem;
+    assert_eq!(elem2vtx.n, num_elem * num_node);
     let num_buff = if is_self {
         jdx2elem.n * num_node
     } else {

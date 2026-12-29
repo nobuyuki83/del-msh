@@ -1,5 +1,5 @@
 //! Rigid Stanford bunnies (triangle meshes) are dropped in a spherical container and stack with
-//! friction. This is the rigid version of `softbunnystack3.rs`.
+//! friction. This is the rigid version of `bunnystack3_fem.rs`.
 //!
 //! The mass and the inertia tensor are computed from the surface mesh, so a tetrahedral mesh is not
 //! necessary. The motion of a bunny is either of
@@ -17,34 +17,19 @@
 //!   ([`del_geo_core::point3_contact::wdwddw_barrier`])
 //! - friction: the lagged friction potential ([`del_geo_core::point3_contact::wdwddw_friction`])
 
+mod bunnystack3_scene;
+
+use bunnystack3_scene::{
+    self as scene, Contact, Container, CONTACT, CONTAINER, DENSITY, GRAVITY, SIZE,
+};
 use del_geo_core::mat3_col_major::{self, Mat3ColMajor};
+use del_geo_core::point3_contact;
 use del_geo_core::vec3::Vec3;
-use del_geo_core::{point3_contact, sphere};
 use del_msh_cpu::bvhnode2aabb3::search_pairs;
 use del_msh_cpu::linear_solver::dense::DenseMatrix;
 use del_msh_cpu::rigid3::{RigidBodyInertia, RigidBodyState};
 use del_msh_cpu::trimesh3::mass_property;
 use rayon::prelude::*;
-
-const GRAVITY: f64 = 9.8;
-
-/// fixed rigid sphere. The bunnies are inside
-struct Container {
-    center: [f64; 3],
-    rad: f64,
-}
-
-/// parameters of the contact
-struct Contact {
-    /// distance where the contact force starts
-    dhat: f64,
-    /// stiffness of the barrier
-    stiff: f64,
-    /// Coulomb friction coefficient
-    friction: f64,
-    /// sliding speed where the friction reaches the Coulomb limit
-    eps_velocity: f64,
-}
 
 /// The shape shared by all the bunnies. The origin is the center of mass
 struct Shape {
@@ -561,41 +546,6 @@ impl Shape {
             })
             .collect()
     }
-
-    /// check that the bunnies neither intersect nor leave the container
-    fn assert_valid(&self, container: &Container, body2vtx2xyz: &[Vec<[f64; 3]>]) {
-        for p in body2vtx2xyz.iter().flatten() {
-            assert!(p.sub(&container.center).norm() < container.rad);
-        }
-        let body2aabbs: Vec<_> = body2vtx2xyz
-            .iter()
-            .map(|vtx2xyz| {
-                del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-                    0,
-                    &self.node2tri_btree,
-                    &self.tri2vtx,
-                    vtx2xyz,
-                    None,
-                )
-            })
-            .collect();
-        for i in 0..body2vtx2xyz.len() {
-            for j in i + 1..body2vtx2xyz.len() {
-                let btree = &self.node2tri_btree;
-                for (i_tri, j_tri) in
-                    search_pairs(btree, &body2aabbs[i], btree, &body2aabbs[j], 1.0e-10)
-                {
-                    let [p0, p1, p2] = self.tri2vtx[i_tri].map(|i_vtx| &body2vtx2xyz[i][i_vtx]);
-                    let [q0, q1, q2] = self.tri2vtx[j_tri].map(|j_vtx| &body2vtx2xyz[j][j_vtx]);
-                    assert!(
-                        del_geo_core::tri3::intersection_against_tri3(p0, p1, p2, q0, q1, q2)
-                            .is_none(),
-                        "the bunnies {i} and {j} intersect"
-                    );
-                }
-            }
-        }
-    }
 }
 
 impl Pair {
@@ -629,18 +579,6 @@ impl Pair {
             Pair::EdgeEdge(_) => point3_contact::wdwddw_barrier::<f64, 2>,
         };
         wdwddw(node2xyz, &node2coeff, contact.dhat, contact.stiff, true)
-    }
-}
-
-impl Container {
-    fn wdwddw_barrier(&self, contact: &Contact, p: &[f64; 3]) -> Option<(f64, [f64; 3], [f64; 9])> {
-        sphere::wdwddw_barrier_inside(self.rad, &self.center, p, contact.dhat, contact.stiff)
-    }
-
-    /// contact force acting on a vertex
-    fn force(&self, contact: &Contact, p: &[f64; 3]) -> [f64; 3] {
-        let (_, dw, _) = self.wdwddw_barrier(contact, p).unwrap();
-        dw.scale(-1.)
     }
 }
 
@@ -1010,44 +948,17 @@ fn test_mass_property() {
 
 /// container, contact and the initial state of the bunnies
 fn problem() -> anyhow::Result<(Shape, Container, Contact, Vec<RigidBodyState<f64>>)> {
-    let size = 0.48; // longest side of a bunny
-    let (shape, cog) = Shape::bunny(size, 1000.)?;
-    // the bunnies are at the center and the vertices of a regular icosahedron
-    let centers = {
-        let rad = 0.64;
-        let mut centers = vec![[0.; 3], [0., 0., -rad], [0., 0., rad]];
-        for i in 0..10 {
-            let t = std::f64::consts::PI * i as f64 / 5.;
-            let sign = if i % 2 == 0 { -1. } else { 1. };
-            centers.push([2. * t.cos(), 2. * t.sin(), sign].scale(rad / 5f64.sqrt()));
-        }
-        centers
-    };
-    let states = centers
+    let (shape, cog) = Shape::bunny(SIZE, DENSITY)?;
+    let states = scene::transforms()
         .into_iter()
-        .enumerate()
-        .map(|(i, center)| {
-            let [rx, ry, rz] = [0.9, 1.7, 2.3].map(|v| v * i as f64);
-            let rot = mat3_col_major::from_bryant_angles(rx, ry, rz);
-            RigidBodyState {
-                pos: center.add(&rot.mult_vec(&cog)),
-                rot,
-                velo: [0.; 3],
-                omega: [0.; 3],
-            }
+        .map(|(rot, center)| RigidBodyState {
+            pos: center.add(&rot.mult_vec(&cog)),
+            rot,
+            velo: [0.; 3],
+            omega: [0.; 3],
         })
         .collect();
-    let container = Container {
-        center: [0.; 3],
-        rad: 1.,
-    };
-    let contact = Contact {
-        dhat: 0.01,
-        stiff: 1.0e6,
-        friction: 0.3,
-        eps_velocity: 1.0e-2,
-    };
-    Ok((shape, container, contact, states))
+    Ok((shape, CONTAINER, CONTACT, states))
 }
 
 /// Compare the derivatives of the energy of an affine body with the finite difference.
@@ -1103,8 +1014,6 @@ fn stack<B: Body<N>, const N: usize>(name: &str) -> anyhow::Result<f64> {
     let (dt, num_step) = (0.01, 300);
     let num_body = states.len();
 
-    let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
-    std::fs::create_dir_all(path_dir_out)?;
     let num_vtx = shape.vtx2xyz.len();
     let tri2vtx: Vec<[usize; 3]> = (0..num_body)
         .flat_map(|i_body| {
@@ -1112,28 +1021,16 @@ fn stack<B: Body<N>, const N: usize>(name: &str) -> anyhow::Result<f64> {
             tri2vtx.map(move |t| t.map(|i_vtx| i_vtx + i_body * num_vtx))
         })
         .collect();
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir_out.join(format!("{name}.obj")),
-        &tri2vtx,
+    let vtx2body = (0..num_vtx * num_body).map(|i| i / num_vtx).collect();
+    let mut recorder = scene::Recorder::new(
+        &format!("../target/out_del_msh_cpu/{name}"),
+        &container,
+        tri2vtx,
+        vtx2body,
         &shape.body2vtx2xyz(&states).concat(),
-    )?;
-    let sphere_mesh =
-        del_msh_cpu::trimesh3_primitive::sphere_yup::<usize, f64>(container.rad, 32, 32);
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
-        path_dir_out.join(format!("{name}__container.obj")),
-        &sphere_mesh.tri2vtx,
-        &sphere_mesh.vtx2xyz,
-    )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
-        path_dir_out.join(format!("{name}.pc2")),
-        num_vtx * num_body,
-        1.0,
-        1.0,
     )?;
     let weight = shape.weight() * num_body as f64;
     let tol_residual = 1.0e-4 * weight;
-    shape.assert_valid(&container, &shape.body2vtx2xyz(&states));
-    cache.write_frame(shape.body2vtx2xyz(&states).concat().as_flattened())?;
     let mut energy = total_energy(&shape, &container, &contact, &states);
     let mut max_iter = 0;
     let mut max_distortion = 0f64;
@@ -1147,9 +1044,7 @@ fn stack<B: Body<N>, const N: usize>(name: &str) -> anyhow::Result<f64> {
             steps_inconsistent.push(i_step);
         }
         max_iter = max_iter.max(num_iter);
-        let body2vtx2xyz = shape.body2vtx2xyz(&states);
-        cache.write_frame(body2vtx2xyz.concat().as_flattened())?;
-        shape.assert_valid(&container, &body2vtx2xyz);
+        recorder.write_frame(&shape.body2vtx2xyz(&states).concat())?;
         for s in &states {
             let (mat, _) = s.affine(&s.dof());
             let mtm = mat.transpose().mult_mat_col_major(&mat);
@@ -1161,7 +1056,7 @@ fn stack<B: Body<N>, const N: usize>(name: &str) -> anyhow::Result<f64> {
         assert!(energy_new < energy + 1.0e-3 * weight * container.rad);
         energy = energy_new;
     }
-    cache.finish()?;
+    recorder.finish()?;
     println!("{name}");
     println!("maximum distortion: {max_distortion:e}");
     println!("maximum Newton iterations in a step: {max_iter}");
@@ -1169,72 +1064,61 @@ fn stack<B: Body<N>, const N: usize>(name: &str) -> anyhow::Result<f64> {
     println!("steps with inconsistent friction: {steps_inconsistent:?}");
     assert!(steps_inconsistent.len() <= num_step / 20);
 
-    // the bunnies almost come to rest
     let kinetic: f64 = states.iter().map(|s| s.kinetic_energy(&shape)).sum();
     let speed_rms = (2. * kinetic * GRAVITY / weight).sqrt();
-    println!("root mean square of the speed: {speed_rms}");
-    assert!(speed_rms < 0.05);
+    scene::assert_at_rest(speed_rms);
 
     // force and torque (around the center) from the container
-    let (mut force, mut force_friction, mut torque) = ([0.; 3], 0., [0.; 3]);
+    let mut support = scene::Support::default();
     let mut body2support = vec![0.; num_body];
     let body2vtx2xyz = shape.body2vtx2xyz(&states);
     let step = Step::new(&shape, &container, &contact, dt, &states_prev);
     let frictions = step.frictions(&body2vtx2xyz);
     for f in frictions.iter().filter(|f| f.is_container) {
         let (_, dw, _) = step.wdwddw_friction(f, &body2vtx2xyz);
-        let force_vtx = f.normal.scale(f.force).sub(&dw);
-        force.add_in_place(&force_vtx);
-        force_friction += dw.norm();
+        let (force_normal, friction) = (f.normal.scale(f.force), dw.scale(-1.));
         let Node { i_body, i_vtx } = f.nodes[0];
-        let arm = body2vtx2xyz[i_body][i_vtx].sub(&container.center);
-        torque.add_in_place(&arm.cross(&force_vtx));
-        body2support[i_body] += force_vtx[2] / shape.weight();
+        support.add(
+            &container,
+            &body2vtx2xyz[i_body][i_vtx],
+            &force_normal,
+            &friction,
+        );
+        body2support[i_body] += (force_normal[2] + friction[2]) / shape.weight();
     }
     let com = states
         .iter()
         .fold([0.; 3], |sum, s| sum.add(&s.affine(&s.dof()).1))
-        .scale(1. / num_body as f64)
-        .sub(&container.center);
-    println!("weight: {weight}, force: {force:?}, friction: {force_friction}");
-    println!("center of mass: {com:?}, torque: {torque:?}");
-    // the container supports the weight, and a part of the support is the friction
-    let force_gravity = [0., 0., -weight];
-    assert!(force.add(&force_gravity).norm() < 1.0e-2 * weight);
-    assert!(force_friction > 1.0e-2 * weight);
-    // the torque of the friction balances with that of the gravity
-    let torque_gravity = com.cross(&force_gravity);
-    assert!(torque.add(&torque_gravity).norm() < 1.0e-2 * weight * container.rad);
-    // the bunnies are stacked, i.e., some of them are lifted by the others
-    println!("ratio of the weight directly supported by the container: {body2support:.2?}");
-    assert!(body2support.iter().filter(|&&ratio| ratio < 0.5).count() >= 2);
+        .scale(1. / num_body as f64);
+    support.assert_balanced(&container, weight, &com);
+    scene::assert_stacked(&body2support);
     Ok(max_distortion)
 }
 
 /// Rigid bodies with 6 degrees of freedom
 ///
-/// Run with `cargo test --release -p del-msh-cpu --test rigidbunnystack3`
+/// Run with `cargo test --release -p del-msh-cpu --test bunnystack3_rigid`
 #[test]
 #[cfg_attr(
     debug_assertions,
     ignore = "it takes several minutes without optimization"
 )]
 fn test_stack() -> anyhow::Result<()> {
-    let distortion = stack::<RigidBodyState<f64>, 6>("rigidbunnystack3__stack")?;
+    let distortion = stack::<RigidBodyState<f64>, 6>("bunnystack3_rigid__stack")?;
     assert!(distortion < 1.0e-10);
     Ok(())
 }
 
 /// Affine Body Dynamics with 12 degrees of freedom. The bunnies are almost rigid
 ///
-/// Run with `cargo test --release -p del-msh-cpu --test rigidbunnystack3`
+/// Run with `cargo test --release -p del-msh-cpu --test bunnystack3_rigid`
 #[test]
 #[cfg_attr(
     debug_assertions,
     ignore = "it takes several minutes without optimization"
 )]
 fn test_stack_affine() -> anyhow::Result<()> {
-    let distortion = stack::<AffineBodyState, 12>("rigidbunnystack3__stack_affine")?;
+    let distortion = stack::<AffineBodyState, 12>("bunnystack3_rigid__stack_affine")?;
     assert!(distortion < 1.0e-3);
     Ok(())
 }

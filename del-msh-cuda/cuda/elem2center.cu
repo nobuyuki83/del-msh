@@ -39,4 +39,25 @@ void from_polygon_mesh_as_points(
     }
 }
 
+__global__
+void from_uniform_mesh_as_points(
+    const uint32_t num_elem,
+    const uint32_t num_node,
+    const uint32_t* elem2vtx,
+    const uint32_t num_dim,
+    const float* vtx2xyz,
+    float* elem2center)
+{
+    const uint32_t i_elem = blockDim.x * blockIdx.x + threadIdx.x;
+    if (i_elem >= num_elem) { return; }
+    //
+    for (uint32_t i_dim = 0; i_dim < num_dim; ++i_dim) {
+        float sum = 0.f;
+        for (uint32_t i_node = 0; i_node < num_node; ++i_node) {
+            sum += vtx2xyz[elem2vtx[i_elem * num_node + i_node] * num_dim + i_dim];
+        }
+        elem2center[i_elem * num_dim + i_dim] = sum / float(num_node);
+    }
+}
+
 } // extern "C"

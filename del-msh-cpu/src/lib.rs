@@ -29,6 +29,7 @@ pub mod polyloop3s;
 pub mod quadmesh;
 pub mod quadmesh2;
 pub mod tetmesh;
+pub mod tetmesh_pbd;
 pub mod trimesh2;
 pub mod trimesh2_plate_bending;
 pub mod trimesh2_solid;

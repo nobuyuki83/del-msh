@@ -1,4 +1,4 @@
-use del_cudarc::{cu, Builder, CuVec, LaunchConfig};
+use del_cudarc::{cu, cuda_check, Builder, CuVec, LaunchConfig};
 
 /// Launch a kernel with at least `num_thread` threads
 /// * `module` - "del_msh::{name of the file in the `cuda` directory}"
@@ -14,6 +14,41 @@ pub(crate) fn launch(
     let func = get_function(module, kernel)?;
     let cfg = LaunchConfig::from_num_thread_for_max_occupancy(num_thread, func, 0, 0)?;
     launch_function(stream, func, cfg, set_args)
+}
+
+/// The same as [`launch`] but it does not wait for the kernel to finish.
+/// Call [`synchronize`] before the arrays used in the kernel are dropped.
+pub(crate) fn launch_async(
+    stream: cu::CUstream,
+    module: &'static str,
+    kernel: &'static str,
+    num_thread: usize,
+    set_args: impl FnOnce(&mut Builder),
+) -> Result<(), String> {
+    let num_thread = to_u32(num_thread)?;
+    let func = get_function(module, kernel)?;
+    let cfg = LaunchConfig::from_num_thread_for_max_occupancy(num_thread, func, 0, 0)?;
+    let mut builder = Builder::new(stream);
+    set_args(&mut builder);
+    // the values of the arguments are copied in this function
+    cuda_check!(cu::cuLaunchKernel(
+        func,
+        cfg.grid_dim.0,
+        cfg.grid_dim.1,
+        cfg.grid_dim.2,
+        cfg.block_dim.0,
+        cfg.block_dim.1,
+        cfg.block_dim.2,
+        cfg.shared_mem_bytes,
+        stream,
+        builder.args.as_mut_ptr(),
+        std::ptr::null_mut(),
+    ))
+}
+
+/// Wait for all the kernels in the stream
+pub(crate) fn synchronize(stream: cu::CUstream) -> Result<(), String> {
+    cuda_check!(cu::cuStreamSynchronize(stream))
 }
 
 /// Launch a kernel with the specified numbers of blocks and threads

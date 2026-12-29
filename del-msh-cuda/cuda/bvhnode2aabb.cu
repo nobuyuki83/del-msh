@@ -121,4 +121,42 @@ void from_polyhedron_mesh(
 
 }
 
+/// Bounding boxes of the elements with the same number of vertices.
+/// If `vtx2xyz1` is not null, the boxes include the motion from `vtx2xyz0` to `vtx2xyz1`.
+__global__
+void from_uniform_mesh3(
+    float* bvhnode2aabb,
+    int* bvhbranch2flag,
+    const uint32_t* bvhnodes,
+    const uint32_t num_elem,
+    const uint32_t num_node,
+    const uint32_t* elem2vtx,
+    const float* vtx2xyz0,
+    const float* vtx2xyz1)
+{
+  const uint32_t ii_elem = blockDim.x * blockIdx.x + threadIdx.x;
+  if (ii_elem >= num_elem) return;
+  uint32_t i_bvhnode = num_elem - 1 + ii_elem;
+  { // leaf
+    const uint32_t i_elem = bvhnodes[i_bvhnode*3+1];
+    float* aabb = bvhnode2aabb + i_bvhnode*6;
+    aabb3::set_point(aabb, vtx2xyz0 + elem2vtx[i_elem*num_node]*3, 0.f);
+    for (uint32_t i_node = 0; i_node < num_node; ++i_node) {
+      const uint32_t i_vtx = elem2vtx[i_elem*num_node+i_node];
+      aabb3::add_point(aabb, vtx2xyz0 + i_vtx*3, 0.f);
+      if (vtx2xyz1 != nullptr) { aabb3::add_point(aabb, vtx2xyz1 + i_vtx*3, 0.f); }
+    }
+  }
+  while (bvhnodes[i_bvhnode*3] != UINT_MAX) {
+    __threadfence(); // the box of this node is visible to the thread working on the parent
+    i_bvhnode = bvhnodes[i_bvhnode*3];
+    if (atomicCAS(bvhbranch2flag+i_bvhnode, 0, 1) == 0) { return; } // wait for the other child
+    __threadfence();
+    aabb3::set_merged_two_aabbs(
+        bvhnode2aabb + i_bvhnode*6,
+        bvhnode2aabb + bvhnodes[i_bvhnode*3+1]*6,
+        bvhnode2aabb + bvhnodes[i_bvhnode*3+2]*6);
+  }
+}
+
 }

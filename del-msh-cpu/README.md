@@ -96,6 +96,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | | tetrahedral mesh from a signed distance field | `isosurface_stuffing` |
 | | 2D dynamic triangulation, Voronoi diagram, convex hull | `trimesh2_dynamic`, `voronoi2`, `convexhull2` |
 | Topology | adjacency of vertices, edges and elements | `vtx2vtx`, `vtx2elem`, `edge2vtx`, `elem2elem` |
+| | vertex coloring for the parallel Gauss-Seidel method | `vtx2color` |
 | | connected components, Loop subdivision | `elem2group`, `trimesh3_subdiv_loop` |
 | Input / output | OBJ, OFF, PLY, VTK, Nastran, SVG, PC2 | `io_*` |
 | Spatial search | bounding volume hierarchy (BVH), Kd-tree | `bvhnodes_morton`, `bvhnode2aabb3`, `kdtree2` |
@@ -105,6 +106,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | | smooth cross field | `trimesh3_4rotsym` |
 | Simulation | thin shell, elastic solid, plate bending | `trimesh3_shell`, `trimesh2_solid`, `hexmesh3_solidhyper`, `trimesh2_plate_bending` |
 | | elastic rods, rigid body | `polyline3s`, `rigid3` |
+| | elastic bodies with contact by Position Based Dynamics | `tetmesh_pbd` |
 | Rendering | ray casting, silhouette gradient, antialiasing | `trimesh3_raycast`, `edgegrad`, `antialias` |
 
 See the [API documentation](https://docs.rs/del-msh-cpu) for the full list.
