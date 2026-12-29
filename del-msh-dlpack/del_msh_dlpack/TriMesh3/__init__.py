@@ -24,23 +24,23 @@ def torus(major_raidus: float, minor_radius: float, ndiv_major: int, ndiv_minor:
     )
 
 
-def sphere(raidus: float, ndiv_longtitude: int, ndiv_latitude: int):
+def sphere(raidus: float, ndiv_latitude: int, ndiv_longitude: int):
     from ..del_msh_dlpack import trimesh3_primitive_sphere_yup
 
-    return trimesh3_primitive_sphere_yup(raidus, ndiv_longtitude, ndiv_latitude)
+    return trimesh3_primitive_sphere_yup(raidus, ndiv_latitude, ndiv_longitude)
 
 
 def capsule(
     radius: float,
     length: float,
     ndiv_circumference: int,
-    ndiv_longtitude: int,
+    ndiv_latitude: int,
     ndiv_length: int,
 ):
     from ..del_msh_dlpack import trimesh3_primitive_capsule_yup
 
     return trimesh3_primitive_capsule_yup(
-        radius, length, ndiv_circumference, ndiv_longtitude, ndiv_length
+        radius, length, ndiv_circumference, ndiv_latitude, ndiv_length
     )
 
 
@@ -59,10 +59,10 @@ def cylinder(
     )
 
 
-def hemisphere(radius: float, ndiv_longtitude: int, ndiv_latitude: int):
+def hemisphere(radius: float, ndiv_latitude: int, ndiv_longitude: int):
     from ..del_msh_dlpack import trimesh3_primitive_hemisphere_zup
 
-    return trimesh3_primitive_hemisphere_zup(radius, ndiv_longtitude, ndiv_latitude)
+    return trimesh3_primitive_hemisphere_zup(radius, ndiv_latitude, ndiv_longitude)
 
 
 def make_bvhnode2aabb_from_bvhnodes(

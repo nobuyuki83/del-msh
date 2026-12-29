@@ -44,13 +44,13 @@ fn trimesh3_primitive_torus_zup(
 fn trimesh3_primitive_sphere_yup(
     py: Python<'_>,
     radius: f32,
-    ndiv_longtitude: usize,
     ndiv_latitude: usize,
+    ndiv_longitude: usize,
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
     let trimesh3 = del_msh_cpu::trimesh3_primitive::sphere_yup::<u32, f32>(
         radius,
-        ndiv_longtitude,
         ndiv_latitude,
+        ndiv_longitude,
     );
     let tri2vtx_cap = del_dlpack::make_capsule_from_vec(
         py,
@@ -103,17 +103,17 @@ fn trimesh3_primitive_capsule_yup(
     radius: f32,
     length: f32,
     ndiv_circumference: usize,
-    ndiv_longtitude: usize,
+    ndiv_latitude: usize,
     ndiv_length: usize,
 ) -> PyResult<Capsules> {
     check_ndiv("ndiv_circumference", ndiv_circumference, 3)?;
-    check_ndiv("ndiv_longtitude", ndiv_longtitude, 1)?;
+    check_ndiv("ndiv_latitude", ndiv_latitude, 1)?;
     check_ndiv("ndiv_length", ndiv_length, 1)?;
     let (tri2vtx, vtx2xyz) = del_msh_cpu::trimesh3_primitive::capsule_yup::<u32, f32>(
         radius,
         length,
         ndiv_circumference,
-        ndiv_longtitude,
+        ndiv_latitude,
         ndiv_length,
     );
     to_capsules(py, tri2vtx, vtx2xyz)
@@ -159,12 +159,12 @@ fn trimesh3_primitive_cylinder_yup(
 fn trimesh3_primitive_hemisphere_zup(
     py: Python<'_>,
     radius: f32,
-    ndiv_longtitude: usize,
     ndiv_latitude: usize,
+    ndiv_longitude: usize,
 ) -> PyResult<Capsules> {
-    check_ndiv("ndiv_longtitude", ndiv_longtitude, 1)?;
-    check_ndiv("ndiv_latitude", ndiv_latitude, 3)?;
+    check_ndiv("ndiv_latitude", ndiv_latitude, 1)?;
+    check_ndiv("ndiv_longitude", ndiv_longitude, 3)?;
     let (tri2vtx, vtx2xyz) =
-        del_msh_cpu::trimesh3_primitive::hemisphere_zup(radius, ndiv_longtitude, ndiv_latitude);
+        del_msh_cpu::trimesh3_primitive::hemisphere_zup(radius, ndiv_latitude, ndiv_longitude);
     to_capsules(py, tri2vtx, vtx2xyz)
 }

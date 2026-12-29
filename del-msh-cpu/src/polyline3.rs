@@ -175,7 +175,7 @@ pub fn set_vtx2xyz_for_generalized_cylinder_open_end<Index, T>(
 pub fn to_trimesh3_capsule<T>(
     vtxl2xyz: &[[T; 3]],
     ndiv_circum: usize,
-    ndiv_longtitude: usize,
+    ndiv_latitude: usize,
     r: T,
 ) -> (Vec<[usize; 3]>, Vec<[T; 3]>)
 where
@@ -194,14 +194,14 @@ where
         T::one(),
         T::one(),
         ndiv_circum,
-        2 * ndiv_longtitude + ndiv_length - 2,
+        2 * ndiv_latitude + ndiv_length - 2,
         true,
     );
     let tri2vtx = Vec::<[usize; 3]>::from(tri2vtx.as_slice());
     let mut vtx2xyz = Vec::<[T; 3]>::from(vtx2xyz.as_slice());
     assert_eq!(
         vtx2xyz.len(),
-        (2 * ndiv_longtitude + ndiv_length - 1) * ndiv_circum + 2
+        (2 * ndiv_latitude + ndiv_length - 1) * ndiv_circum + 2
     );
     let pi: T = T::PI();
     let one = T::one();
@@ -215,12 +215,12 @@ where
         vtx2xyz[0][1] = q[1];
         vtx2xyz[0][2] = q[2];
     }
-    for ir in 0..ndiv_longtitude {
+    for ir in 0..ndiv_latitude {
         let p0 = vtxl2xyz[0];
         let ex = &vtxl2framex[0];
         let ey = &vtxl2framey[0];
         let ez = framez(vtxl2xyz, 0);
-        let t0 = pi * half * (ndiv_longtitude - 1 - ir).as_() / ndiv_longtitude.as_();
+        let t0 = pi * half * (ndiv_latitude - 1 - ir).as_() / ndiv_latitude.as_();
         let c0 = r * num_traits::Float::cos(t0);
         for ic in 0..ndiv_circum {
             let theta = 2.as_() * pi * ic.as_() / ndiv_circum.as_();
@@ -242,17 +242,17 @@ where
             let ay = ey.scale(r * num_traits::Float::cos(theta));
             let ax = ex.scale(r * num_traits::Float::sin(theta));
             let q = p0.add(&ay).add(&ax);
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][0] = q[0];
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][1] = q[1];
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][2] = q[2];
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][0] = q[0];
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][1] = q[1];
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][2] = q[2];
         }
     }
-    for ir in 0..ndiv_longtitude {
+    for ir in 0..ndiv_latitude {
         let p0 = vtxl2xyz[num_vtxl - 1];
         let ex = &vtxl2framex[num_vtxl - 1];
         let ey = &vtxl2framey[num_vtxl - 1];
         let ez = framez(vtxl2xyz, num_vtxl - 1);
-        let t0 = pi * half * ir.as_() / ndiv_longtitude.as_();
+        let t0 = pi * half * ir.as_() / ndiv_latitude.as_();
         let c0 = r * num_traits::Float::cos(t0);
         for ic in 0..ndiv_circum {
             let theta = 2.as_() * pi * ic.as_() / ndiv_circum.as_();
@@ -260,9 +260,9 @@ where
             let ay = ey.scale(c0 * num_traits::Float::cos(theta));
             let ax = ex.scale(c0 * num_traits::Float::sin(theta));
             let q = p0.add(&az).add(&ax).add(&ay);
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][0] = q[0];
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][1] = q[1];
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][2] = q[2];
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][0] = q[0];
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][1] = q[1];
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][2] = q[2];
         }
     }
     {

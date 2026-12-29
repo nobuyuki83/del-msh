@@ -130,8 +130,8 @@ where
     Index: num_traits::PrimInt + 'static + Copy,
     usize: AsPrimitive<Index>,
 {
-    let ndiv_longtitude = ndiv_side + 2;
-    let num_tri = ndiv_circumference * (ndiv_longtitude - 1) * 2 + ndiv_circumference * 2;
+    let ndiv_latitude = ndiv_side + 2;
+    let num_tri = ndiv_circumference * (ndiv_latitude - 1) * 2 + ndiv_circumference * 2;
     let mut tri2vtx = Vec::<[Index; 3]>::with_capacity(num_tri);
     for ic in 0..ndiv_circumference {
         tri2vtx.push([
@@ -140,7 +140,7 @@ where
             ((ic + 1) % ndiv_circumference + 1).as_(),
         ]);
     }
-    for ih in 0..ndiv_longtitude - 2 {
+    for ih in 0..ndiv_latitude - 2 {
         for ic in 0..ndiv_circumference {
             let i1 = (ih + 0) * ndiv_circumference + 1 + (ic + 0) % ndiv_circumference;
             let i2 = (ih + 0) * ndiv_circumference + 1 + (ic + 1) % ndiv_circumference;
@@ -151,9 +151,9 @@ where
         }
     }
     for ic in 0..ndiv_circumference {
-        let i0 = ndiv_circumference * (ndiv_longtitude - 1) + 1;
-        let i1 = (ndiv_longtitude - 2) * ndiv_circumference + 1 + (ic + 1) % ndiv_circumference;
-        let i2 = (ndiv_longtitude - 2) * ndiv_circumference + 1 + (ic + 0) % ndiv_circumference;
+        let i0 = ndiv_circumference * (ndiv_latitude - 1) + 1;
+        let i1 = (ndiv_latitude - 2) * ndiv_circumference + 1 + (ic + 1) % ndiv_circumference;
+        let i2 = (ndiv_latitude - 2) * ndiv_circumference + 1 + (ic + 0) % ndiv_circumference;
         tri2vtx.push([i0.as_(), i1.as_(), i2.as_()]);
     }
     tri2vtx
@@ -218,7 +218,7 @@ pub fn capsule_yup<Index, Real>(
     r: Real,
     l: Real,
     ndiv_circum: usize,
-    ndiv_longtitude: usize,
+    ndiv_latitude: usize,
     ndiv_length: usize,
 ) -> (Vec<[Index; 3]>, Vec<[Real; 3]>)
 where
@@ -230,12 +230,12 @@ where
         Real::one(),
         Real::one(),
         ndiv_circum,
-        2 * ndiv_longtitude + ndiv_length - 2,
+        2 * ndiv_latitude + ndiv_length - 2,
         true,
     );
     assert_eq!(
         vtx2xyz.len(),
-        (2 * ndiv_longtitude + ndiv_length - 1) * ndiv_circum + 2
+        (2 * ndiv_latitude + ndiv_length - 1) * ndiv_circum + 2
     );
     let pi: Real = Real::PI();
     let one = Real::one();
@@ -247,8 +247,8 @@ where
         vtx2xyz[0][1] = -l * half - r;
         vtx2xyz[0][2] = Real::zero();
     }
-    for ir in 0..ndiv_longtitude {
-        let t0 = pi * half * (ndiv_longtitude - 1 - ir).as_() / ndiv_longtitude.as_();
+    for ir in 0..ndiv_latitude {
+        let t0 = pi * half * (ndiv_latitude - 1 - ir).as_() / ndiv_latitude.as_();
         let y0 = -l * half - r * t0.sin();
         let c0 = r * t0.cos();
         for ic in 0..ndiv_circum {
@@ -262,21 +262,21 @@ where
         let y0 = -l * half + <usize as AsPrimitive<Real>>::as_(il + 1) * l / ndiv_length.as_();
         for ic in 0..ndiv_circum {
             let theta: Real = two * pi * ic.as_() / ndiv_circum.as_();
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][0] = r * theta.cos();
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][1] = y0;
-            vtx2xyz[1 + (il + ndiv_longtitude) * ndiv_circum + ic][2] = r * theta.sin();
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][0] = r * theta.cos();
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][1] = y0;
+            vtx2xyz[1 + (il + ndiv_latitude) * ndiv_circum + ic][2] = r * theta.sin();
         }
     }
-    for ir in 0..ndiv_longtitude {
-        let t0 = pi * half * ir.as_() / ndiv_longtitude.as_();
+    for ir in 0..ndiv_latitude {
+        let t0 = pi * half * ir.as_() / ndiv_latitude.as_();
         let y0 = l * half + r * t0.sin();
         let c0 = r * t0.cos();
         for ic in 0..ndiv_circum {
             let theta: Real = two * pi * ic.as_() / ndiv_circum.as_();
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][0] =
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][0] =
                 c0 * theta.cos();
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][1] = y0;
-            vtx2xyz[1 + (ir + ndiv_length + ndiv_longtitude - 1) * ndiv_circum + ic][2] =
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][1] = y0;
+            vtx2xyz[1 + (ir + ndiv_length + ndiv_latitude - 1) * ndiv_circum + ic][2] =
                 c0 * theta.sin();
         }
     }
@@ -301,7 +301,7 @@ pub fn capsule_connecting_two_point<Index, Real>(
     p1: &[Real; 3],
     rad: Real,
     ndiv_circum: usize,
-    ndiv_longtitude: usize,
+    ndiv_latitude: usize,
     ndiv_length: usize,
 ) -> (Vec<[Index; 3]>, Vec<[Real; 3]>)
 where
@@ -314,7 +314,7 @@ where
     let half = one / (one + one);
     let len = p1.sub(p0).norm();
     let (tri2vtx, mut vtx2xyz) =
-        capsule_yup::<Index, Real>(rad, len, ndiv_circum, ndiv_longtitude, ndiv_length);
+        capsule_yup::<Index, Real>(rad, len, ndiv_circum, ndiv_latitude, ndiv_length);
     let q2 = [Real::zero(), len * half, Real::zero()];
     let mat = del_geo_core::mat3_col_major::minimum_rotation_matrix(
         &[Real::zero(), Real::one(), Real::zero()],
@@ -333,7 +333,7 @@ where
 pub fn torus_zup<Index, Float>(
     major_radius: Float,
     minor_radius: Float,
-    ndiv_major: usize, // latitude
+    ndiv_major: usize, // longitude
     ndiv_minor: usize,
 ) -> (Vec<[Index; 3]>, Vec<[Float; 3]>)
 where
@@ -342,7 +342,7 @@ where
     f32: AsPrimitive<Float>,
     usize: AsPrimitive<Float> + AsPrimitive<Index>,
 {
-    let rlg: Float = (std::f32::consts::PI * 2_f32).as_() / ndiv_major.as_(); // latitude
+    let rlg: Float = (std::f32::consts::PI * 2_f32).as_() / ndiv_major.as_(); // longitude
     let rlt: Float = (std::f32::consts::PI * 2_f32).as_() / ndiv_minor.as_();
     let mut vtx2xyz: Vec<_> = vec![[Float::zero(); 3]; ndiv_major * ndiv_minor];
     for ilg in 0..ndiv_major {
@@ -380,11 +380,13 @@ fn test_torus_tri3() {
 // --------------
 
 /// the pole is y-axis
+/// * `n_latitude` - number of divisions from pole to pole (>= 2)
+/// * `n_longitude` - number of divisions around the y-axis (>= 3)
 #[allow(clippy::identity_op)]
 pub fn sphere_yup<Index, Real>(
     radius: Real,
-    n_longitude: usize,
     n_latitude: usize,
+    n_longitude: usize,
 ) -> crate::trimesh3::TriMesh3Owned<Index, Real>
 where
     Real: num_traits::Float + 'static,
@@ -395,31 +397,31 @@ where
     let mut vtx2xyz = Vec::<[Real; 3]>::new();
     let mut tri2vtx = Vec::<[Index; 3]>::new();
     vtx2xyz.clear();
-    if n_longitude <= 1 || n_latitude <= 2 {
+    if n_latitude <= 1 || n_longitude <= 2 {
         return TriMesh3Owned { tri2vtx, vtx2xyz };
     }
     let pi: Real = std::f32::consts::PI.as_();
-    let dl: Real = pi / n_longitude.as_();
+    let dl: Real = pi / n_latitude.as_();
     let two = Real::one() + Real::one();
-    let dr: Real = two * pi / n_latitude.as_();
-    vtx2xyz.reserve((n_latitude * (n_longitude - 1) + 2) * 3);
-    for ila in 0..n_longitude + 1 {
+    let dr: Real = two * pi / n_longitude.as_();
+    vtx2xyz.reserve((n_longitude * (n_latitude - 1) + 2) * 3);
+    for ila in 0..n_latitude + 1 {
         let y0 = (dl * ila.as_()).cos();
         let r0 = (dl * ila.as_()).sin();
-        for ilo in 0..n_latitude {
+        for ilo in 0..n_longitude {
             let x0 = r0 * (dr * ilo.as_()).sin();
             let z0 = r0 * (dr * ilo.as_()).cos();
             vtx2xyz.push([radius * x0, radius * y0, radius * z0]);
-            if ila == 0 || ila == n_longitude {
+            if ila == 0 || ila == n_latitude {
                 break;
             }
         }
     }
     //
-    let ntri = n_latitude * (n_longitude - 1) * 2 + n_latitude * 2;
+    let ntri = n_longitude * (n_latitude - 1) * 2 + n_longitude * 2;
     tri2vtx.reserve(ntri * 3);
 
-    let tri2vtx = cylinder_closed_end_topology::<Index>(n_longitude - 2, n_latitude);
+    let tri2vtx = cylinder_closed_end_topology::<Index>(n_latitude - 2, n_longitude);
     TriMesh3Owned { tri2vtx, vtx2xyz }
 }
 
@@ -438,29 +440,32 @@ fn test_sphere_yup() {
 
 // ----------------------------------------
 
+/// the pole is z-axis
+/// * `n_latitude` - number of divisions from the pole to the equator (>= 1)
+/// * `n_longitude` - number of divisions around the z-axis (>= 3)
 #[allow(clippy::identity_op)]
 pub fn hemisphere_zup<T>(
     radius: T,
-    n_longitude: usize,
     n_latitude: usize,
+    n_longitude: usize,
 ) -> (Vec<[usize; 3]>, Vec<[T; 3]>)
 where
     T: num_traits::Float + 'static,
     f32: AsPrimitive<T>,
     usize: AsPrimitive<T>,
 {
-    if n_longitude == 0 || n_latitude <= 2 {
+    if n_latitude == 0 || n_longitude <= 2 {
         return (vec![], vec![]);
     }
     let pi: T = std::f32::consts::PI.as_();
-    let dl: T = 0.5.as_() * pi / n_longitude.as_();
-    let dr: T = 2.as_() * pi / n_latitude.as_();
-    let nvtx = n_latitude * n_longitude + 1;
+    let dl: T = 0.5.as_() * pi / n_latitude.as_();
+    let dr: T = 2.as_() * pi / n_longitude.as_();
+    let nvtx = n_longitude * n_latitude + 1;
     let mut vtx2xyz = Vec::<[T; 3]>::with_capacity(nvtx);
-    for ila in 0..n_longitude + 1 {
+    for ila in 0..n_latitude + 1 {
         let z0 = (dl * ila.as_()).cos();
         let r0 = (dl * ila.as_()).sin();
-        for ilo in 0..n_latitude {
+        for ilo in 0..n_longitude {
             let x0 = r0 * (dr * ilo.as_()).sin();
             let y0 = r0 * (dr * ilo.as_()).cos();
             vtx2xyz.push([radius * x0, radius * y0, radius * z0]);
@@ -471,17 +476,17 @@ where
     }
     assert_eq!(nvtx, vtx2xyz.len());
     //
-    let ntri = n_latitude * (n_longitude - 1) * 2 + n_latitude;
+    let ntri = n_longitude * (n_latitude - 1) * 2 + n_longitude;
     let mut tri2vtx = Vec::<[usize; 3]>::with_capacity(ntri);
-    for ilo in 0..n_latitude {
-        tri2vtx.push([0, (ilo + 0) % n_latitude + 1, (ilo + 1) % n_latitude + 1]);
+    for ilo in 0..n_longitude {
+        tri2vtx.push([0, (ilo + 0) % n_longitude + 1, (ilo + 1) % n_longitude + 1]);
     }
-    for ilong in 0..n_longitude - 1 {
-        for ilat in 0..n_latitude {
-            let i1 = (ilong + 0) * n_latitude + 1 + (ilat + 0) % n_latitude;
-            let i2 = (ilong + 0) * n_latitude + 1 + (ilat + 1) % n_latitude;
-            let i3 = (ilong + 1) * n_latitude + 1 + (ilat + 1) % n_latitude;
-            let i4 = (ilong + 1) * n_latitude + 1 + (ilat + 0) % n_latitude;
+    for ilat in 0..n_latitude - 1 {
+        for ilong in 0..n_longitude {
+            let i1 = (ilat + 0) * n_longitude + 1 + (ilong + 0) % n_longitude;
+            let i2 = (ilat + 0) * n_longitude + 1 + (ilong + 1) % n_longitude;
+            let i3 = (ilat + 1) * n_longitude + 1 + (ilong + 1) % n_longitude;
+            let i4 = (ilat + 1) * n_longitude + 1 + (ilong + 0) % n_longitude;
             tri2vtx.push([i3, i2, i1]);
             tri2vtx.push([i4, i3, i1]);
         }

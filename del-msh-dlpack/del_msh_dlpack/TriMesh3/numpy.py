@@ -129,7 +129,7 @@ def capsule(
     radius: float = 1.0,
     length: float = 1.0,
     ndiv_circumference: int = 32,
-    ndiv_longtitude: int = 32,
+    ndiv_latitude: int = 32,
     ndiv_length: int = 32,
 ):
     """Generate a capsule along the y axis, centered at the origin.
@@ -138,7 +138,7 @@ def capsule(
         radius: radius of the cylinder and of the hemispherical caps
         length: length of the cylindrical part
         ndiv_circumference: number of divisions around the y axis (>= 3)
-        ndiv_longtitude: number of divisions of each cap from its pole to the cylinder (>= 1)
+        ndiv_latitude: number of divisions of each cap from its pole to the cylinder (>= 1)
         ndiv_length: number of divisions along the cylindrical part (>= 1)
     Returns:
         tri2vtx: (num_tri, 3) uint32 - triangle connectivity
@@ -147,7 +147,7 @@ def capsule(
     from .. import TriMesh3
 
     caps = TriMesh3.capsule(
-        radius, length, ndiv_circumference, ndiv_longtitude, ndiv_length
+        radius, length, ndiv_circumference, ndiv_latitude, ndiv_length
     )
     return tuple(np.from_dlpack(_CapsuleAsDLPack(c)).copy() for c in caps)
 
@@ -182,21 +182,21 @@ def cylinder(
 
 
 def hemisphere(
-    radius: float = 1.0, ndiv_longtitude: int = 32, ndiv_latitude: int = 32
+    radius: float = 1.0, ndiv_latitude: int = 32, ndiv_longitude: int = 32
 ):
     """Generate the upper hemisphere (z >= 0) centered at the origin, without the bottom disk.
 
     Args:
         radius: radius of the hemisphere
-        ndiv_longtitude: number of divisions from the pole to the equator (>= 1)
-        ndiv_latitude: number of divisions around the z axis (>= 3)
+        ndiv_latitude: number of divisions from the pole to the equator (>= 1)
+        ndiv_longitude: number of divisions around the z axis (>= 3)
     Returns:
         tri2vtx: (num_tri, 3) uint32 - triangle connectivity
         vtx2xyz: (num_vtx, 3) float32 - vertex positions
     """
     from .. import TriMesh3
 
-    caps = TriMesh3.hemisphere(radius, ndiv_longtitude, ndiv_latitude)
+    caps = TriMesh3.hemisphere(radius, ndiv_latitude, ndiv_longitude)
     return tuple(np.from_dlpack(_CapsuleAsDLPack(c)).copy() for c in caps)
 
 
