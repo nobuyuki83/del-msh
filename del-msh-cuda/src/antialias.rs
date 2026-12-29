@@ -84,12 +84,20 @@ pub fn bwd_antialias(
     )
 }
 
-#[test]
-fn test_antialias() {
+/// Compare the forward and the backward with the CPU version
+#[cfg(test)]
+fn compare_with_cpu(
+    cedge2vtx: &[[u32; 2]],
+    vtx2xyz: &[[f32; 3]],
+    world2pix: &[f32; 16],
+    img_shape: (usize, usize),
+    pix2tri: &[u32],
+) -> usize {
     use crate::test_util::*;
-    let s = Scene::new();
-    let cedge2vtx = s.contour();
-    let pix2vin = s.occupancy();
+    let pix2vin: Vec<f32> = pix2tri
+        .iter()
+        .map(|&i| if i == u32::MAX { 0. } else { 1. })
+        .collect();
     // When several edges write to the same pixel, the value of one of them remains.
     // It is the last edge on the CPU, but the order is not deterministic on the GPU.
     // Hence, compare with the values written by each edge.
@@ -99,31 +107,32 @@ fn test_antialias() {
             let mut pix2vout = pix2vin.clone();
             del_msh_cpu::antialias::antialias(
                 cedge2vtx,
-                &s.vtx2xyz,
-                &s.world2pix,
-                s.img_shape,
-                &s.pix2tri,
+                vtx2xyz,
+                world2pix,
+                img_shape,
+                pix2tri,
                 &pix2vin,
                 &mut pix2vout,
             );
             pix2vout
         })
         .collect();
-    let dldw_pix2val = random(s.num_pix(), 0);
-    let mut dldw_vtx2xyz = vec![[0f32; 3]; s.vtx2xyz.len()];
+    let dldw_pix2val = random(pix2tri.len(), 0);
+    let mut dldw_vtx2xyz = vec![[0f32; 3]; vtx2xyz.len()];
     del_msh_cpu::antialias::bwd_antialias(
-        &cedge2vtx,
-        &s.vtx2xyz,
+        cedge2vtx,
+        vtx2xyz,
         &mut dldw_vtx2xyz,
-        &s.world2pix,
-        s.img_shape,
+        world2pix,
+        img_shape,
         &pix2vin,
         &dldw_pix2val,
-        &s.pix2tri,
+        pix2tri,
     );
+    let mut num_changed = 0;
     with_stream(|stream| {
-        let (cedge2vtx, vtx2xyz) = (gpu(&cedge2vtx), gpu(&s.vtx2xyz));
-        let (world2pix, pix2tri) = (gpu(&s.world2pix), gpu(&s.pix2tri));
+        let (cedge2vtx, vtx2xyz) = (gpu(cedge2vtx), gpu(vtx2xyz));
+        let (world2pix, pix2tri) = (gpu(world2pix), gpu(pix2tri));
         let pix2val = gpu(&pix2vin);
         let d_pix2vout = gpu(&pix2vin);
         antialias(
@@ -131,13 +140,12 @@ fn test_antialias() {
             &cedge2vtx,
             &vtx2xyz,
             &world2pix,
-            s.img_shape,
+            img_shape,
             &pix2tri,
             &pix2val,
             &d_pix2vout,
         )
         .unwrap();
-        let mut num_changed = 0;
         for (i_pix, &vout) in cpu(&d_pix2vout).iter().enumerate() {
             let vin = pix2vin[i_pix];
             let mut candidates = edge2pix2vout
@@ -155,7 +163,6 @@ fn test_antialias() {
                 );
             }
         }
-        assert!(num_changed > 0);
         let d_dldw_vtx2xyz = CuVecMut::alloc_zeros(vtx2xyz.n, stream).unwrap();
         bwd_antialias(
             stream,
@@ -163,16 +170,89 @@ fn test_antialias() {
             &vtx2xyz,
             &d_dldw_vtx2xyz,
             &world2pix,
-            s.img_shape,
+            img_shape,
             &pix2val,
             &gpu(&dldw_pix2val),
             &pix2tri,
         )
         .unwrap();
-        assert_close(
-            cpu(&d_dldw_vtx2xyz).as_flattened(),
-            dldw_vtx2xyz.as_flattened(),
-            1.0e-4,
+        // the gradient may be zero if the shape is outside the image
+        let grad = cpu(&d_dldw_vtx2xyz);
+        let scale = 1f32.max(
+            dldw_vtx2xyz
+                .as_flattened()
+                .iter()
+                .fold(0., |m, v| m.max(v.abs())),
         );
+        for (a, b) in grad.as_flattened().iter().zip(dldw_vtx2xyz.as_flattened()) {
+            assert!((a - b).abs() < 1.0e-4 * scale, "{a} {b}");
+        }
     });
+    num_changed
+}
+
+#[test]
+fn test_antialias() {
+    let s = crate::test_util::Scene::new();
+    let num_changed = compare_with_cpu(
+        &s.contour(),
+        &s.vtx2xyz,
+        &s.world2pix,
+        s.img_shape,
+        &s.pix2tri,
+    );
+    assert!(num_changed > 0);
+}
+
+/// Rotated rectangle in the pixel coordinates, which is a loop of four edges.
+/// Returns `vtx2xyz` and `pix2tri`, which is zero inside the rectangle.
+#[cfg(test)]
+fn rectangle(
+    center: [f32; 2],
+    half_size: [f32; 2],
+    angle: f32,
+    (img_w, img_h): (usize, usize),
+) -> (Vec<[f32; 3]>, Vec<u32>) {
+    let (s, c) = angle.sin_cos();
+    let vtx2xyz = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
+        .map(|[x, y]: [f32; 2]| [x * half_size[0], y * half_size[1]])
+        .map(|[x, y]| [center[0] + c * x - s * y, center[1] + s * x + c * y, 0.])
+        .to_vec();
+    let pix2tri = (0..img_w * img_h)
+        .map(|i_pix| {
+            let x = (i_pix % img_w) as f32 + 0.5 - center[0];
+            let y = (i_pix / img_w) as f32 + 0.5 - center[1];
+            let is_inside =
+                (c * x + s * y).abs() < half_size[0] && (c * y - s * x).abs() < half_size[1];
+            if is_inside {
+                0
+            } else {
+                u32::MAX
+            }
+        })
+        .collect();
+    (vtx2xyz, pix2tri)
+}
+
+#[test]
+fn test_antialias_at_image_border() {
+    let img_shape = (24, 17);
+    let world2pix = del_geo_core::mat4_col_major::from_identity::<f32>();
+    let v = crate::test_util::random(5 * 100, 0);
+    let mut num_changed = 0;
+    for (i_case, v) in v.chunks(5).enumerate() {
+        let center = [12. + 12. * v[0], 8.5 + 8.5 * v[1]];
+        let half_size = [13. + 12. * v[2], 9.5 + 8.5 * v[3]];
+        // include the rectangles whose edges are parallel to the border
+        let angle = if i_case % 4 == 0 { 0. } else { 1.5 * v[4] };
+        let (vtx2xyz, pix2tri) = rectangle(center, half_size, angle, img_shape);
+        num_changed += compare_with_cpu(
+            &[[0, 1], [1, 2], [2, 3], [3, 0]],
+            &vtx2xyz,
+            &world2pix,
+            img_shape,
+            &pix2tri,
+        );
+    }
+    assert!(num_changed > 0);
 }

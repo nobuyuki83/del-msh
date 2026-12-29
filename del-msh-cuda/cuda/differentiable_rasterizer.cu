@@ -26,10 +26,11 @@ public:
       const uint32_t ih1 = i_pix / img_width;
       list_i_pix = {
         ih1 * img_width + iw1,       // c
-        ih1 * img_width + iw1 - 1,   // w
-        ih1 * img_width + iw1 + 1,   // e
-        (ih1 - 1) * img_width + iw1, // s
-        (ih1 + 1) * img_width + iw1, // n
+        // the index outside the image should not be the one of a pixel in the next row
+        iw1 == 0 ? UINT32_MAX : i_pix - 1,             // w
+        iw1 + 1 == img_width ? UINT32_MAX : i_pix + 1, // e
+        ih1 == 0 ? UINT32_MAX : i_pix - img_width,     // s
+        i_pix + img_width,           // n: larger than the number of pixels if it is outside
       };
       list_pos_c[0] = {float(iw1) + 0.5f, float(ih1) + 0.5f}; // c
       list_pos_c[1] = {float(iw1) - 0.5f, float(ih1) + 0.5f}; // w
