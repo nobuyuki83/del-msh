@@ -57,6 +57,15 @@ where
     (tri2vtx, tri2tri, vtx2tri)
 }
 
+fn to_f64<T: num_traits::Float>(p: &[T; 2]) -> [f64; 2] {
+    p.map(|v| v.to_f64().unwrap())
+}
+
+/// Signed area evaluated in `f64`, so that its sign is reliable for `f32` coordinates
+fn area_f64<T: num_traits::Float>(p0: &[T; 2], p1: &[T; 2], p2: &[T; 2]) -> f64 {
+    del_geo_core::tri2::area(&to_f64(p0), &to_f64(p1), &to_f64(p2))
+}
+
 pub fn add_points_to_mesh<T>(
     tri2vtx: &mut Vec<[usize; 3]>,
     tri2tri: &mut Vec<[usize; 3]>,
@@ -73,36 +82,26 @@ pub fn add_points_to_mesh<T>(
     } // already added
     let po_add = vtx2xy[i_vtx];
     for i_tri in 0..tri2vtx.len() {
+        let [p0, p1, p2] = tri2vtx[i_tri].map(|i| &vtx2xy[i]);
         let areas = [
-            del_geo_core::tri2::area(
-                &po_add,
-                &vtx2xy[tri2vtx[i_tri][1]],
-                &vtx2xy[tri2vtx[i_tri][2]],
-            ),
-            del_geo_core::tri2::area(
-                &po_add,
-                &vtx2xy[tri2vtx[i_tri][2]],
-                &vtx2xy[tri2vtx[i_tri][0]],
-            ),
-            del_geo_core::tri2::area(
-                &po_add,
-                &vtx2xy[tri2vtx[i_tri][0]],
-                &vtx2xy[tri2vtx[i_tri][1]],
-            ),
+            area_f64(&po_add, p1, p2),
+            area_f64(&po_add, p2, p0),
+            area_f64(&po_add, p0, p1),
         ];
-        let area_sum: T = areas[0] + areas[1] + areas[2];
-        assert!(area_sum > T::zero(), "area_sum={area_sum}");
+        let area_sum: f64 = areas[0] + areas[1] + areas[2];
+        assert!(area_sum > 0., "area_sum={area_sum}");
         let (&area_min, iedge) = areas
             .iter()
             .zip(0..)
             .min_by(|a, b| a.0.partial_cmp(b.0).expect("NaN area"))
             .unwrap();
         // dbg!(area_sum, areas, area_min, iedge);
-        if area_min <= -area_sum * 1.0e-10f64.as_() {
+        if area_min <= -area_sum * 1.0e-12 {
             continue;
         } // the point is out of the triangle
-          //
-        if area_min > area_sum * 1.0e-3f64.as_() {
+          // Only a point really on the edge may split the adjacent triangle too. A looser
+          // tolerance can invert the triangles made there.
+        if area_min > area_sum * 1.0e-12 {
             crate::trimesh_topology::insert_a_point_inside_an_element(
                 i_vtx, i_tri, tri2vtx, tri2tri, vtx2tri,
             );
@@ -137,21 +136,22 @@ where
         tri2vtx,
     );
     assert_eq!(tri2tri[j_tri0][j_node0], i_tri0);
-    let pj0 = vtx2xy[tri2vtx[j_tri0][j_node0]];
-    let pi0 = vtx2xy[tri2vtx[i_tri0][i_node0]];
-    let pi1 = vtx2xy[tri2vtx[i_tri0][(i_node0 + 1) % 3]];
-    let pi2 = vtx2xy[tri2vtx[i_tri0][(i_node0 + 2) % 3]];
+    let pj0 = to_f64(&vtx2xy[tri2vtx[j_tri0][j_node0]]);
+    let pi0 = to_f64(&vtx2xy[tri2vtx[i_tri0][i_node0]]);
+    let pi1 = to_f64(&vtx2xy[tri2vtx[i_tri0][(i_node0 + 1) % 3]]);
+    let pi2 = to_f64(&vtx2xy[tri2vtx[i_tri0][(i_node0 + 2) % 3]]);
     let a_i0_i1_i2 = del_geo_core::tri2::area(&pi0, &pi1, &pi2);
     let a_j0_i2_i1 = del_geo_core::tri2::area(&pj0, &pi2, &pi1);
-    assert!(a_i0_i1_i2 > T::zero(), "{a_i0_i1_i2} {a_j0_i2_i1}");
-    assert!(a_j0_i2_i1 > T::zero(), "{a_i0_i1_i2} {a_j0_i2_i1}");
+    assert!(a_i0_i1_i2 > 0., "{a_i0_i1_i2} {a_j0_i2_i1}");
+    assert!(a_j0_i2_i1 > 0., "{a_i0_i1_i2} {a_j0_i2_i1}");
+    let eps = T::epsilon().to_f64().unwrap();
     let area_diamond = a_i0_i1_i2 + a_j0_i2_i1;
     let a_i0_i1_j0 = del_geo_core::tri2::area(&pi0, &pi1, &pj0);
     let a_i0_j0_i2 = del_geo_core::tri2::area(&pi0, &pj0, &pi2);
-    if a_i0_i1_j0 < area_diamond * T::epsilon() {
+    if a_i0_i1_j0 < area_diamond * eps {
         return false;
     }
-    if a_i0_j0_i2 < area_diamond * T::epsilon() {
+    if a_i0_j0_i2 < area_diamond * eps {
         return false;
     }
     let cc = del_geo_core::tri2::circumcenter(&pi0, &pi1, &pi2);
@@ -233,112 +233,121 @@ pub fn delaunay_around_point<T>(
     }
 }
 
-fn find_edge_point_across_edge<T>(
-    ipo0: usize,
-    ipo1: usize,
+/// Edge of the triangulation crossed by a line segment
+struct CrossedEdge {
+    /// triangle on the side of the start of the segment
+    i_tri: usize,
+    /// index of the edge in `i_tri`
+    i_edge: usize,
+    /// the two triangles sharing the edge make a strictly convex quadrilateral
+    is_convex: bool,
+    /// the other diagonal of the quadrilateral does not cross the segment
+    is_resolved_by_flip: bool,
+}
+
+/// Find the triangle around `i0_vtx` that the segment to `i1_vtx` goes into.
+///
+/// # Returns
+/// (index of triangle, index of `i0_vtx` in the triangle)
+fn find_triangle_toward_vertex<T>(
+    i0_vtx: usize,
+    i1_vtx: usize,
     tri2vtx: &[[usize; 3]],
-    tri2tri: &[usize],
+    tri2tri: &[[usize; 3]],
     vtx2tri: &[usize],
     vtx2xy: &[[T; 2]],
-) -> Option<(usize, usize, usize, T)>
+) -> Option<(usize, usize)>
 where
-    T: num_traits::Float + std::fmt::Debug,
+    T: num_traits::Float,
 {
-    let i_tri_ini = vtx2tri[ipo0];
-    let i_node_ini = crate::trimesh_topology::find_node(ipo0, tri2vtx.as_flattened(), i_tri_ini);
-    let mut i_tri_cur = i_tri_ini;
-    let mut i_node_cur = i_node_ini;
-    loop {
-        assert_eq!(tri2vtx[i_tri_cur][i_node_cur], ipo0);
-        {
-            let i2_node = (i_node_cur + 1) % 3;
-            let i3_node = (i_node_cur + 2) % 3;
-            let area0 = del_geo_core::tri2::area(
-                &vtx2xy[ipo0],
-                &vtx2xy[tri2vtx[i_tri_cur][i2_node]],
-                &vtx2xy[ipo1],
-            );
-            if area0 > -T::epsilon() {
-                let area1 = del_geo_core::tri2::area(
-                    &vtx2xy[ipo0],
-                    &vtx2xy[ipo1],
-                    &vtx2xy[tri2vtx[i_tri_cur][i3_node]],
-                );
-                if area1 > -T::epsilon() {
-                    assert!(area0 + area1 > T::epsilon());
-                    let ratio = area0 / (area0 + area1);
-                    return Some((i_tri_cur, i2_node, i3_node, ratio));
-                }
+    use crate::trimesh_topology::{find_node, move_ccw, move_cw};
+    let i_tri_ini = vtx2tri[i0_vtx];
+    let i_node_ini = find_node(i0_vtx, tri2vtx.as_flattened(), i_tri_ini);
+    let (p0, p1) = (&vtx2xy[i0_vtx], &vtx2xy[i1_vtx]);
+    // The second direction is necessary only if the first one ends at a boundary.
+    for is_ccw in [true, false] {
+        let (mut i_tri, mut i_node) = (i_tri_ini, i_node_ini);
+        loop {
+            let pa = &vtx2xy[tri2vtx[i_tri][(i_node + 1) % 3]];
+            let pb = &vtx2xy[tri2vtx[i_tri][(i_node + 2) % 3]];
+            if area_f64(p0, pa, p1) > 0. && area_f64(p0, p1, pb) > 0. {
+                return Some((i_tri, i_node));
             }
-        }
-        {
-            let i2_node = (i_node_cur + 1) % 3;
-            let i_tri_nex = tri2tri[i_tri_cur * 3 + i2_node];
-            if i_tri_nex == usize::MAX {
-                break;
+            let is_moved = if is_ccw {
+                move_ccw(&mut i_tri, &mut i_node, usize::MAX, tri2vtx, tri2tri)
+            } else {
+                move_cw(&mut i_tri, &mut i_node, usize::MAX, tri2vtx, tri2tri)
+            };
+            if !is_moved {
+                break; // boundary
             }
-            let j_node = crate::trimesh_topology::find_adjacent_edge_index(
-                &tri2vtx[i_tri_nex],
-                arrayref::array_ref!(tri2tri, i_tri_nex * 3, 3),
-                i2_node,
-                tri2vtx,
-            );
-            let i3_node = (j_node + 1) % 3;
-            assert!(i_tri_nex < tri2vtx.len());
-            assert_eq!(tri2vtx[i_tri_nex][i3_node], ipo0);
-            if i_tri_nex == i_tri_ini {
+            if i_tri == i_tri_ini {
                 return None;
             }
-            i_tri_cur = i_tri_nex;
-            i_node_cur = i3_node;
         }
     }
+    None
+}
 
-    i_node_cur = i_node_ini;
-    i_tri_cur = i_tri_ini;
+/// List the edges crossed by the segment from `i0_vtx` to `i1_vtx`, in the order from `i0_vtx`
+fn find_crossed_edges<T>(
+    i0_vtx: usize,
+    i1_vtx: usize,
+    tri2vtx: &[[usize; 3]],
+    tri2tri: &[[usize; 3]],
+    vtx2tri: &[usize],
+    vtx2xy: &[[T; 2]],
+) -> Vec<CrossedEdge>
+where
+    T: num_traits::Float,
+{
+    let side = |i_vtx: usize| area_f64(&vtx2xy[i0_vtx], &vtx2xy[i1_vtx], &vtx2xy[i_vtx]);
+    let (mut i_tri, mut i_edge) =
+        find_triangle_toward_vertex(i0_vtx, i1_vtx, tri2vtx, tri2tri, vtx2tri, vtx2xy)
+            .unwrap_or_else(|| panic!("a vertex is on the edge ({i0_vtx}, {i1_vtx})"));
+    let mut crossed_edges = vec![];
     loop {
-        assert_eq!(tri2vtx[i_tri_cur][i_node_cur], ipo0);
-        {
-            let i2_node = (i_node_cur + 1) % 3;
-            let i3_node = (i_node_cur + 2) % 3;
-            let area0 = del_geo_core::tri2::area(
-                &vtx2xy[ipo0],
-                &vtx2xy[tri2vtx[i_tri_cur][i2_node]],
-                &vtx2xy[ipo1],
-            );
-            if area0 > -T::epsilon() {
-                let area1 = del_geo_core::tri2::area(
-                    &vtx2xy[ipo0],
-                    &vtx2xy[ipo1],
-                    &vtx2xy[tri2vtx[i_tri_cur][i3_node]],
-                );
-                if area1 > -T::epsilon() {
-                    assert!(area0 + area1 > T::epsilon());
-                    let ratio = area0 / (area0 + area1);
-                    return Some((i_tri_cur, i2_node, i3_node, ratio));
-                }
-            }
+        let j_tri = tri2tri[i_tri][i_edge];
+        assert!(
+            j_tri < tri2vtx.len(),
+            "the edge ({i0_vtx}, {i1_vtx}) crosses another edge"
+        );
+        let j_edge = crate::trimesh_topology::find_adjacent_edge_index(
+            &tri2vtx[i_tri],
+            &tri2tri[i_tri],
+            i_edge,
+            tri2vtx,
+        );
+        // the quadrilateral is (ip, ia, iq, ib), and its current diagonal is (ia, ib)
+        let ip = tri2vtx[i_tri][i_edge];
+        let ia = tri2vtx[i_tri][(i_edge + 1) % 3];
+        let ib = tri2vtx[i_tri][(i_edge + 2) % 3];
+        let iq = tri2vtx[j_tri][j_edge];
+        let [pp, pa, pb, pq] = [ip, ia, ib, iq].map(|i| &vtx2xy[i]);
+        crossed_edges.push(CrossedEdge {
+            i_tri,
+            i_edge,
+            is_convex: area_f64(pp, pa, pq) > 0. && area_f64(pp, pq, pb) > 0.,
+            is_resolved_by_flip: ip == i0_vtx || iq == i1_vtx || (side(ip) > 0.) == (side(iq) > 0.),
+        });
+        if iq == i1_vtx {
+            return crossed_edges;
         }
-        {
-            let i2_node = (i_node_cur + 2) % 3;
-            let i_tri_nex = tri2tri[i_tri_cur * 3 + i2_node];
-            let j_node = crate::trimesh_topology::find_adjacent_edge_index(
-                &tri2vtx[i_tri_cur],
-                arrayref::array_ref!(tri2tri, i_tri_cur * 3, 3),
-                i2_node,
-                tri2vtx,
-            );
-            let i3_node = (j_node + 1) % 3;
-            assert_eq!(tri2vtx[i_tri_nex][i3_node], ipo0);
-            if i_tri_nex == i_tri_ini {
-                panic!();
-            }
-            i_tri_cur = i_tri_nex;
-            i_node_cur = i3_node;
-        }
+        let side_q = side(iq);
+        assert!(side_q != 0., "a vertex is on the edge ({i0_vtx}, {i1_vtx})");
+        // `ia` is on the right and `ib` is on the left of the segment.
+        // The segment goes out from the edge opposite to the vertex on the same side as `iq`.
+        i_edge = if side_q > 0. {
+            (j_edge + 1) % 3 // opposite to `ib`
+        } else {
+            (j_edge + 2) % 3 // opposite to `ia`
+        };
+        i_tri = j_tri;
     }
 }
 
+/// Make the edge connecting two vertices by flipping the edges crossing it,
+/// and then disconnect the triangles on its both sides.
 pub fn enforce_edge<T>(
     tri2vtx: &mut [[usize; 3]],
     tri2tri: &mut [usize],
@@ -352,6 +361,7 @@ pub fn enforce_edge<T>(
     assert_eq!(vtx2xy.len(), vtx2tri.len());
     assert!(i0_vtx < vtx2tri.len());
     assert!(i1_vtx < vtx2tri.len());
+    let mut num_flip = 0;
     loop {
         if let Some((i0_tri, i0_node, i1_node)) =
             crate::trimesh_topology::find_edge_by_looking_around_point(
@@ -383,49 +393,37 @@ pub fn enforce_edge<T>(
             }
             break;
         } else {
-            // this edge is divided from connection outer triangle
-            let Some((i0_tri, i0_node, i1_node, ratio)) =
-                find_edge_point_across_edge(i0_vtx, i1_vtx, tri2vtx, tri2tri, vtx2tri, vtx2xy)
-            else {
-                panic!();
-            };
-            assert!(ratio > -T::epsilon());
-            // assert!( ratio < 1_f64.as_() + 1.0e-20_f64.as_());
-            assert!(
-                del_geo_core::tri2::area(
-                    &vtx2xy[i0_vtx],
-                    &vtx2xy[tri2vtx[i0_tri][i0_node]],
-                    &vtx2xy[i1_vtx]
-                ) > T::epsilon()
+            let tri2tri = tri2tri.as_chunks_mut::<3>().0;
+            let edges = find_crossed_edges(i0_vtx, i1_vtx, tri2vtx, tri2tri, vtx2tri, vtx2xy);
+            // Flipping an edge of a non-convex quadrilateral inverts a triangle.
+            // Prefer the flip that reduces the number of the crossed edges.
+            let num_convex = edges.iter().filter(|e| e.is_convex).count();
+            let edge = edges
+                .iter()
+                .find(|e| e.is_convex && e.is_resolved_by_flip)
+                .or_else(|| {
+                    // change the choice every time not to repeat the same flips
+                    let i = num_flip % num_convex.max(1);
+                    edges.iter().filter(|e| e.is_convex).nth(i)
+                })
+                .expect("no edge can be flipped");
+            let is_flipped = crate::trimesh_topology::flip_edge(
+                edge.i_tri,
+                edge.i_edge,
+                tri2vtx,
+                tri2tri,
+                vtx2tri,
             );
+            assert!(is_flipped);
+            num_flip += 1;
             assert!(
-                del_geo_core::tri2::area(
-                    &vtx2xy[i0_vtx],
-                    &vtx2xy[i1_vtx],
-                    &vtx2xy[tri2vtx[i0_tri][i1_node]]
-                ) > T::epsilon()
+                num_flip <= 100 + tri2vtx.len() * tri2vtx.len(),
+                "the edge ({i0_vtx}, {i1_vtx}) cannot be made"
             );
-            if ratio < T::epsilon() || ratio > T::one() - T::epsilon() {
-                panic!();
-            } else {
-                let ied0 = 3 - i0_node - i1_node;
-                assert!(tri2tri[i0_tri * 3 + ied0] < tri2vtx.len());
-                let res = crate::trimesh_topology::flip_edge(
-                    i0_tri,
-                    ied0,
-                    tri2vtx,
-                    tri2tri.as_chunks_mut::<3>().0,
-                    vtx2tri,
-                );
-                if !res {
-                    break;
-                }
-            }
         }
     }
 }
 
-/// Returns (vtx2tri, vtx2xy)
 pub fn delete_unreferenced_points<Real>(
     tri2vtx: &mut [[usize; 3]],
     vtx2tri_tmp: &[usize],
@@ -857,5 +855,35 @@ fn test_shape_with_hole() {
             &vtx2xyz,
         )
         .unwrap();
+    }
+}
+
+#[test]
+fn test_jagged_loops() {
+    use rand::{RngExt, SeedableRng};
+    // The loop is always simple because the angle is monotonic.
+    // Thin and jagged shapes have many edges that the Delaunay triangulation does not have.
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    for i_loop in 0..300 {
+        let num_vtx = 5 + i_loop % 200;
+        let scale_y = if i_loop % 3 == 0 { 0.02 } else { 1.0 };
+        let vtx2xy0: Vec<[f32; 2]> = (0..num_vtx)
+            .map(|i| {
+                let theta = std::f32::consts::TAU * i as f32 / num_vtx as f32;
+                let rad = 0.3 + 0.4 * rng.random::<f32>();
+                [rad * theta.cos(), rad * theta.sin() * scale_y]
+            })
+            .collect();
+        let (tri2vtx, vtx2xy) = meshing_from_polyloop2::<usize, _>(&vtx2xy0, -1., f32::INFINITY);
+        assert_eq!(vtx2xy, vtx2xy0);
+        assert_eq!(tri2vtx.len(), num_vtx - 2);
+        let mut area_sum = 0.;
+        for &[i0, i1, i2] in &tri2vtx {
+            let area = area_f64(&vtx2xy[i0], &vtx2xy[i1], &vtx2xy[i2]);
+            assert!(area > 0., "loop {i_loop}: inverted triangle {area}");
+            area_sum += area;
+        }
+        let area_loop = f64::from(crate::polyloop2::area(&vtx2xy0));
+        assert!((area_sum - area_loop).abs() < 1.0e-4 * area_loop);
     }
 }
