@@ -1,16 +1,16 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::bvhnode2aabb3::update_for_uniform_mesh_with_bvh` for a triangle mesh
 pub fn update_for_trimesh_with_bvh(
     stream: cu::CUstream,
-    node2aabb: &CuVec<[f32; 6]>,
+    node2aabb: &CuVecMut<[f32; 6]>,
     node2tri_btree: &CuVec<[u32; 3]>,
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2xyz: &CuVec<[f32; 3]>,
 ) -> Result<(), String> {
     assert_eq!(node2aabb.n, node2tri_btree.n);
-    let branch2flag = CuVec::<u32>::alloc_zeros(tri2vtx.n.saturating_sub(1), stream)?;
+    let branch2flag = CuVecMut::<u32>::alloc_zeros(tri2vtx.n.saturating_sub(1), stream)?;
     launch(
         stream,
         "del_msh::bvhnode2aabb",
@@ -32,7 +32,7 @@ pub fn update_for_trimesh_with_bvh(
 /// CUDA version of `del_msh_cpu::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh`
 pub fn update_for_polygon_polyhedron_mesh_with_bvh(
     stream: cu::CUstream,
-    node2aabb: &CuVec<[f32; 6]>,
+    node2aabb: &CuVecMut<[f32; 6]>,
     node2elem_btree: &CuVec<[u32; 3]>,
     elem2idx_offset: &CuVec<u32>,
     idx2vtx: &CuVec<u32>,
@@ -40,7 +40,7 @@ pub fn update_for_polygon_polyhedron_mesh_with_bvh(
 ) -> Result<(), String> {
     assert_eq!(node2aabb.n, node2elem_btree.n);
     let num_elem = elem2idx_offset.n - 1;
-    let branch2flag = CuVec::<u32>::alloc_zeros(num_elem.saturating_sub(1), stream)?;
+    let branch2flag = CuVecMut::<u32>::alloc_zeros(num_elem.saturating_sub(1), stream)?;
     launch(
         stream,
         "del_msh::bvhnode2aabb",
@@ -65,7 +65,7 @@ fn test_update_for_trimesh_with_bvh() {
     use crate::test_util::*;
     let s = Scene::new();
     with_stream(|stream| {
-        let node2aabb = CuVec::with_capacity(s.node2aabb.len()).unwrap();
+        let node2aabb = CuVecMut::with_capacity(s.node2aabb.len()).unwrap();
         update_for_trimesh_with_bvh(
             stream,
             &node2aabb,
@@ -84,7 +84,7 @@ fn test_update_for_polygon_polyhedron_mesh_with_bvh() {
     let (elem2idx_offset, idx2vtx, vtx2xyz) = polyhedron_mesh();
     let (node2elem_btree, node2aabb) = bvh(&elem2idx_offset, &idx2vtx, &vtx2xyz);
     with_stream(|stream| {
-        let d_node2aabb = CuVec::with_capacity(node2aabb.len()).unwrap();
+        let d_node2aabb = CuVecMut::with_capacity(node2aabb.len()).unwrap();
         update_for_polygon_polyhedron_mesh_with_bvh(
             stream,
             &d_node2aabb,

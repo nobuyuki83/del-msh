@@ -63,16 +63,16 @@ fn vtx2vtx_graph_screened_poisson(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::vtx2vtx::graph_screened_poisson(
                 stream(stream_ptr),
                 &cuvec(vtx2idx_offset),
                 &cuvec(idx2vtx),
                 lambda,
-                &cuvec(vtx2lhs),
+                &cuvec_mut(vtx2lhs),
                 &cuvec(vtx2rhs),
                 num_iter,
-                &cuvec(vtx2lhstmp),
+                &cuvec_mut(vtx2lhstmp),
             )
             .unwrap();
         }
@@ -122,15 +122,15 @@ fn vtx2vtx_laplacian_smoothing(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::vtx2vtx::laplacian_smoothing(
                 stream(stream_ptr),
                 &cuvec(vtx2idx_offset),
                 &cuvec(idx2vtx),
                 lambda,
                 num_vdim as usize,
-                &cuvec(vtx2val),
-                &cuvec(vtx2ave),
+                &cuvec_mut(vtx2val),
+                &cuvec_mut(vtx2ave),
                 num_iter,
             )
             .unwrap();
@@ -180,14 +180,14 @@ fn vtx2vtx_multiply_graph_laplacian(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::vtx2vtx::multiply_graph_laplacian(
                 stream(stream_ptr),
                 &cuvec(vtx2idx),
                 &cuvec(idx2vtx),
                 num_vdim as usize,
                 &cuvec(vtx2rhs),
-                &cuvec(vtx2lhs),
+                &cuvec_mut(vtx2lhs),
             )
             .unwrap();
         }
@@ -247,8 +247,8 @@ fn vtx2vtx_from_uniform_mesh(
             )
             .unwrap();
             Ok((
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx),
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2vtx.n as i64], idx2vtx),
+                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx.into()),
+                del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2vtx.n as i64], idx2vtx.into()),
             ))
         }
         _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(

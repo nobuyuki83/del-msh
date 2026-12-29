@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::trimesh3_bem";
 
@@ -14,7 +14,7 @@ pub fn eval_kelvinlet_bruteforce(
     vtx2xyz: &CuVec<[f32; 3]>,
     vtx2rhs: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
-    wtx2lhs: &CuVec<[f32; 3]>,
+    wtx2lhs: &CuVecMut<[f32; 3]>,
     mu: f32,
     nu: f32,
 ) -> Result<(), String> {
@@ -47,7 +47,7 @@ pub fn eval_kelvinlet_barnes_hut(
     vtx2xyz: &CuVec<[f32; 3]>,
     vtx2rhs: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
-    wtx2lhs: &CuVec<[f32; 3]>,
+    wtx2lhs: &CuVecMut<[f32; 3]>,
     mu: f32,
     nu: f32,
     node2tri_btree: &CuVec<[u32; 3]>,
@@ -57,8 +57,8 @@ pub fn eval_kelvinlet_barnes_hut(
     assert_eq!(vtx2xyz.n, vtx2rhs.n);
     assert_eq!(wtx2xyz.n, wtx2lhs.n);
     assert_eq!(num_node + 1, tri2vtx.n * 2);
-    let node2moment = CuVec::<f32>::alloc_zeros(num_node * NUM_MOMENT, stream)?;
-    let node2flag = CuVec::<u32>::alloc_zeros(num_node, stream)?;
+    let node2moment = CuVecMut::<f32>::alloc_zeros(num_node * NUM_MOMENT, stream)?;
+    let node2flag = CuVecMut::<u32>::alloc_zeros(num_node, stream)?;
     launch(stream, MODULE, "kelvinlet_moments", num_node, |b| {
         b.arg_u32(num_node as u32);
         b.arg_dptr(node2tri_btree.dptr);
@@ -122,7 +122,7 @@ fn test_eval_kelvinlet() {
     with_stream(|stream| {
         let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
         let (vtx2rhs, wtx2xyz) = (gpu(&vtx2rhs), gpu(&wtx2xyz));
-        let wtx2lhs = CuVec::alloc_zeros(wtx2xyz.n, stream).unwrap();
+        let wtx2lhs = CuVecMut::alloc_zeros(wtx2xyz.n, stream).unwrap();
         eval_kelvinlet_bruteforce(
             stream, &tri2vtx, &vtx2xyz, &vtx2rhs, &wtx2xyz, &wtx2lhs, mu, nu,
         )
@@ -132,7 +132,7 @@ fn test_eval_kelvinlet() {
             bruteforce.as_flattened(),
             1.0e-3,
         );
-        let wtx2lhs = CuVec::alloc_zeros(wtx2xyz.n, stream).unwrap();
+        let wtx2lhs = CuVecMut::alloc_zeros(wtx2xyz.n, stream).unwrap();
         eval_kelvinlet_barnes_hut(
             stream,
             &tri2vtx,

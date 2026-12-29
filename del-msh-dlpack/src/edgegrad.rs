@@ -66,12 +66,12 @@ pub fn edgegrad_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::edgegrad::bwd(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
-                &cuvec(dldw_vtx2xyz),
+                &cuvec_mut(dldw_vtx2xyz),
                 &cuvec(transform_world2pix),
                 (img_w as usize, img_h as usize),
                 &cuvec(pix2tri),
@@ -155,7 +155,7 @@ pub fn edgegrad_edge_gradient_and_type(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::edgegrad::edge_gradient_and_type(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
@@ -166,10 +166,10 @@ pub fn edgegrad_edge_gradient_and_type(
                 num_vdim as usize,
                 &cuvec(pix2val),
                 &cuvec(dldw_pixval),
-                &cuvec(hedge2type),
-                &cuvec(hedge2dldr),
-                &cuvec(vedge2type),
-                &cuvec(vedge2dldr),
+                &cuvec_mut(hedge2type),
+                &cuvec_mut(hedge2dldr),
+                &cuvec_mut(vedge2type),
+                &cuvec_mut(vedge2dldr),
             )
             .unwrap();
         }

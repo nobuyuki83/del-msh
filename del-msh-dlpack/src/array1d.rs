@@ -52,7 +52,7 @@ pub fn array1d_permute(
             let new2old =
                 del_cudarc::CuVec::<u32>::from_dptr(new2old.data as cu::CUdeviceptr, n as usize);
             let new2val =
-                del_cudarc::CuVec::<u32>::from_dptr(new2val.data as cu::CUdeviceptr, n as usize);
+                del_cudarc::CuVecMut::<u32>::from_dptr(new2val.data as cu::CUdeviceptr, n as usize);
             del_cudarc::array1d::permute(stream, &new2val, &new2old, &old2val);
         }
         _ => {
@@ -125,10 +125,10 @@ pub fn array1d_argsort(
             let stream = del_cudarc::stream_from_u64(stream_ptr);
             //
             let jdx2idx =
-                del_cudarc::CuVec::<u32>::from_dptr(jdx2idx.data as cu::CUdeviceptr, n as usize);
+                del_cudarc::CuVecMut::<u32>::from_dptr(jdx2idx.data as cu::CUdeviceptr, n as usize);
             del_cudarc::array1d::set_consecutive_sequence(stream, &jdx2idx);
             let idx2val =
-                del_cudarc::CuVec::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
+                del_cudarc::CuVecMut::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
             /*
             del_cudarc::sort_by_key_u32::radix_sort_by_key_u32(stream, &idx2val, &jdx2idx)
                 .unwrap();
@@ -211,7 +211,7 @@ pub fn array1d_unique_for_sorted_array(
             let idx2val =
                 del_cudarc::CuVec::<u32>::from_dptr(idx2val.data as cu::CUdeviceptr, n as usize);
             let idx2jdx =
-                del_cudarc::CuVec::<u32>::from_dptr(idx2jdx.data as cu::CUdeviceptr, n as usize);
+                del_cudarc::CuVecMut::<u32>::from_dptr(idx2jdx.data as cu::CUdeviceptr, n as usize);
             del_cudarc::sorted_array1d::unique(stream, &idx2val, &idx2jdx);
         }
         _ => {
@@ -269,7 +269,7 @@ pub fn array1d_unique_jdx2val_jdx2idx(
                 idx2jdx.data as cu::CUdeviceptr,
                 num_idx as usize,
             );
-            let jdx2idx_offset = del_cudarc::CuVec::<u32>::from_dptr(
+            let jdx2idx_offset = del_cudarc::CuVecMut::<u32>::from_dptr(
                 jdx2idx_offset.data as cu::CUdeviceptr,
                 num_jdx as usize + 1,
             );
@@ -278,7 +278,7 @@ pub fn array1d_unique_jdx2val_jdx2idx(
                 idx2val.data as cu::CUdeviceptr,
                 num_idx as usize,
             );
-            let jdx2val = del_cudarc::CuVec::<u32>::from_dptr(
+            let jdx2val = del_cudarc::CuVecMut::<u32>::from_dptr(
                 jdx2val.data as cu::CUdeviceptr,
                 num_jdx as usize,
             );

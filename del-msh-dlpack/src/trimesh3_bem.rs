@@ -63,14 +63,14 @@ pub fn trimesh3_bem_eval_kelvinlet_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::trimesh3_bem::eval_kelvinlet_bruteforce(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
                 &cuvec(vtx2rhs),
                 &cuvec(wtx2xyz),
-                &cuvec(wtx2lhs),
+                &cuvec_mut(wtx2lhs),
                 mu,
                 nu,
             )
@@ -137,14 +137,14 @@ pub fn trimesh3_bem_eval_kelvinlet_barnes_hut(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::trimesh3_bem::eval_kelvinlet_barnes_hut(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
                 &cuvec(vtx2rhs),
                 &cuvec(wtx2xyz),
-                &cuvec(wtx2lhs),
+                &cuvec_mut(wtx2lhs),
                 mu,
                 nu,
                 &cuvec(node2tri_btree),

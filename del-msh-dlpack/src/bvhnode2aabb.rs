@@ -69,10 +69,10 @@ pub fn bvhnode2aabb_update_aabb(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::bvhnode2aabb3::update_for_trimesh_with_bvh(
                 stream(stream_ptr),
-                &cuvec(node2aabb),
+                &cuvec_mut(node2aabb),
                 &cuvec(node2elem_btree),
                 &cuvec(elem2vtx),
                 &cuvec(vtx2xyz0),

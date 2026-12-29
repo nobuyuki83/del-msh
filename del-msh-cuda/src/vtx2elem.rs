@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::uniform_mesh";
 
@@ -12,20 +12,20 @@ pub fn from_uniform_mesh(
     elem2vtx: &CuVec<u32>,
     num_elem: usize,
     num_vtx: usize,
-) -> Result<(CuVec<u32>, CuVec<u32>), String> {
+) -> Result<(CuVecMut<u32>, CuVecMut<u32>), String> {
     let num_node = elem2vtx.n / num_elem;
     assert_eq!(elem2vtx.n, num_elem * num_node);
-    let vtx2valence = CuVec::<u32>::alloc_zeros(num_vtx + 1, stream)?;
+    let vtx2valence = CuVecMut::<u32>::alloc_zeros(num_vtx + 1, stream)?;
     launch(stream, MODULE, "vtx2nelem", num_elem, |b| {
         b.arg_u32(num_elem as u32);
         b.arg_dptr(elem2vtx.dptr);
         b.arg_u32(num_node as u32);
         b.arg_dptr(vtx2valence.dptr);
     })?;
-    let vtx2idx0 = CuVec::<u32>::with_capacity(vtx2valence.n)?;
+    let vtx2idx0 = CuVecMut::<u32>::with_capacity(vtx2valence.n)?;
     del_cudarc::cumsum::exclusive_scan(stream, &vtx2valence, &vtx2idx0);
     let num_idx = vtx2idx0.last()?;
-    let idx2elem = CuVec::<u32>::with_capacity(num_idx as usize)?;
+    let idx2elem = CuVecMut::<u32>::with_capacity(num_idx as usize)?;
     // `vtx2idx0` is shifted to the left by this kernel
     launch(stream, MODULE, "fill_idx2elem", num_elem, |b| {
         b.arg_u32(num_elem as u32);

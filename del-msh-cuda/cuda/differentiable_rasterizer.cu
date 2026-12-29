@@ -69,7 +69,7 @@ extern "C" {
 __global__
 void antialias_fwd(
   const uint32_t num_cedge,
-  uint32_t *cedge2vtx,
+  const uint32_t *cedge2vtx,
   const float *vtx2xyz,
   const float *transform_world2pix,
   const uint32_t img_w,

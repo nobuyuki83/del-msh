@@ -50,13 +50,13 @@ fn mortons_vtx2morton_from_vtx2co(
         },
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::mortons::vtx2morton_from_vtx2co(
                 stream(stream_ptr),
                 num_dim as usize,
                 &cuvec(vtx2co),
                 &cuvec(transform_co2unit),
-                &cuvec(vtx2morton),
+                &cuvec_mut(vtx2morton),
             )
             .unwrap();
         }
@@ -101,10 +101,10 @@ fn mortons_make_bvhnodes_from_sorted_mortons(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::bvhnodes_morton::update_bvhnodes(
                 stream(stream_ptr),
-                &cuvec(node2obj_btree),
+                &cuvec_mut(node2obj_btree),
                 &cuvec(idx2obj),
                 &cuvec(idx2morton),
             )

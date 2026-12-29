@@ -1,5 +1,5 @@
 use crate::launch::{launch, launch_with_config, to_u32};
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// `(node2elem_btree, node2aabb)`
 type Bvh<'a> = (&'a CuVec<[u32; 3]>, &'a CuVec<[f32; 6]>);
@@ -14,8 +14,8 @@ pub fn find_nearest_bruteforce(
     idx2vtx: &CuVec<u32>,
     vtx2xyz: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
-    wtx2elem: &CuVec<u32>,
-    wtx2uv: &CuVec<[f32; 2]>,
+    wtx2elem: &CuVecMut<u32>,
+    wtx2uv: &CuVecMut<[f32; 2]>,
 ) -> Result<(), String> {
     find_nearest(
         stream,
@@ -40,8 +40,8 @@ pub fn find_nearest_with_bvh(
     wtx2xyz: &CuVec<[f32; 3]>,
     node2elem_btree: &CuVec<[u32; 3]>,
     node2aabb: &CuVec<[f32; 6]>,
-    wtx2elem: &CuVec<u32>,
-    wtx2uv: &CuVec<[f32; 2]>,
+    wtx2elem: &CuVecMut<u32>,
+    wtx2uv: &CuVecMut<[f32; 2]>,
 ) -> Result<(), String> {
     find_nearest(
         stream,
@@ -63,8 +63,8 @@ fn find_nearest(
     vtx2xyz: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
     bvh: Option<Bvh>,
-    wtx2elem: &CuVec<u32>,
-    wtx2uv: &CuVec<[f32; 2]>,
+    wtx2elem: &CuVecMut<u32>,
+    wtx2uv: &CuVecMut<[f32; 2]>,
 ) -> Result<(), String> {
     assert_eq!(wtx2xyz.n, wtx2elem.n);
     assert_eq!(wtx2xyz.n, wtx2uv.n);
@@ -120,7 +120,7 @@ pub fn interpolate_values_at_points(
     wtx2elem: &CuVec<u32>,
     wtx2uv: &CuVec<[f32; 2]>,
     num_value_dim: usize,
-    wtx2value: &CuVec<f32>,
+    wtx2value: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_wtx = wtx2elem.n;
     assert_eq!(wtx2uv.n, num_wtx);
@@ -202,8 +202,8 @@ fn test_polygon_mesh3() {
         let (elem2idx_offset, idx2vtx) = (gpu(&elem2idx_offset), gpu(&idx2vtx));
         let (vtx2xyz, d_wtx2xyz) = (gpu(&vtx2xyz), gpu(&wtx2xyz));
         for is_bvh in [false, true] {
-            let d_wtx2elem = CuVec::with_capacity(wtx2xyz.len()).unwrap();
-            let d_wtx2uv = CuVec::with_capacity(wtx2xyz.len()).unwrap();
+            let d_wtx2elem = CuVecMut::with_capacity(wtx2xyz.len()).unwrap();
+            let d_wtx2uv = CuVecMut::with_capacity(wtx2xyz.len()).unwrap();
             if is_bvh {
                 find_nearest_with_bvh(
                     stream,
@@ -231,7 +231,7 @@ fn test_polygon_mesh3() {
             assert_eq!(cpu(&d_wtx2elem), wtx2elem);
             assert_close(cpu(&d_wtx2uv).as_flattened(), wtx2uv.as_flattened(), 1.0e-5);
         }
-        let d_wtx2value = CuVec::with_capacity(wtx2value.len()).unwrap();
+        let d_wtx2value = CuVecMut::with_capacity(wtx2value.len()).unwrap();
         interpolate_values_at_points(
             stream,
             &elem2idx_offset,

@@ -110,13 +110,13 @@ fn filter_bruteforce(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             let radius = radius.to_cuda();
             del_msh_cuda::nbody::filter_bruteforce(
                 stream(stream_ptr),
                 &model,
                 &cuvec(wtx2co),
-                &cuvec(wtx2lhs),
+                &cuvec_mut(wtx2lhs),
                 &cuvec(vtx2co),
                 &cuvec(vtx2rhs),
                 radius.as_radius(),
@@ -247,7 +247,7 @@ fn filter_acceleration(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             let radius = radius.to_cuda();
             del_msh_cuda::nbody::filter_acceleration(
                 stream(stream_ptr),
@@ -255,7 +255,7 @@ fn filter_acceleration(
                 &cuvec(vtx2co),
                 &cuvec(vtx2rhs),
                 &cuvec(wtx2co),
-                &cuvec(wtx2lhs),
+                &cuvec_mut(wtx2lhs),
                 &cuvec(transform_world2unit),
                 del_msh_cuda::nbody::Octree {
                     onodes: &cuvec(onode2idx_tree),

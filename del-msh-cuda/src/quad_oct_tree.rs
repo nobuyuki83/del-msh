@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::quad_oct_tree";
 
@@ -9,8 +9,8 @@ pub fn binary_radix_tree_and_depth(
     idx2morton: &CuVec<u32>,
     num_dim: usize,
     max_depth: usize,
-    bnode2idx_tree: &CuVec<[u32; 3]>,
-    bnode2depth: &CuVec<u32>,
+    bnode2idx_tree: &CuVecMut<[u32; 3]>,
+    bnode2depth: &CuVecMut<u32>,
 ) -> Result<(), String> {
     let num_bnode = bnode2idx_tree.n;
     assert_eq!(idx2morton.n, num_bnode + 1);
@@ -36,14 +36,14 @@ pub fn bnode2onode_and_idx2bnode(
     stream: cu::CUstream,
     bnode2idx_tree: &CuVec<[u32; 3]>,
     bnode2depth: &CuVec<u32>,
-    bnode2onode: &CuVec<u32>,
-    idx2bnode: &CuVec<u32>,
+    bnode2onode: &CuVecMut<u32>,
+    idx2bnode: &CuVecMut<u32>,
 ) -> Result<(), String> {
     let num_bnode = bnode2idx_tree.n;
     assert_eq!(bnode2depth.n, num_bnode);
     assert_eq!(bnode2onode.n, num_bnode);
     assert_eq!(idx2bnode.n, num_bnode + 1);
-    let bnode2isonode = CuVec::<u32>::alloc_zeros(num_bnode, stream)?;
+    let bnode2isonode = CuVecMut::<u32>::alloc_zeros(num_bnode, stream)?;
     launch(
         stream,
         MODULE,
@@ -76,11 +76,11 @@ pub fn make_tree_from_binary_radix_tree(
     idx2bnode: &CuVec<u32>,
     idx2morton: &CuVec<u32>,
     max_depth: usize,
-    onode2idx_tree: &CuVec<u32>,
-    onode2depth: &CuVec<u32>,
-    onode2center: &CuVec<f32>,
-    idx2onode: &CuVec<u32>,
-    idx2center: &CuVec<f32>,
+    onode2idx_tree: &CuVecMut<u32>,
+    onode2depth: &CuVecMut<u32>,
+    onode2center: &CuVecMut<f32>,
+    idx2onode: &CuVecMut<u32>,
+    idx2center: &CuVecMut<f32>,
 ) -> Result<(), String> {
     assert!(num_dim == 2 || num_dim == 3);
     let num_bnode = bnode2idx_tree.n;
@@ -128,7 +128,7 @@ pub fn aggregate(
     idx2onode: &CuVec<u32>,
     num_link: usize,
     onode2idx_tree: &CuVec<u32>,
-    onode2aggval: &CuVec<f32>,
+    onode2aggval: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_idx = idx2onode.n;
     assert_eq!(idx2val.n, num_idx * num_vdim);
@@ -195,8 +195,8 @@ fn test_octree() {
     );
     with_stream(|stream| {
         let d_idx2morton = gpu(&idx2morton);
-        let d_bnode2idx_tree = CuVec::with_capacity(num_bnode).unwrap();
-        let d_bnode2depth = CuVec::with_capacity(num_bnode).unwrap();
+        let d_bnode2idx_tree = CuVecMut::with_capacity(num_bnode).unwrap();
+        let d_bnode2depth = CuVecMut::with_capacity(num_bnode).unwrap();
         binary_radix_tree_and_depth(
             stream,
             &d_idx2morton,
@@ -208,8 +208,8 @@ fn test_octree() {
         .unwrap();
         assert_eq!(cpu(&d_bnode2idx_tree), bnode2idx_tree);
         assert_eq!(cpu(&d_bnode2depth), bnode2depth);
-        let d_bnode2onode = CuVec::with_capacity(num_bnode).unwrap();
-        let d_idx2bnode = CuVec::with_capacity(num_idx).unwrap();
+        let d_bnode2onode = CuVecMut::with_capacity(num_bnode).unwrap();
+        let d_idx2bnode = CuVecMut::with_capacity(num_idx).unwrap();
         bnode2onode_and_idx2bnode(
             stream,
             &d_bnode2idx_tree,
@@ -221,10 +221,10 @@ fn test_octree() {
         assert_eq!(cpu(&d_bnode2onode), bnode2onode);
         assert_eq!(cpu(&d_idx2bnode), idx2bnode);
         let d_onodes = gpu(&vec![u32::MAX; num_onode * num_link]);
-        let d_onode2depth = CuVec::alloc_zeros(num_onode, stream).unwrap();
-        let d_onode2center = CuVec::with_capacity(num_onode * num_dim).unwrap();
-        let d_idx2onode = CuVec::with_capacity(num_idx).unwrap();
-        let d_idx2center = CuVec::with_capacity(num_idx * num_dim).unwrap();
+        let d_onode2depth = CuVecMut::alloc_zeros(num_onode, stream).unwrap();
+        let d_onode2center = CuVecMut::with_capacity(num_onode * num_dim).unwrap();
+        let d_idx2onode = CuVecMut::with_capacity(num_idx).unwrap();
+        let d_idx2center = CuVecMut::with_capacity(num_idx * num_dim).unwrap();
         make_tree_from_binary_radix_tree(
             stream,
             num_dim,
@@ -246,7 +246,7 @@ fn test_octree() {
         assert_eq!(cpu(&d_onode2center), onode2center.as_flattened());
         assert_eq!(cpu(&d_idx2onode), idx2onode);
         assert_eq!(cpu(&d_idx2center), idx2center.as_flattened());
-        let d_onode2aggval = CuVec::alloc_zeros(num_onode * num_vdim, stream).unwrap();
+        let d_onode2aggval = CuVecMut::alloc_zeros(num_onode * num_vdim, stream).unwrap();
         aggregate(
             stream,
             num_vdim,

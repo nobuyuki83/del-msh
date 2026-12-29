@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::polyhedron_mesh";
 
@@ -14,8 +14,8 @@ pub fn search_elem_contain_points(
     idx2vtx: &CuVec<u32>,
     vtx2xyz: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
-    wtx2elem: &CuVec<u32>,
-    wtx2param: &CuVec<[f32; 3]>,
+    wtx2elem: &CuVecMut<u32>,
+    wtx2param: &CuVecMut<[f32; 3]>,
 ) -> Result<(), String> {
     let num_wtx = wtx2xyz.n;
     assert_eq!(node2elem_btree.n, node2aabb.n);
@@ -45,7 +45,7 @@ pub fn interpolate_values_at_points(
     wtx2elem: &CuVec<u32>,
     wtx2param: &CuVec<[f32; 3]>,
     num_value_dim: usize,
-    wtx2value: &CuVec<f32>,
+    wtx2value: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_wtx = wtx2elem.n;
     assert_eq!(wtx2param.n, num_wtx);
@@ -106,8 +106,8 @@ fn test_polyhedron_mesh() {
     );
     with_stream(|stream| {
         let (elem2idx_offset, idx2vtx) = (gpu(&elem2idx_offset), gpu(&idx2vtx));
-        let d_wtx2elem = CuVec::with_capacity(wtx2xyz.len()).unwrap();
-        let d_wtx2param = CuVec::with_capacity(wtx2xyz.len()).unwrap();
+        let d_wtx2elem = CuVecMut::with_capacity(wtx2xyz.len()).unwrap();
+        let d_wtx2param = CuVecMut::with_capacity(wtx2xyz.len()).unwrap();
         search_elem_contain_points(
             stream,
             &gpu(&node2elem_btree),
@@ -122,7 +122,7 @@ fn test_polyhedron_mesh() {
         .unwrap();
         assert_eq!(cpu(&d_wtx2elem), wtx2elem);
         assert_close(cpu(&d_wtx2param).as_flattened(), &wtx2param, 1.0e-5);
-        let d_wtx2value = CuVec::with_capacity(wtx2value.len()).unwrap();
+        let d_wtx2value = CuVecMut::with_capacity(wtx2value.len()).unwrap();
         interpolate_values_at_points(
             stream,
             &elem2idx_offset,

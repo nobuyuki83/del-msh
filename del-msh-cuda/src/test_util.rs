@@ -1,4 +1,4 @@
-use del_cudarc::{cu, cuda_check, CuVec};
+use del_cudarc::{cu, cuda_check, CuVec, CuVecMut};
 use del_geo_core::{mat3_col_major, mat4_col_major};
 
 /// Call `f` with a new stream.
@@ -10,8 +10,8 @@ pub fn with_stream(f: impl FnOnce(cu::CUstream)) {
     cuda_check!(cu::cuStreamDestroy_v2(stream)).unwrap();
 }
 
-pub fn gpu<T>(v: &[T]) -> CuVec<T> {
-    CuVec::from_slice(v).unwrap()
+pub fn gpu<T>(v: &[T]) -> CuVecMut<T> {
+    CuVecMut::from_slice(v).unwrap()
 }
 
 pub fn cpu<T: Copy>(v: &CuVec<T>) -> Vec<T> {

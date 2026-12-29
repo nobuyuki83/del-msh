@@ -1,5 +1,5 @@
 use crate::launch::{inverse_mat4, launch};
-use del_cudarc::{cu, Builder, CuVec};
+use del_cudarc::{cu, Builder, CuVec, CuVecMut};
 use del_msh_cpu::nbody::NBodyModel;
 
 /// Kernel distribution radius of the source points
@@ -70,7 +70,7 @@ pub fn filter_bruteforce(
     stream: cu::CUstream,
     model: &NBodyModel,
     wtx2co: &CuVec<[f32; 3]>,
-    wtx2lhs: &CuVec<[f32; 3]>,
+    wtx2lhs: &CuVecMut<[f32; 3]>,
     vtx2co: &CuVec<[f32; 3]>,
     vtx2rhs: &CuVec<[f32; 3]>,
     radius: Radius,
@@ -99,7 +99,7 @@ pub fn filter_acceleration(
     vtx2xyz: &CuVec<[f32; 3]>,
     vtx2rhs: &CuVec<[f32; 3]>,
     wtx2xyz: &CuVec<[f32; 3]>,
-    wtx2lhs: &CuVec<[f32; 3]>,
+    wtx2lhs: &CuVecMut<[f32; 3]>,
     transform_world2unit: &CuVec<f32>,
     octree: Octree,
     idx2jdx_offset: &CuVec<u32>,
@@ -211,7 +211,7 @@ fn test_nbody() {
                     &vtx2rhs,
                     radius,
                 );
-                let wtx2lhs = CuVec::alloc_zeros(wtx2xyz.len(), stream).unwrap();
+                let wtx2lhs = CuVecMut::alloc_zeros(wtx2xyz.len(), stream).unwrap();
                 filter_bruteforce(
                     stream, &model, &d_wtx2xyz, &wtx2lhs, &d_vtx2xyz, &d_vtx2rhs, d_radius,
                 )
@@ -242,7 +242,7 @@ fn test_nbody() {
                     theta,
                     radius,
                 );
-                let wtx2lhs = CuVec::alloc_zeros(wtx2xyz.len(), stream).unwrap();
+                let wtx2lhs = CuVecMut::alloc_zeros(wtx2xyz.len(), stream).unwrap();
                 filter_acceleration(
                     stream,
                     &model,

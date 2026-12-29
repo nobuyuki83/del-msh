@@ -50,13 +50,13 @@ pub fn grid2_nearest_to_fixed_cell(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::grid2_partially_fixed::nearest_to_fixed_cell(
                 stream(stream_ptr),
                 (img_w as usize, img_h as usize),
                 &cuvec(cell2isfixed),
-                &cuvec(cell2nearest),
-                &cuvec(cell2distance),
+                &cuvec_mut(cell2nearest),
+                &cuvec_mut(cell2distance),
             )
             .unwrap();
         }
@@ -103,13 +103,13 @@ pub fn grid2_smooth_gauss_seidel(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::grid2_partially_fixed::smooth_gauss_seidel(
                 stream(stream_ptr),
                 (img_w as usize, img_h as usize),
                 &cuvec(cell2isfix),
                 num_vdim as usize,
-                &cuvec(cell2val),
+                &cuvec_mut(cell2val),
                 num_iter,
             )
             .unwrap();
@@ -160,7 +160,7 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::grid2_partially_fixed::smooth_gauss_seidel_with_radius(
                 stream(stream_ptr),
                 (img_w as usize, img_h as usize),
@@ -168,7 +168,7 @@ pub fn grid2_smooth_gauss_seidel_with_radius(
                 &cuvec(cell2dist),
                 ratio,
                 num_vdim as usize,
-                &cuvec(cell2val),
+                &cuvec_mut(cell2val),
             )
             .unwrap();
         }

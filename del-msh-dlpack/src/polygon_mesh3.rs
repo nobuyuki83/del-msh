@@ -152,7 +152,7 @@ fn find_nearest(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             if let Some((nodes, boxes)) = bvh {
                 del_msh_cuda::polygon_mesh3::find_nearest_with_bvh(
                     stream(stream_ptr),
@@ -162,8 +162,8 @@ fn find_nearest(
                     &cuvec(wtx2xyz),
                     &cuvec(nodes),
                     &cuvec(boxes),
-                    &cuvec(wtx2elem),
-                    &cuvec(wtx2uv),
+                    &cuvec_mut(wtx2elem),
+                    &cuvec_mut(wtx2uv),
                 )
             } else {
                 del_msh_cuda::polygon_mesh3::find_nearest_bruteforce(
@@ -172,8 +172,8 @@ fn find_nearest(
                     &cuvec(idx2vtx),
                     &cuvec(vtx2xyz),
                     &cuvec(wtx2xyz),
-                    &cuvec(wtx2elem),
-                    &cuvec(wtx2uv),
+                    &cuvec_mut(wtx2elem),
+                    &cuvec_mut(wtx2uv),
                 )
             }
             .map_err(pyo3::exceptions::PyRuntimeError::new_err)
@@ -232,7 +232,7 @@ fn polygon_mesh3_interpolate_values_at_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polygon_mesh3::interpolate_values_at_points(
                 stream(stream_ptr),
                 &cuvec(elem2idx_offset),
@@ -241,7 +241,7 @@ fn polygon_mesh3_interpolate_values_at_points(
                 &cuvec(wtx2elem),
                 &cuvec(wtx2uv),
                 dim as usize,
-                &cuvec(wtx2value),
+                &cuvec_mut(wtx2value),
             )
             .unwrap();
         }

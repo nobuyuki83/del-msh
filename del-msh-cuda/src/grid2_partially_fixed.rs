@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::grid2_partially_fixed";
 
@@ -9,8 +9,8 @@ pub fn nearest_to_fixed_cell(
     stream: cu::CUstream,
     (w, h): (usize, usize),
     cell2isfixed: &CuVec<u8>,
-    cell2nearest: &CuVec<u32>,
-    cell2distance: &CuVec<f32>,
+    cell2nearest: &CuVecMut<u32>,
+    cell2distance: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_cell = w * h;
     assert_eq!(cell2isfixed.n, num_cell);
@@ -29,7 +29,7 @@ pub fn nearest_to_fixed_cell(
         },
     )?;
     // ping-pong between `cell2nearest` and the temporary buffer
-    let tmp = CuVec::<u32>::with_capacity(num_cell)?;
+    let tmp = CuVecMut::<u32>::with_capacity(num_cell)?;
     let (mut src, mut dst) = (cell2nearest.dptr, tmp.dptr);
     // start from the largest power of 2 smaller than max(w, h), and halve it until zero
     let mut step = (w.max(h) as u32).next_power_of_two();
@@ -78,7 +78,7 @@ pub fn smooth_gauss_seidel(
     (w, h): (usize, usize),
     cell2isfix: &CuVec<u8>,
     num_vdim: usize,
-    cell2val: &CuVec<f32>,
+    cell2val: &CuVecMut<f32>,
     num_iter: usize,
 ) -> Result<(), String> {
     let num_cell = w * h;
@@ -113,13 +113,13 @@ pub fn smooth_gauss_seidel_with_radius(
     cell2dist: &CuVec<f32>,
     ratio: f32,
     num_vdim: usize,
-    cell2val: &CuVec<f32>,
+    cell2val: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_cell = w * h;
     assert_eq!(cell2isfixed.n, num_cell);
     assert_eq!(cell2dist.n, num_cell);
     assert_eq!(cell2val.n, num_cell * num_vdim);
-    let cell2val_new = CuVec::<f32>::with_capacity(cell2val.n)?;
+    let cell2val_new = CuVecMut::<f32>::with_capacity(cell2val.n)?;
     launch(
         stream,
         MODULE,
@@ -147,8 +147,8 @@ fn test_nearest_to_fixed_cell() {
     let mut cell2isfixed = vec![0u8; w * h];
     fixed.iter().for_each(|&(x, y)| cell2isfixed[y * w + x] = 1);
     with_stream(|stream| {
-        let cell2nearest = CuVec::with_capacity(w * h).unwrap();
-        let cell2distance = CuVec::with_capacity(w * h).unwrap();
+        let cell2nearest = CuVecMut::with_capacity(w * h).unwrap();
+        let cell2distance = CuVecMut::with_capacity(w * h).unwrap();
         nearest_to_fixed_cell(
             stream,
             (w, h),

@@ -1,5 +1,5 @@
 use crate::launch::{launch_with_config, to_u32};
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const NUM_THREAD_PER_BLOCK: u32 = 128;
 
@@ -14,7 +14,7 @@ pub fn antialias(
     img_shape: (usize, usize),
     pix2tri: &CuVec<u32>,
     pix2vin: &CuVec<f32>,
-    pix2vout: &CuVec<f32>,
+    pix2vout: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_pix = img_shape.0 * img_shape.1;
     assert_eq!(transform_world2pix.n, 16);
@@ -49,7 +49,7 @@ pub fn bwd_antialias(
     stream: cu::CUstream,
     cedge2vtx: &CuVec<[u32; 2]>,
     vtx2xyz: &CuVec<[f32; 3]>,
-    dldw_vtx2xyz: &CuVec<[f32; 3]>,
+    dldw_vtx2xyz: &CuVecMut<[f32; 3]>,
     transform_world2pix: &CuVec<f32>,
     img_shape: (usize, usize),
     pix2val: &CuVec<f32>,
@@ -156,7 +156,7 @@ fn test_antialias() {
             }
         }
         assert!(num_changed > 0);
-        let d_dldw_vtx2xyz = CuVec::alloc_zeros(vtx2xyz.n, stream).unwrap();
+        let d_dldw_vtx2xyz = CuVecMut::alloc_zeros(vtx2xyz.n, stream).unwrap();
         bwd_antialias(
             stream,
             &cedge2vtx,

@@ -1,12 +1,12 @@
 use crate::launch::{inverse_mat4, launch};
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::edge2vtx::from_vtx2vtx`
 pub fn from_vtx2vtx(
     stream: cu::CUstream,
     vtx2idx_offset: &CuVec<u32>,
     idx2vtx: &CuVec<u32>,
-    edge2vtx: &CuVec<[u32; 2]>,
+    edge2vtx: &CuVecMut<[u32; 2]>,
 ) -> Result<(), String> {
     assert_eq!(edge2vtx.n, idx2vtx.n);
     let num_vtx = vtx2idx_offset.n - 1;
@@ -32,12 +32,12 @@ pub fn contour_for_triangle_mesh(
     transform_world2ndc: &CuVec<f32>,
     edge2vtx: &CuVec<[u32; 2]>,
     edge2tri: &CuVec<[u32; 2]>,
-) -> Result<CuVec<[u32; 2]>, String> {
+) -> Result<CuVecMut<[u32; 2]>, String> {
     let num_edge = edge2vtx.n;
     assert_eq!(edge2tri.n, num_edge);
     let transform_ndc2world = inverse_mat4(transform_world2ndc)?;
     // one additional element at the end for the prefix sum
-    let edge2flag = CuVec::<u32>::alloc_zeros(num_edge + 1, stream)?;
+    let edge2flag = CuVecMut::<u32>::alloc_zeros(num_edge + 1, stream)?;
     launch(
         stream,
         "del_msh::edge2vtx",
@@ -55,10 +55,15 @@ pub fn contour_for_triangle_mesh(
         },
     )?;
     let edge2vtx = CuVec::<u32>::from_dptr(edge2vtx.dptr, num_edge * 2);
-    let mut cedge2vtx = del_cudarc::array1d::compaction_u32(stream, &edge2flag, 2, &edge2vtx);
+    let mut cedge2vtx: CuVec<u32> =
+        del_cudarc::array1d::compaction_u32(stream, &edge2flag, 2, &edge2vtx).into();
     // hand over the ownership of the memory to the array of the pairs
     let is_free_at_drop = std::mem::replace(&mut cedge2vtx.is_free_at_drop, false);
-    Ok(CuVec::new(cedge2vtx.dptr, cedge2vtx.n / 2, is_free_at_drop))
+    Ok(CuVecMut::new(
+        cedge2vtx.dptr,
+        cedge2vtx.n / 2,
+        is_free_at_drop,
+    ))
 }
 
 #[test]
@@ -70,7 +75,7 @@ fn test_from_vtx2vtx() {
     let mut edge2vtx = vec![[0u32; 2]; idx2vtx.len()];
     del_msh_cpu::edge2vtx::from_vtx2vtx(&vtx2idx_offset, &idx2vtx, &mut edge2vtx);
     with_stream(|stream| {
-        let d_edge2vtx = CuVec::with_capacity(edge2vtx.len()).unwrap();
+        let d_edge2vtx = CuVecMut::with_capacity(edge2vtx.len()).unwrap();
         from_vtx2vtx(stream, &gpu(&vtx2idx_offset), &gpu(&idx2vtx), &d_edge2vtx).unwrap();
         assert_eq!(cpu(&d_edge2vtx), edge2vtx);
     });

@@ -51,10 +51,10 @@ pub fn pix2depth_update(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2depth::pix2depth_from_pix2tri(
                 stream(stream_ptr),
-                &cuvec(pix2depth),
+                &cuvec_mut(pix2depth),
                 &cuvec(pix2tri),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
@@ -119,7 +119,7 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2depth::bwd_wrt_vtx2xyz(
                 stream(stream_ptr),
                 &cuvec(pix2tri),
@@ -128,7 +128,7 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
                 &cuvec(dldw_pix2depth),
                 &cuvec(transform_ndc2world),
                 (img_shape[0] as usize, img_shape[1] as usize),
-                &cuvec(dldw_vtx2xyz),
+                &cuvec_mut(dldw_vtx2xyz),
             )
             .unwrap();
         }

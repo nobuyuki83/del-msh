@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::elem2center::from_polygon_mesh_as_points`
 /// * `vtx2xyz`, `elem2center` - flat arrays with `num_dim` values for each vertex and element
@@ -9,7 +9,7 @@ pub fn from_polygon_mesh_as_points(
     idx2vtx: &CuVec<u32>,
     num_dim: usize,
     vtx2xyz: &CuVec<f32>,
-    elem2center: &CuVec<f32>,
+    elem2center: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_elem = elem2idx_offset.n - 1;
     assert_eq!(elem2center.n, num_elem * num_dim);
@@ -39,7 +39,7 @@ fn test_from_polygon_mesh_as_points() {
         &vtx2xyz,
     );
     with_stream(|stream| {
-        let elem2center = CuVec::with_capacity(expected.len() * 3).unwrap();
+        let elem2center = CuVecMut::with_capacity(expected.len() * 3).unwrap();
         from_polygon_mesh_as_points(
             stream,
             &gpu(&elem2idx_offset),

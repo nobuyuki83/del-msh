@@ -49,8 +49,13 @@ fn vtx2elem_from_uniform_mesh(
             )
             .unwrap();
             Ok((
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx),
-                del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2elem.n as i64], idx2elem),
+                del_dlpack::make_capsule_from_cuvec(py, 0, vec![vtx2idx.n as i64], vtx2idx.into()),
+                del_dlpack::make_capsule_from_cuvec(
+                    py,
+                    0,
+                    vec![idx2elem.n as i64],
+                    idx2elem.into(),
+                ),
             ))
         }
         _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(

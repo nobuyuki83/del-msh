@@ -1,11 +1,11 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::bvhnodes_morton::update_bvhnodes`
 /// * `idx2morton` - sorted Morton codes
 pub fn update_bvhnodes(
     stream: cu::CUstream,
-    node2elem_btree: &CuVec<[u32; 3]>,
+    node2elem_btree: &CuVecMut<[u32; 3]>,
     idx2elem: &CuVec<u32>,
     idx2morton: &CuVec<u32>,
 ) -> Result<(), String> {
@@ -43,7 +43,7 @@ fn test_update_bvhnodes() {
     let mut node2vtx_btree = vec![[0u32; 3]; vtx2xyz.len() * 2 - 1];
     del_msh_cpu::bvhnodes_morton::update_bvhnodes(&mut node2vtx_btree, &idx2vtx, &idx2morton);
     with_stream(|stream| {
-        let d_node2vtx_btree = CuVec::with_capacity(node2vtx_btree.len()).unwrap();
+        let d_node2vtx_btree = CuVecMut::with_capacity(node2vtx_btree.len()).unwrap();
         update_bvhnodes(stream, &d_node2vtx_btree, &gpu(&idx2vtx), &gpu(&idx2morton)).unwrap();
         assert_eq!(cpu(&d_node2vtx_btree), node2vtx_btree);
     });

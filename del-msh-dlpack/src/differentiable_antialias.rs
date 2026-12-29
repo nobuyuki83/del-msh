@@ -62,12 +62,12 @@ pub fn differentiable_antialias_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::antialias::bwd_antialias(
                 stream(stream_ptr),
                 &cuvec(cedge2vtx),
                 &cuvec(vtx2xyz),
-                &cuvec(dldw_vtx2xyz),
+                &cuvec_mut(dldw_vtx2xyz),
                 &cuvec(transform_world2pix),
                 (img_w as usize, img_h as usize),
                 &cuvec(pix2val),
@@ -128,7 +128,7 @@ pub fn differentiable_antialias_fwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::antialias::antialias(
                 stream(stream_ptr),
                 &cuvec(cedge2vtx),
@@ -137,7 +137,7 @@ pub fn differentiable_antialias_fwd(
                 (img_w as usize, img_h as usize),
                 &cuvec(pix2tri),
                 &cuvec(pix2vin),
-                &cuvec(pix2vout),
+                &cuvec_mut(pix2vout),
             )
             .unwrap();
         }

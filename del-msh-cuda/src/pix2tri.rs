@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::pix2tri";
 
@@ -8,7 +8,7 @@ const MODULE: &str = "del_msh::pix2tri";
 #[allow(clippy::too_many_arguments)]
 pub fn pix2tri_by_raycast(
     stream: cu::CUstream,
-    pix2tri: &CuVec<u32>,
+    pix2tri: &CuVecMut<u32>,
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2xyz: &CuVec<[f32; 3]>,
     node2tri_btree: &CuVec<[u32; 3]>,
@@ -37,8 +37,8 @@ pub fn pix2tri_by_raycast(
 /// * `img_shape` - (width, height)
 pub fn pix2tri_by_rasterization(
     stream: cu::CUstream,
-    pix2tri: &CuVec<u32>,
-    pix2depth: &CuVec<f32>,
+    pix2tri: &CuVecMut<u32>,
+    pix2depth: &CuVecMut<f32>,
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2xyz: &CuVec<[f32; 3]>,
     img_shape: (usize, usize),
@@ -49,7 +49,7 @@ pub fn pix2tri_by_rasterization(
     assert_eq!(pix2depth.n, num_pix);
     assert_eq!(transform_world2ndc.n, 16);
     // depth in the upper 32 bits and triangle index in the lower 32 bits
-    let pix2packed = CuVec::<u64>::with_capacity(num_pix)?;
+    let pix2packed = CuVecMut::<u64>::with_capacity(num_pix)?;
     // fill with the background
     launch(stream, MODULE, "pix2packed_init", num_pix, |b| {
         b.arg_dptr(pix2packed.dptr);
@@ -90,7 +90,7 @@ pub fn interpolate(
     num_vdim: usize,
     vtx2val: &CuVec<f32>,
     transform_ndc2world: &CuVec<f32>,
-    pix2val: &CuVec<f32>,
+    pix2val: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_pix = img_w * img_h;
     assert_eq!(pix2tri.n, num_pix);
@@ -122,8 +122,8 @@ pub fn interpolate_bwd(
     vtx2val: &CuVec<f32>,
     transform_ndc2world: &CuVec<f32>,
     dldw_pix2val: &CuVec<f32>,
-    dldw_vtx2xyz: &CuVec<[f32; 3]>,
-    dldw_vtx2val: &CuVec<f32>,
+    dldw_vtx2xyz: &CuVecMut<[f32; 3]>,
+    dldw_vtx2val: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_pix = img_w * img_h;
     assert_eq!(pix2tri.n, num_pix);
@@ -163,7 +163,7 @@ fn test_pix2tri() {
     );
     with_stream(|stream| {
         let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
-        let pix2tri = CuVec::with_capacity(s.num_pix()).unwrap();
+        let pix2tri = CuVecMut::with_capacity(s.num_pix()).unwrap();
         pix2tri_by_raycast(
             stream,
             &pix2tri,
@@ -176,7 +176,7 @@ fn test_pix2tri() {
         )
         .unwrap();
         assert_eq!(cpu(&pix2tri), s.pix2tri);
-        let d_pix2depth = CuVec::with_capacity(s.num_pix()).unwrap();
+        let d_pix2depth = CuVecMut::with_capacity(s.num_pix()).unwrap();
         pix2tri_by_rasterization(
             stream,
             &pix2tri,
@@ -240,7 +240,7 @@ fn test_interpolate() {
         let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
         let (pix2tri, ndc2world) = (gpu(&s.pix2tri), gpu(&s.ndc2world));
         let vtx2val = gpu(&vtx2val);
-        let d_pix2val = CuVec::alloc_zeros(pix2val.len(), stream).unwrap();
+        let d_pix2val = CuVecMut::alloc_zeros(pix2val.len(), stream).unwrap();
         interpolate(
             stream,
             s.img_shape,
@@ -254,8 +254,8 @@ fn test_interpolate() {
         )
         .unwrap();
         assert_close(&cpu(&d_pix2val), &pix2val, 1.0e-3);
-        let d_dldw_vtx2xyz = CuVec::alloc_zeros(vtx2xyz.n, stream).unwrap();
-        let d_dldw_vtx2val = CuVec::alloc_zeros(vtx2val.n, stream).unwrap();
+        let d_dldw_vtx2xyz = CuVecMut::alloc_zeros(vtx2xyz.n, stream).unwrap();
+        let d_dldw_vtx2val = CuVecMut::alloc_zeros(vtx2val.n, stream).unwrap();
         interpolate_bwd(
             stream,
             s.img_shape,

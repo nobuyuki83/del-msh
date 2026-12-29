@@ -27,7 +27,7 @@ extern "C" {
 __global__
 void binary_radix_tree_and_depth(
   uint32_t num_bnode,
-  uint32_t* idx2morton,
+  const uint32_t* idx2morton,
   uint32_t num_dim,
   uint32_t max_depth,
   uint32_t* bnodes,

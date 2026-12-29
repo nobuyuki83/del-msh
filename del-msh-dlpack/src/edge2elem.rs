@@ -54,14 +54,14 @@ pub fn edge2elem_from_edge2vtx_of_tri2vtx_with_vtx2vtx(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::edge2elem::from_edge2vtx_of_tri2vtx_with_vtx2vtx(
                 stream(stream_ptr),
                 &cuvec(edge2vtx),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2idx_offset),
                 &cuvec(idx2vtx),
-                &cuvec(edge2tri),
+                &cuvec_mut(edge2tri),
             )
             .unwrap();
         }

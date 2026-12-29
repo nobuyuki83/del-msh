@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const MODULE: &str = "del_msh::vtx2vtx";
 
@@ -13,7 +13,7 @@ pub fn from_uniform_mesh(
     num_elem: usize,
     num_vtx: usize,
     is_self: bool,
-) -> Result<(CuVec<u32>, CuVec<u32>), String> {
+) -> Result<(CuVecMut<u32>, CuVecMut<u32>), String> {
     let num_node = elem2vtx.n / num_elem;
     assert_eq!(elem2vtx.n, num_elem * num_node);
     let (vtx2jdx, jdx2elem) =
@@ -23,8 +23,8 @@ pub fn from_uniform_mesh(
     } else {
         jdx2elem.n * (num_node - 1)
     };
-    let jdx2buff = CuVec::<u32>::with_capacity(num_buff)?;
-    let vtx2nvtx = CuVec::<u32>::alloc_zeros(num_vtx + 1, stream)?;
+    let jdx2buff = CuVecMut::<u32>::with_capacity(num_buff)?;
+    let vtx2nvtx = CuVecMut::<u32>::alloc_zeros(num_vtx + 1, stream)?;
     launch(stream, MODULE, "vtx2nvtx_from_uniform_mesh", num_vtx, |b| {
         b.arg_u32(num_vtx as u32);
         b.arg_dptr(elem2vtx.dptr);
@@ -35,10 +35,10 @@ pub fn from_uniform_mesh(
         b.arg_dptr(vtx2nvtx.dptr);
         b.arg_dptr(jdx2buff.dptr);
     })?;
-    let vtx2idx = CuVec::<u32>::with_capacity(vtx2nvtx.n)?;
+    let vtx2idx = CuVecMut::<u32>::with_capacity(vtx2nvtx.n)?;
     del_cudarc::cumsum::exclusive_scan(stream, &vtx2nvtx, &vtx2idx);
     let num_idx = vtx2idx.last()?;
-    let idx2vtx = CuVec::<u32>::with_capacity(num_idx as usize)?;
+    let idx2vtx = CuVecMut::<u32>::with_capacity(num_idx as usize)?;
     launch(
         stream,
         MODULE,
@@ -64,10 +64,10 @@ pub fn graph_screened_poisson(
     vtx2idx_offset: &CuVec<u32>,
     idx2vtx: &CuVec<u32>,
     lambda: f32,
-    vtx2lhs: &CuVec<[f32; 3]>,
+    vtx2lhs: &CuVecMut<[f32; 3]>,
     vtx2rhs: &CuVec<[f32; 3]>,
     num_iter: usize,
-    vtx2lhstmp: &CuVec<[f32; 3]>,
+    vtx2lhstmp: &CuVecMut<[f32; 3]>,
 ) -> Result<(), String> {
     let num_vtx = vtx2idx_offset.n - 1;
     assert_eq!(vtx2lhs.n, num_vtx);
@@ -97,8 +97,8 @@ pub fn laplacian_smoothing(
     idx2vtx: &CuVec<u32>,
     lambda: f32,
     num_vdim: usize,
-    vtx2val: &CuVec<f32>,
-    vtx2ave: &CuVec<f32>,
+    vtx2val: &CuVecMut<f32>,
+    vtx2ave: &CuVecMut<f32>,
     num_iter: usize,
 ) -> Result<(), String> {
     let num_vtx = vtx2idx_offset.n - 1;
@@ -126,7 +126,7 @@ pub fn multiply_graph_laplacian(
     idx2vtx: &CuVec<u32>,
     num_vdim: usize,
     vtx2rhs: &CuVec<f32>,
-    vtx2lhs: &CuVec<f32>,
+    vtx2lhs: &CuVecMut<f32>,
 ) -> Result<(), String> {
     let num_vtx = vtx2idx_offset.n - 1;
     assert_eq!(vtx2rhs.n, num_vtx * num_vdim);
@@ -210,7 +210,7 @@ fn test_smoothing() {
             &vtx2lhs,
             &gpu(&vtx2rhs),
             num_iter,
-            &CuVec::with_capacity(num_vtx).unwrap(),
+            &CuVecMut::with_capacity(num_vtx).unwrap(),
         )
         .unwrap();
         assert_close(
@@ -231,7 +231,7 @@ fn test_smoothing() {
         )
         .unwrap();
         assert_close(&cpu(&vtx2val), smoothing.as_flattened(), 1.0e-5);
-        let vtx2lhs = CuVec::with_capacity(num_vtx * 3).unwrap();
+        let vtx2lhs = CuVecMut::with_capacity(num_vtx * 3).unwrap();
         multiply_graph_laplacian(
             stream,
             &vtx2idx_offset,

@@ -68,22 +68,22 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::binary_radix_tree_and_depth(
                 stream(stream_ptr),
                 &cuvec(idx2morton),
                 num_dim,
                 max_depth,
-                &cuvec(bnodes),
-                &cuvec(bnode2depth),
+                &cuvec_mut(bnodes),
+                &cuvec_mut(bnode2depth),
             )
             .unwrap();
             del_msh_cuda::quad_oct_tree::bnode2onode_and_idx2bnode(
                 stream(stream_ptr),
                 &cuvec(bnodes),
                 &cuvec(bnode2depth),
-                &cuvec(bnode2onode),
-                &cuvec(idx2bnode),
+                &cuvec_mut(bnode2onode),
+                &cuvec_mut(idx2bnode),
             )
             .unwrap();
         }
@@ -175,7 +175,7 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::make_tree_from_binary_radix_tree(
                 stream(stream_ptr),
                 num_dim,
@@ -185,11 +185,11 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
                 &cuvec(idx2bnode),
                 &cuvec(idx2morton),
                 max_depth,
-                &cuvec(onodes),
-                &cuvec(onode2depth),
-                &cuvec(onode2center),
-                &cuvec(idx2onode),
-                &cuvec(idx2center),
+                &cuvec_mut(onodes),
+                &cuvec_mut(onode2depth),
+                &cuvec_mut(onode2center),
+                &cuvec_mut(idx2onode),
+                &cuvec_mut(idx2center),
             )
             .unwrap();
         }
@@ -239,7 +239,7 @@ pub fn quad_oct_tree_aggregate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::aggregate(
                 stream(stream_ptr),
                 num_vdim as usize,
@@ -247,7 +247,7 @@ pub fn quad_oct_tree_aggregate(
                 &cuvec(idx2onode),
                 num_link as usize,
                 &cuvec(onodes),
-                &cuvec(onode2aggval),
+                &cuvec_mut(onode2aggval),
             )
             .unwrap();
         }

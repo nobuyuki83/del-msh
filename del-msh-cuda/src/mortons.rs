@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::mortons::vtx2morton_from_vtx2co`
 /// * `vtx2co` - flat array of the 2D or 3D coordinates
@@ -9,7 +9,7 @@ pub fn vtx2morton_from_vtx2co(
     num_dim: usize,
     vtx2co: &CuVec<f32>,
     transform_co2unit: &CuVec<f32>,
-    vtx2morton: &CuVec<u32>,
+    vtx2morton: &CuVecMut<u32>,
 ) -> Result<(), String> {
     assert!(num_dim == 2 || num_dim == 3);
     let num_vtx = vtx2morton.n;
@@ -43,7 +43,7 @@ fn test_vtx2morton_from_vtx2co() {
         for (num_dim, transform, expected) in
             [(2, &mat3[..], vtx2morton2), (3, &mat4[..], vtx2morton3)]
         {
-            let vtx2morton = CuVec::with_capacity(expected.len()).unwrap();
+            let vtx2morton = CuVecMut::with_capacity(expected.len()).unwrap();
             vtx2morton_from_vtx2co(stream, num_dim, &vtx2co, &gpu(transform), &vtx2morton).unwrap();
             assert_eq!(cpu(&vtx2morton), expected);
         }

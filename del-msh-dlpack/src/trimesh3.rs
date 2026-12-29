@@ -46,12 +46,12 @@ pub fn trimesh3_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::trimesh3::tri2normal(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
-                &cuvec(tri2nrm),
+                &cuvec_mut(tri2nrm),
             )
             .unwrap();
         }
@@ -98,13 +98,13 @@ pub fn trimesh3_bwd_tri2normal(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::trimesh3::bwd_tri2normal(
                 stream(stream_ptr),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
                 &cuvec(dw_tri2nrm),
-                &cuvec(dw_vtx2xyz),
+                &cuvec_mut(dw_vtx2xyz),
             )
             .unwrap();
         }

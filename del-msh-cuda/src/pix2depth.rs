@@ -1,11 +1,11 @@
 use crate::launch::{inverse_mat4, launch};
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::pix2depth::pix2depth_from_pix2tri`
 /// * `img_shape` - (width, height)
 pub fn pix2depth_from_pix2tri(
     stream: cu::CUstream,
-    pix2depth: &CuVec<f32>,
+    pix2depth: &CuVecMut<f32>,
     pix2tri: &CuVec<u32>,
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2xyz: &CuVec<[f32; 3]>,
@@ -40,7 +40,7 @@ pub fn bwd_wrt_vtx2xyz(
     dldw_pix2depth: &CuVec<f32>,
     transform_ndc2world: &CuVec<f32>,
     img_shape: (usize, usize),
-    dldw_vtx2xyz: &CuVec<[f32; 3]>,
+    dldw_vtx2xyz: &CuVecMut<[f32; 3]>,
 ) -> Result<(), String> {
     let num_pix = img_shape.0 * img_shape.1;
     assert_eq!(pix2tri.n, num_pix);
@@ -94,7 +94,7 @@ fn test_pix2depth() {
     with_stream(|stream| {
         let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
         let (pix2tri, ndc2world) = (gpu(&s.pix2tri), gpu(&s.ndc2world));
-        let d_pix2depth = CuVec::alloc_zeros(s.num_pix(), stream).unwrap();
+        let d_pix2depth = CuVecMut::alloc_zeros(s.num_pix(), stream).unwrap();
         pix2depth_from_pix2tri(
             stream,
             &d_pix2depth,
@@ -106,7 +106,7 @@ fn test_pix2depth() {
         )
         .unwrap();
         assert_close(&cpu(&d_pix2depth), &pix2depth, 1.0e-5);
-        let d_dldw_vtx2xyz = CuVec::alloc_zeros(vtx2xyz.n, stream).unwrap();
+        let d_dldw_vtx2xyz = CuVecMut::alloc_zeros(vtx2xyz.n, stream).unwrap();
         bwd_wrt_vtx2xyz(
             stream,
             &pix2tri,

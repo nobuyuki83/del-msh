@@ -1,5 +1,5 @@
 use crate::launch::launch_with_config;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 const BLOCK: u32 = 16;
 
@@ -17,7 +17,7 @@ pub fn bwd(
     stream: cu::CUstream,
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2xyz: &CuVec<[f32; 3]>,
-    dldw_vtx2xyz: &CuVec<[f32; 3]>,
+    dldw_vtx2xyz: &CuVecMut<[f32; 3]>,
     transform_world2pix: &CuVec<f32>,
     (img_w, img_h): (usize, usize),
     pix2tri: &CuVec<u32>,
@@ -69,10 +69,10 @@ pub fn edge_gradient_and_type(
     num_vdim: usize,
     pix2val: &CuVec<f32>,
     dldw_pix2val: &CuVec<f32>,
-    hedge2type: &CuVec<u8>,
-    hedge2dldr: &CuVec<f32>,
-    vedge2type: &CuVec<u8>,
-    vedge2dldr: &CuVec<f32>,
+    hedge2type: &CuVecMut<u8>,
+    hedge2dldr: &CuVecMut<f32>,
+    vedge2type: &CuVecMut<u8>,
+    vedge2dldr: &CuVecMut<f32>,
 ) -> Result<(), String> {
     assert_eq!(transform_world2pix.n, 16);
     assert_eq!(pix2tri.n, img_w * img_h);
@@ -162,7 +162,7 @@ fn test_edgegrad() {
         let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
         let (world2pix, pix2tri) = (gpu(&s.world2pix), gpu(&s.pix2tri));
         let (pix2val, dldw_pix2val) = (gpu(&pix2val), gpu(&dldw_pix2val));
-        let d_dldw_vtx2xyz = CuVec::alloc_zeros(vtx2xyz.n, stream).unwrap();
+        let d_dldw_vtx2xyz = CuVecMut::alloc_zeros(vtx2xyz.n, stream).unwrap();
         bwd(
             stream,
             &tri2vtx,
@@ -181,10 +181,10 @@ fn test_edgegrad() {
             dldw_vtx2xyz.as_flattened(),
             1.0e-4,
         );
-        let d_hedge2type = CuVec::alloc_zeros(num_hedge, stream).unwrap();
-        let d_hedge2dldr = CuVec::alloc_zeros(num_hedge, stream).unwrap();
-        let d_vedge2type = CuVec::alloc_zeros(num_vedge, stream).unwrap();
-        let d_vedge2dldr = CuVec::alloc_zeros(num_vedge, stream).unwrap();
+        let d_hedge2type = CuVecMut::alloc_zeros(num_hedge, stream).unwrap();
+        let d_hedge2dldr = CuVecMut::alloc_zeros(num_hedge, stream).unwrap();
+        let d_vedge2type = CuVecMut::alloc_zeros(num_vedge, stream).unwrap();
+        let d_vedge2dldr = CuVecMut::alloc_zeros(num_vedge, stream).unwrap();
         edge_gradient_and_type(
             stream,
             &tri2vtx,

@@ -129,14 +129,14 @@ fn polyhedron_mesh_elem2center(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::elem2center::from_polygon_mesh_as_points(
                 stream(stream_ptr),
                 &cuvec(elem2idx_offset),
                 &cuvec(idx2vtx),
                 num_dim as usize,
                 &cuvec(vtx2xyz),
-                &cuvec(elem2center),
+                &cuvec_mut(elem2center),
             )
             .unwrap();
         }
@@ -191,10 +191,10 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh(
                 stream(stream_ptr),
-                &cuvec(node2aabb),
+                &cuvec_mut(node2aabb),
                 &cuvec(node2elem_btree),
                 &cuvec(elem2idx_offset),
                 &cuvec(idx2vtx),
@@ -269,7 +269,7 @@ fn polyhedron_mesh_search_elem_contain_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polyhedron_mesh::search_elem_contain_points(
                 stream(stream_ptr),
                 &cuvec(node2elem_btree),
@@ -278,8 +278,8 @@ fn polyhedron_mesh_search_elem_contain_points(
                 &cuvec(idx2vtx),
                 &cuvec(vtx2xyz),
                 &cuvec(wtx2xyz),
-                &cuvec(wtx2elem),
-                &cuvec(wtx2param),
+                &cuvec_mut(wtx2elem),
+                &cuvec_mut(wtx2param),
             )
             .unwrap();
         }
@@ -441,7 +441,7 @@ fn polyhedron_mesh_interpolate_values_at_points(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polyhedron_mesh::interpolate_values_at_points(
                 stream(stream_ptr),
                 &cuvec(elem2idx_offset),
@@ -450,7 +450,7 @@ fn polyhedron_mesh_interpolate_values_at_points(
                 &cuvec(wtx2elem),
                 &cuvec(wtx2param),
                 num_value_dim as usize,
-                &cuvec(wtx2value),
+                &cuvec_mut(wtx2value),
             )
             .unwrap();
         }

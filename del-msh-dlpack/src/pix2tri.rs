@@ -59,10 +59,10 @@ pub fn pix2tri_by_raycast(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2tri::pix2tri_by_raycast(
                 stream(stream_ptr),
-                &cuvec(pix2tri),
+                &cuvec_mut(pix2tri),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
                 &cuvec(node2tri_btree),
@@ -121,11 +121,11 @@ pub fn pix2tri_by_rasterization(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2tri::pix2tri_by_rasterization(
                 stream(stream_ptr),
-                &cuvec(pix2tri),
-                &cuvec(pix2depth),
+                &cuvec_mut(pix2tri),
+                &cuvec_mut(pix2depth),
                 &cuvec(tri2vtx),
                 &cuvec(vtx2xyz),
                 (img_w as usize, img_h as usize),
@@ -188,7 +188,7 @@ pub fn pix2tri_interpolate(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2tri::interpolate(
                 stream(stream_ptr),
                 (img_w as usize, img_h as usize),
@@ -198,7 +198,7 @@ pub fn pix2tri_interpolate(
                 num_vdim as usize,
                 &cuvec(vtx2val),
                 &cuvec(transform_ndc2world),
-                &cuvec(pix2val),
+                &cuvec_mut(pix2val),
             )
             .unwrap();
         }
@@ -268,7 +268,7 @@ pub fn pix2tri_interpolate_bwd(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2tri::interpolate_bwd(
                 stream(stream_ptr),
                 (img_w as usize, img_h as usize),
@@ -279,8 +279,8 @@ pub fn pix2tri_interpolate_bwd(
                 &cuvec(vtx2val),
                 &cuvec(transform_ndc2world),
                 &cuvec(dldw_pix2val),
-                &cuvec(dldw_vtx2xyz),
-                &cuvec(dldw_vtx2val),
+                &cuvec_mut(dldw_vtx2xyz),
+                &cuvec_mut(dldw_vtx2val),
             )
             .unwrap();
         }

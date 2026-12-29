@@ -2,7 +2,8 @@
 //!
 //! The modules and the functions have the same names as the CPU version in `del_msh_cpu`.
 //! * The first argument `stream` is a stream in the current CUDA context.
-//! * Arrays are `CuVec` on the device. The size of the arrays is checked, but the indices in them are not.
+//! * Arrays are on the device. The arrays that the function writes are `CuVecMut`, and the others are `CuVec`.
+//!   The size of the arrays is checked, but the indices in them are not.
 //! * A 4x4 transformation is a `CuVec<f32>` with 16 values in the column-major order.
 
 pub use del_cudarc;

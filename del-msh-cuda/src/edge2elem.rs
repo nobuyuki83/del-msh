@@ -1,5 +1,5 @@
 use crate::launch::launch;
-use del_cudarc::{cu, CuVec};
+use del_cudarc::{cu, CuVec, CuVecMut};
 
 /// CUDA version of `del_msh_cpu::edge2elem::from_edge2vtx_of_tri2vtx_with_vtx2vtx`
 pub fn from_edge2vtx_of_tri2vtx_with_vtx2vtx(
@@ -8,7 +8,7 @@ pub fn from_edge2vtx_of_tri2vtx_with_vtx2vtx(
     tri2vtx: &CuVec<[u32; 3]>,
     vtx2idx_offset: &CuVec<u32>,
     idx2tri: &CuVec<u32>,
-    edge2tri: &CuVec<[u32; 2]>,
+    edge2tri: &CuVecMut<[u32; 2]>,
 ) -> Result<(), String> {
     let num_edge = edge2vtx.n;
     assert_eq!(edge2tri.n, num_edge);
@@ -36,7 +36,7 @@ fn test_from_edge2vtx_of_tri2vtx_with_vtx2vtx() {
     let (vtx2idx_offset, idx2tri) =
         del_msh_cpu::vtx2elem::from_uniform_mesh(&s.tri2vtx, s.vtx2xyz.len());
     with_stream(|stream| {
-        let d_edge2tri = CuVec::with_capacity(edge2tri.len()).unwrap();
+        let d_edge2tri = CuVecMut::with_capacity(edge2tri.len()).unwrap();
         from_edge2vtx_of_tri2vtx_with_vtx2vtx(
             stream,
             &gpu(&edge2vtx),

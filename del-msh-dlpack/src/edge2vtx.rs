@@ -64,15 +64,17 @@ pub fn edge2vtx_contour_for_triangle_mesh(
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, stream};
-            let mut cedge2vtx = del_msh_cuda::edge2vtx::contour_for_triangle_mesh(
-                stream(stream_ptr),
-                &cuvec(tri2vtx),
-                &cuvec(vtx2xyz),
-                &cuvec(transform_world2ndc),
-                &cuvec(edge2vtx),
-                &cuvec(edge2tri),
-            )
-            .unwrap();
+            let mut cedge2vtx: del_dlpack::del_cudarc::CuVec<_> =
+                del_msh_cuda::edge2vtx::contour_for_triangle_mesh(
+                    stream(stream_ptr),
+                    &cuvec(tri2vtx),
+                    &cuvec(vtx2xyz),
+                    &cuvec(transform_world2ndc),
+                    &cuvec(edge2vtx),
+                    &cuvec(edge2tri),
+                )
+                .unwrap()
+                .into();
             let num_cedge = cedge2vtx.n;
             // the capsule takes over the ownership of the memory
             let is_free_at_drop = std::mem::replace(&mut cedge2vtx.is_free_at_drop, false);
@@ -126,12 +128,12 @@ pub fn edge2vtx_from_vtx2vtx(
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
-            use crate::cuda::{cuvec, stream};
+            use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::edge2vtx::from_vtx2vtx(
                 stream(stream_ptr),
                 &cuvec(vtx2idx_offset),
                 &cuvec(idx2vtx),
-                &cuvec(edge2vtx),
+                &cuvec_mut(edge2vtx),
             )
             .unwrap();
         }
