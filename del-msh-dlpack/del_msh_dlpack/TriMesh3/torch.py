@@ -108,7 +108,10 @@ class Tri2Normal(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dw_tri2nrm):
         tri2vtx, vtx2xyz = ctx.saved_tensors
-        dw_vtx2xyz = bwd_tri2normal(tri2vtx.detach(), vtx2xyz.detach(), dw_tri2nrm)
+        # the gradient may be not contiguous, e.g., when the loss is the sum of the output
+        dw_vtx2xyz = bwd_tri2normal(
+            tri2vtx.detach(), vtx2xyz.detach(), dw_tri2nrm.contiguous()
+        )
         return None, dw_vtx2xyz
 
 

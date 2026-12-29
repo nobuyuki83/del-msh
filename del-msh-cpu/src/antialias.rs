@@ -77,16 +77,19 @@ fn pixels_on_edge(
     })
 }
 
-pub fn antialias(
+/// Call `f(i_edge, i_pix, j_pix, ratio)` for each blending
+/// `pix2vout[i_pix] = ratio * pix2vin[i_pix] + (1 - ratio) * pix2vin[j_pix]`.
+///
+/// If `f` is called several times for the same `i_pix`, the last one is effective.
+fn for_each_blend(
     cedge2vtx: &[[u32; 2]],
     vtx2xyz: &[[f32; 3]],
     transform_world2pix: &[f32; 16],
     img_shape: (usize, usize),
     pix2tri: &[u32],
-    pix2vin: &[f32],
-    pix2vout: &mut [f32],
+    mut f: impl FnMut(usize, usize, usize, f32),
 ) {
-    for node2vtx in cedge2vtx {
+    for (i_edge, node2vtx) in cedge2vtx.iter().enumerate() {
         use del_geo_core::vec3::Vec3;
         let (i0_vtx, i1_vtx) = (node2vtx[0], node2vtx[1]);
         let q0 = vtx2xyz[i0_vtx as usize]
@@ -102,8 +105,7 @@ pub fn antialias(
         let v01 = del_geo_core::vec2::sub(&q1, &q0);
         let is_horizontal = v01[0].abs() < v01[1].abs();
         for i_pix in pixels_on_edge(img_shape, &q0, &q1) {
-            let hoge = Neighbour::new(i_pix, img_shape, is_horizontal);
-            for (i_pix0, c0, i_pix1, c1) in hoge {
+            for (i_pix0, c0, i_pix1, c1) in Neighbour::new(i_pix, img_shape, is_horizontal) {
                 if i_pix0 == usize::MAX || i_pix1 == usize::MAX {
                     continue; // outside the image
                 }
@@ -117,13 +119,65 @@ pub fn antialias(
                 };
                 assert!((0. ..=1.0).contains(&rc));
                 if rc < 0.5 {
-                    let r0 = 0.5 + rc;
-                    pix2vout[i_pix0] = r0 * pix2vin[i_pix0] + (1.0 - r0) * pix2vin[i_pix1];
+                    f(i_edge, i_pix0, i_pix1, 0.5 + rc);
                 } else {
-                    let r0 = rc - 0.5;
-                    pix2vout[i_pix1] = r0 * pix2vin[i_pix0] + (1.0 - r0) * pix2vin[i_pix1];
+                    f(i_edge, i_pix1, i_pix0, 1.5 - rc);
                 }
             }
+        }
+    }
+}
+
+pub fn antialias(
+    cedge2vtx: &[[u32; 2]],
+    vtx2xyz: &[[f32; 3]],
+    transform_world2pix: &[f32; 16],
+    img_shape: (usize, usize),
+    pix2tri: &[u32],
+    pix2vin: &[f32],
+    pix2vout: &mut [f32],
+) {
+    for_each_blend(
+        cedge2vtx,
+        vtx2xyz,
+        transform_world2pix,
+        img_shape,
+        pix2tri,
+        |_i_edge, i_pix, j_pix, ratio| {
+            pix2vout[i_pix] = ratio * pix2vin[i_pix] + (1.0 - ratio) * pix2vin[j_pix];
+        },
+    );
+}
+
+/// Backward of [`antialias`] for the input image, where the geometry is fixed.
+/// See [`bwd_antialias`] for the gradient of the vertex positions.
+/// * `dldw_pix2vin` - the gradient is added to this array
+pub fn bwd_antialias_pix2vin(
+    cedge2vtx: &[[u32; 2]],
+    vtx2xyz: &[[f32; 3]],
+    transform_world2pix: &[f32; 16],
+    img_shape: (usize, usize),
+    pix2tri: &[u32],
+    dldw_pix2vout: &[f32],
+    dldw_pix2vin: &mut [f32],
+) {
+    // keep only the last blending of each pixel, as the forward does
+    let mut pix2blend: Vec<Option<(usize, f32)>> = vec![None; pix2tri.len()];
+    for_each_blend(
+        cedge2vtx,
+        vtx2xyz,
+        transform_world2pix,
+        img_shape,
+        pix2tri,
+        |_i_edge, i_pix, j_pix, ratio| pix2blend[i_pix] = Some((j_pix, ratio)),
+    );
+    for (i_pix, blend) in pix2blend.iter().enumerate() {
+        let dldv = dldw_pix2vout[i_pix];
+        if let &Some((j_pix, ratio)) = blend {
+            dldw_pix2vin[i_pix] += ratio * dldv;
+            dldw_pix2vin[j_pix] += (1.0 - ratio) * dldv;
+        } else {
+            dldw_pix2vin[i_pix] += dldv;
         }
     }
 }
@@ -142,7 +196,17 @@ pub fn bwd_antialias(
     use del_geo_core::mat2x3_col_major;
     use del_geo_core::mat3_col_major;
     use del_geo_core::mat4_col_major;
-    for node2vtx in cedge2vtx {
+    // the pair of the edge and the pixel to blend with that is effective for each pixel
+    let mut pix2writer: Vec<Option<(usize, usize)>> = vec![None; pix2tri.len()];
+    for_each_blend(
+        cedge2vtx,
+        vtx2xyz,
+        transform_world2pix,
+        img_shape,
+        pix2tri,
+        |i_edge, i_pix, j_pix, _ratio| pix2writer[i_pix] = Some((i_edge, j_pix)),
+    );
+    for (i_edge, node2vtx) in cedge2vtx.iter().enumerate() {
         use del_geo_core::vec3::Vec3;
         let (i0_vtx, i1_vtx) = (node2vtx[0], node2vtx[1]);
         let p0 = &vtx2xyz[i0_vtx as usize];
@@ -174,12 +238,17 @@ pub fn bwd_antialias(
                 };
                 // ---------------------------------
                 assert!((0. ..=1.0).contains(&rc));
-                let dv = pix2val[i_pix0] - pix2val[i_pix1];
-                let dldr0 = if rc < 0.5 {
-                    dldw_pix2val[i_pix0] * dv
+                let (i_pix, j_pix) = if rc < 0.5 {
+                    (i_pix0, i_pix1)
                 } else {
-                    dldw_pix2val[i_pix1] * dv
+                    (i_pix1, i_pix0)
                 };
+                if pix2writer[i_pix] != Some((i_edge, j_pix)) {
+                    continue; // overwritten in the forward
+                }
+                pix2writer[i_pix] = None; // do not count the same blending twice
+                let dv = pix2val[i_pix0] - pix2val[i_pix1];
+                let dldr0 = dldw_pix2val[i_pix] * dv;
                 let (_dlc0, _dlc1, dldq1, dldq0) =
                     del_geo_core::edge2::dldw_intersection_edge2(&c0, &c1, &q1, &q0, dldr0, 0.0);
                 let dqdp0 = mat4_col_major::jacobian_transform(transform_world2pix, p0);
@@ -489,4 +558,130 @@ fn test_antialias_zero_length_edge() {
         &mut pix2vout,
     );
     assert_eq!(pix2vin, pix2vout);
+}
+
+/// The antialiasing is linear for the input image `v`. Hence, `w.(A v) = (A^T w).v`
+#[test]
+fn test_bwd_antialias_pix2vin() {
+    use rand::{RngExt, SeedableRng};
+    let img_shape = (24, 17);
+    let num_pix = img_shape.0 * img_shape.1;
+    let cedge2vtx = [[0, 1], [1, 2], [2, 3], [3, 0]];
+    let transform = del_geo_core::mat4_col_major::from_identity::<f32>();
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let (mut num_changed, mut num_overwritten) = (0, 0);
+    for i_case in 0..500 {
+        let center = [rng.random_range(0. ..24.), rng.random_range(0. ..17.)];
+        // include thin rectangles where several edges write to the same pixel
+        let half_size = [rng.random_range(0.6..12.), rng.random_range(0.6..9.)];
+        let angle = rng.random_range(0. ..3.);
+        let (vtx2xyz, pix2tri) = rectangle(center, half_size, angle, img_shape);
+        let pix2vin: Vec<f32> = (0..num_pix).map(|_| rng.random_range(-1. ..1.)).collect();
+        let weight: Vec<f32> = (0..num_pix).map(|_| rng.random_range(-1. ..1.)).collect();
+        let mut pix2vout = pix2vin.clone();
+        antialias(
+            &cedge2vtx,
+            &vtx2xyz,
+            &transform,
+            img_shape,
+            &pix2tri,
+            &pix2vin,
+            &mut pix2vout,
+        );
+        let mut grad = vec![0f32; num_pix];
+        bwd_antialias_pix2vin(
+            &cedge2vtx, &vtx2xyz, &transform, img_shape, &pix2tri, &weight, &mut grad,
+        );
+        let dot = |a: &[f32], b: &[f32]| -> f64 {
+            let f = |(&a, &b): (&f32, &f32)| f64::from(a) * f64::from(b);
+            a.iter().zip(b).map(f).sum()
+        };
+        let (fwd, bwd) = (dot(&weight, &pix2vout), dot(&grad, &pix2vin));
+        assert!((fwd - bwd).abs() < 1.0e-4, "case {i_case}: {fwd} {bwd}");
+        num_changed += pix2vin
+            .iter()
+            .zip(&pix2vout)
+            .filter(|(a, b)| a != b)
+            .count();
+        let mut pix2ratio = std::collections::HashMap::new();
+        for_each_blend(
+            &cedge2vtx,
+            &vtx2xyz,
+            &transform,
+            img_shape,
+            &pix2tri,
+            |_i_edge, i_pix, j_pix, ratio| {
+                let old = pix2ratio.insert(i_pix, (j_pix, ratio));
+                num_overwritten += usize::from(old.is_some_and(|v| v != (j_pix, ratio)));
+            },
+        );
+    }
+    assert!(num_changed > 1000 && num_overwritten > 100);
+}
+
+/// Compare the gradient of the vertices with the finite difference,
+/// where several edges write to the same pixel.
+#[test]
+fn test_bwd_antialias_overwritten_pixels() {
+    use rand::{RngExt, SeedableRng};
+    let img_shape = (24, 17);
+    let num_pix = img_shape.0 * img_shape.1;
+    let cedge2vtx = [[0, 1], [1, 2], [2, 3], [3, 0]];
+    let transform = del_geo_core::mat4_col_major::from_identity::<f32>();
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let (mut num_checked, mut num_passed) = (0, 0);
+    for _ in 0..500 {
+        let center = [rng.random_range(8. ..16.), rng.random_range(6. ..11.)];
+        let half_size = [rng.random_range(2. ..6.), rng.random_range(0.5..0.9)];
+        let angle = rng.random_range(0. ..3.);
+        let (vtx2xyz, pix2tri) = rectangle(center, half_size, angle, img_shape);
+        let mut pix2count = vec![0; num_pix];
+        for_each_blend(
+            &cedge2vtx,
+            &vtx2xyz,
+            &transform,
+            img_shape,
+            &pix2tri,
+            |_i_edge, i_pix, _j_pix, _ratio| pix2count[i_pix] += 1,
+        );
+        // look at only the pixels where the blending is overwritten
+        let weight: Vec<f32> = pix2count
+            .iter()
+            .map(|&c| if c > 1 { rng.random_range(0.5..1.) } else { 0. })
+            .collect();
+        let pix2vin: Vec<f32> = pix2tri
+            .iter()
+            .map(|&i| if i == u32::MAX { 0. } else { 1. })
+            .collect();
+        let loss = |xyz: &[[f32; 3]]| -> f64 {
+            let mut vout = pix2vin.clone();
+            antialias(
+                &cedge2vtx, xyz, &transform, img_shape, &pix2tri, &pix2vin, &mut vout,
+            );
+            let f = |(&a, &b): (&f32, &f32)| f64::from(a) * f64::from(b);
+            vout.iter().zip(&weight).map(f).sum()
+        };
+        let mut grad = vec![[0f32; 3]; 4];
+        bwd_antialias(
+            &cedge2vtx, &vtx2xyz, &mut grad, &transform, img_shape, &pix2vin, &weight, &pix2tri,
+        );
+        let eps = 2.0e-3;
+        let l0 = loss(&vtx2xyz);
+        for (i, k) in (0..4).flat_map(|i| [(i, 0), (i, 1)]) {
+            let diff = |d: f32| {
+                let mut xyz = vtx2xyz.clone();
+                xyz[i][k] += d;
+                (loss(&xyz) - l0) / f64::from(xyz[i][k] - vtx2xyz[i][k])
+            };
+            let (d0, d1) = (diff(eps), diff(-eps));
+            if (d0 - d1).abs() > 0.02 || (d0 + d1).abs() < 0.1 {
+                continue; // the crossing changes, or the gradient is too small
+            }
+            num_checked += 1;
+            num_passed += usize::from((0.5 * (d0 + d1) - f64::from(grad[i][k])).abs() < 0.02);
+        }
+    }
+    println!("{num_passed}/{num_checked}");
+    assert!(num_checked > 300);
+    assert!(num_passed * 100 >= num_checked * 99);
 }

@@ -15,6 +15,7 @@ def tesselation2d(
 
     Positive edge and face resolutions refine the boundary and interior, respectively.
     Returns triangle indices (uint32) and vertex positions (float32).
+    Raises ValueError if the loop is clockwise, or intersects or touches itself.
     """
     triangles, points = PolyLoop.tesselation2d(
         vtx2xy.detach().contiguous().__dlpack__(), resolution_edge, resolution_face

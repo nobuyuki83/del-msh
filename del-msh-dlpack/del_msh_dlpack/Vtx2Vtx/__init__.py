@@ -7,9 +7,14 @@ def laplacian_smoothing(
     num_iter: int,
     stream_ptr=0,
 ):
-    """Solve the linear system from screened Poisson equation using Jacobi method:
-    [I + lambda * L] {vtx2lhs} = {vtx2rhs}
-    where L = [ .., -1, .., valence, ..,-1, .. ]
+    """Smooth the values on vertices by repeatedly averaging the neighbours:
+    ave_i = (lambda * ave_i + sum_j val_j) / (lambda + valence_i), then val = ave
+    where j is the neighbour of i. A larger lambda keeps more of the original value.
+
+    Args:
+        vtx2val: input values. This is overwritten with the result.
+        vtx2ave: output values. Initialize this with a copy of vtx2val, because it
+            is used in the first iteration (unless lambda is zero).
     """
     from ..del_msh_dlpack import vtx2vtx_laplacian_smoothing
 

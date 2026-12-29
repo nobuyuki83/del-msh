@@ -233,8 +233,12 @@ pub fn graph_screend_poisson<IDX>(
     }
 }
 
-/// \[I + lambda * L\] {vtx2lhs} = {vtx2rhs}
-/// L = \[..-1,..,valence, ..,-1 \]
+/// Smooth the values on vertices by repeatedly averaging the neighbours:
+/// `ave_i = (lambda * ave_i + sum_j val_j) / (lambda + valence_i)`, then `val = ave`
+/// where `j` is the neighbour of `i`. A larger `lambda` keeps more of the original value.
+/// * `vtx2val` - input values. This is overwritten with the result.
+/// * `vtx2ave` - output values. Initialize this with a copy of `vtx2val`, because it is used
+///   in the first iteration (unless `lambda` is zero).
 #[allow(clippy::too_many_arguments)]
 pub fn laplacian_smoothing<IDX>(
     vtx2idx_offset: &[IDX],

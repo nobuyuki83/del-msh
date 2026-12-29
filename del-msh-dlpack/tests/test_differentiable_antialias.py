@@ -290,3 +290,49 @@ def test_autograd_match_cpu_gpu():
         loss_diff = (loss - d_loss.cpu()).abs()
         assert loss_diff < 0.006
         assert (d_grad.cpu() - grad).abs().max() < 1.0e-4
+
+
+def test_input_image_gradient():
+    """antialias is linear for the input image, thus <w, A v> = <A^T w, v>"""
+    tri2vtx, vtx2xyz, transform_world2ndc, img_shape = example1()
+    transform_world2pix = (
+        Mat44.from_transform_ndc2pix(img_shape) @ transform_world2ndc
+    )
+    edge2vtx = TriMesh3.make_edge2vtx(tri2vtx, vtx2xyz.shape[0])
+    edge2tri = TriMesh3.make_edge2tri(tri2vtx, vtx2xyz.shape[0], edge2vtx)
+    bvhnodes, bvhnode2aabb = TriMesh3.make_bvhnodes_bvhnode2aabb(tri2vtx, vtx2xyz)
+    pix2tri = Pix2Tri.by_raycasting(
+        tri2vtx,
+        vtx2xyz,
+        bvhnodes,
+        bvhnode2aabb,
+        transform_world2ndc.inverse().contiguous(),
+        img_shape,
+    )
+    cedge2vtx = Edge2Vtx.contour_for_triangle_mesh(
+        tri2vtx, vtx2xyz, transform_world2ndc, edge2vtx, edge2tri
+    )
+    generator = torch.Generator().manual_seed(0)
+    pix2vin = torch.rand(pix2tri.shape, generator=generator)
+    weight = torch.rand(pix2tri.shape, generator=generator)
+    grads = []
+    for device in ["cpu", "cuda"] if torch.cuda.is_available() else ["cpu"]:
+        vin = pix2vin.clone().to(device).requires_grad_(True)
+        vout = DifferentiableAntialias.DifferentiableAntialiasFunction.apply(
+            cedge2vtx.to(device),
+            vtx2xyz.to(device),
+            transform_world2pix.to(device),
+            pix2tri.to(device),
+            vin,
+        )
+        assert (vout != vin).sum() > 100
+        (vout * weight.to(device)).sum().backward()
+        fwd = (vout.detach().double() * weight.to(device).double()).sum()
+        bwd = (vin.grad.double() * vin.detach().double()).sum()
+        assert (fwd - bwd).abs() < 1.0e-3
+        # the gradient is not just the copy of the one of the output
+        assert (vin.grad.cpu() - weight).abs().max() > 0.1
+        grads.append(vin.grad.cpu())
+    if len(grads) == 2:
+        # an edge may cross different pixels by rounding
+        assert ((grads[0] - grads[1]).abs() > 1.0e-3).sum() < 10

@@ -94,9 +94,14 @@ def laplacian_smoothing(
     vtx2ave: torch.Tensor,
     num_iter: int,
 ):
-    """Solve the linear system from screened Poisson equation using Jacobi method:
-    [I + lambda * L] {vtx2lhs} = {vtx2rhs}
-    where L = [ .., -1, .., valence, ..,-1, .. ]
+    """Smooth the values on vertices by repeatedly averaging the neighbours:
+    ave_i = (lambda * ave_i + sum_j val_j) / (lambda + valence_i), then val = ave
+    where j is the neighbour of i. A larger lambda keeps more of the original value.
+
+    Args:
+        vtx2val: input values. This is overwritten with the result.
+        vtx2ave: output values. Initialize this with a copy of vtx2val, because it
+            is used in the first iteration (unless lambda is zero).
     """
     device = vtx2idx.device
     num_vtx = vtx2idx.shape[0] - 1
@@ -178,8 +183,9 @@ class GraphLaplacian(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dw_lx):
         vtx2idx, idx2vtx = ctx.saved_tensors
+        # the gradient may be not contiguous, e.g., when the loss is the sum of the output
         dw_vtx2xyz = multiply_graph_laplacian(
-            vtx2idx.detach(), idx2vtx.detach(), dw_lx.detach()
+            vtx2idx.detach(), idx2vtx.detach(), dw_lx.detach().contiguous()
         )
         return None, None, dw_vtx2xyz
 
@@ -194,8 +200,16 @@ class SmoothGradient(torch.autograd.Function):
     @staticmethod
     def backward(ctx, dldw_x):
         vtx2idx, idx2vtx = ctx.saved_tensors
-        tmp = dldw_x.detach().clone()
+        # the gradient may be not contiguous, e.g., when the loss is the sum of the output
+        dldw_x = dldw_x.detach().contiguous()
+        tmp = dldw_x.clone()
+        # clone the gradient because `laplacian_smoothing` overwrites the input
         laplacian_smoothing(
-            vtx2idx.detach(), idx2vtx.detach(), 1.0, dldw_x.detach(), tmp, ctx.num_iter
+            vtx2idx.detach(),
+            idx2vtx.detach(),
+            1.0,
+            dldw_x.clone(),
+            tmp,
+            ctx.num_iter,
         )
         return None, None, tmp, None
