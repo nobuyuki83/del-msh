@@ -38,6 +38,7 @@ pub mod trimesh3_approx_distance;
 pub mod trimesh3_primitive;
 pub mod trimesh3_sampling;
 pub mod trimesh3_shell;
+pub mod trimesh3_shell_elastoplastic;
 pub mod trimesh3_subdiv_loop;
 
 // regular grid

@@ -9,6 +9,8 @@
 //! that rotates the *current* director as `d <- R(omega) * d`. Both of them are obtained by
 //! minimizing the incremental potential (elastic + inertia - external work) by the Newton's method.
 //! Since `omega` is reset to zero in every iteration, there is no singularity for a large rotation.
+//!
+//! See [`crate::trimesh3_shell_elastoplastic`] for the elasto-plastic shell.
 
 use crate::linear_solver::sparse_ilu;
 use crate::linear_solver::sparse_square::MatrixOwned;
@@ -92,6 +94,46 @@ pub struct Inertia<T> {
     pub target: Pose<T>,
     /// lumped mass for the position and the director. See [`Shell::vtx2mass_lumped`]
     pub vtx2mass: Vec<[T; 2]>,
+}
+
+/// potential of the internal force of a shell
+///
+/// This is the elastic energy for [`Shell`], and the incremental potential including the plastic
+/// dissipation for [`crate::trimesh3_shell_elastoplastic::ElastoPlasticShell`].
+pub trait InternalPotential<T> {
+    /// matrix for the hessian where the sparsity pattern is set and the values are zero
+    fn new_matrix(&self) -> MatrixOwned<[T; 36], usize>;
+
+    /// add the gradient and hessian of the potential and return the potential
+    ///
+    /// The derivatives are w.r.t. `[x, omega]` at `omega = 0`.
+    /// * `is_spd_projection` - make the element hessian positive semi-definite
+    fn add_wdwddw(
+        &self,
+        pose: &Pose<T>,
+        is_spd_projection: bool,
+        vtx2dw: &mut [[T; 6]],
+        ddw: &mut MatrixOwned<[T; 36], usize>,
+    ) -> T;
+}
+
+impl<T> InternalPotential<T> for Shell<T>
+where
+    T: num_traits::Float + std::fmt::Debug + std::ops::AddAssign + std::ops::MulAssign,
+{
+    fn new_matrix(&self) -> MatrixOwned<[T; 36], usize> {
+        self.new_matrix()
+    }
+
+    fn add_wdwddw(
+        &self,
+        pose: &Pose<T>,
+        is_spd_projection: bool,
+        vtx2dw: &mut [[T; 6]],
+        ddw: &mut MatrixOwned<[T; 36], usize>,
+    ) -> T {
+        self.add_wdwddw_elastic(pose, is_spd_projection, vtx2dw, ddw)
+    }
 }
 
 impl<T> Shell<T>
@@ -338,6 +380,7 @@ where
 /// find the pose which minimizes the (incremental) potential by the Newton's method with the
 /// back-tracking line search
 ///
+/// * `shell` - elastic shell or elasto-plastic shell
 /// * `pose` - input: initial guess, output: solution
 /// * `inertia` - potential of the inertia. `None` for the static equilibrium
 /// * `load` - external load. The directors should rotate less than the half turn from the initial guess
@@ -347,7 +390,7 @@ where
 /// # Return
 /// the number of the Newton iterations. `Err` if the iteration does not converge
 pub fn minimize_potential<T>(
-    shell: &Shell<T>,
+    shell: &impl InternalPotential<T>,
     pose: &mut Pose<T>,
     inertia: Option<&Inertia<T>>,
     load: &Load<T>,
@@ -364,7 +407,7 @@ where
     let eval = |pose: &Pose<T>, is_spd: bool, mat: &mut MatrixOwned<[T; 36], usize>| {
         mat.set_zero();
         let mut vtx2dw = vec![[T::zero(); 6]; pose.vtx2xyz.len()];
-        let mut w = shell.add_wdwddw_elastic(pose, is_spd, &mut vtx2dw, mat);
+        let mut w = shell.add_wdwddw(pose, is_spd, &mut vtx2dw, mat);
         if let Some(inertia) = inertia {
             w += add_wdwddw_inertia(inertia, pose, &mut vtx2dw, &mut mat.row2val);
         }
@@ -450,7 +493,7 @@ where
     /// Advance one time step. See [`minimize_potential`] for the arguments and the return value
     pub fn step(
         &mut self,
-        shell: &Shell<T>,
+        shell: &impl InternalPotential<T>,
         load: &Load<T>,
         vtx2isfix: &[[i32; 6]],
         tol_residual: T,
@@ -507,25 +550,25 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const LEN: f64 = 10.0;
-    const WIDTH: f64 = 2.0;
+    pub(crate) const LEN: f64 = 10.0;
+    pub(crate) const WIDTH: f64 = 2.0;
 
     /// the same cantilever as the static tests in [`crate::trimesh2_plate_bending`]
-    struct Cantilever {
-        shell: Shell<f64>,
-        vtx2isfix: Vec<[i32; 6]>,
+    pub(crate) struct Cantilever {
+        pub(crate) shell: Shell<f64>,
+        pub(crate) vtx2isfix: Vec<[i32; 6]>,
         /// downward force distributed on the edge at `x = LEN`, whose sum is one
         vtx2unitforce: Vec<[f64; 3]>,
         i_vtx_tip: usize,
         /// bending stiffness as a beam
-        bending: f64,
+        pub(crate) bending: f64,
     }
 
     impl Cantilever {
-        fn new(thick: f64, [nx, ny]: [usize; 2]) -> Self {
+        pub(crate) fn new(thick: f64, [nx, ny]: [usize; 2]) -> Self {
             let (quad2vtx, vtx2xy) = crate::quadmesh::from_grid::<f64>(nx, ny);
             let vtx2xyz_ini: Vec<_> = vtx2xy
                 .iter()
@@ -562,7 +605,7 @@ mod tests {
         }
 
         /// downward force and upward bending moment on the edge at `x = LEN`
-        fn tip_load(&self, force: f64, moment: f64) -> Load<f64> {
+        pub(crate) fn tip_load(&self, force: f64, moment: f64) -> Load<f64> {
             Load {
                 vtx2force: self.vtx2unitforce.iter().map(|f| f.scale(force)).collect(),
                 vtx2moment: self
@@ -574,7 +617,7 @@ mod tests {
         }
 
         /// `[x, z]` displacement of the tip
-        fn tip_displacement(&self, pose: &Pose<f64>) -> [f64; 2] {
+        pub(crate) fn tip_displacement(&self, pose: &Pose<f64>) -> [f64; 2] {
             let u = pose.vtx2xyz[self.i_vtx_tip].sub(&self.shell.vtx2xyz_ini[self.i_vtx_tip]);
             [u[0], u[2]]
         }
@@ -715,7 +758,7 @@ mod tests {
     }
 
     /// period of the first mode in the Euler-Bernoulli beam theory
-    fn period_beam(beam: &Cantilever) -> f64 {
+    pub(crate) fn period_beam(beam: &Cantilever) -> f64 {
         let mass = beam.shell.density * beam.shell.thick * WIDTH; // per unit length
         let omega = 1.8751f64.powi(2) * (beam.bending / (mass * LEN.powi(4))).sqrt();
         std::f64::consts::TAU / omega
