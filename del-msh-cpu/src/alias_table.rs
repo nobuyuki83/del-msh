@@ -52,7 +52,10 @@ impl AliasTable {
         let mut alias = vec![0u32; n];
 
         // Vose のアルゴリズム
-        while let (Some(s), Some(l)) = (small.pop_front(), large.pop_front()) {
+        // 片方だけが空のときに要素を失わないように、両方あることを確認してから取り出す
+        while let (Some(&s), Some(&l)) = (small.front(), large.front()) {
+            small.pop_front();
+            large.pop_front();
             prob[s] = p[s] as f32;
             alias[s] = l as u32;
 
@@ -85,6 +88,39 @@ impl AliasTable {
             i
         } else {
             self.alias[i] as usize
+        }
+    }
+}
+
+/// the probability of each element computed from the table must be proportional to its weight
+#[test]
+fn test_probability() {
+    use rand::SeedableRng;
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let mut weights_list = vec![
+        vec![3.0],
+        vec![1.0; 4],
+        vec![0.0; 3], // uniform distribution if all the weights are zero
+        vec![0.0, 0.0, 5.0, 0.0],
+        (0..16).map(|i| 1.0 + i as f32).collect(),
+    ];
+    for n in [2, 7, 100, 1000] {
+        weights_list.push((0..n).map(|_| rng.random::<f32>().powi(4)).collect());
+    }
+    for weights in weights_list {
+        let table = AliasTable::new(&weights);
+        let n = weights.len();
+        let mut elem2prob = vec![0f64; n];
+        for i in 0..n {
+            let prob = table.prob[i] as f64;
+            elem2prob[i] += prob / n as f64;
+            elem2prob[table.alias[i] as usize] += (1.0 - prob) / n as f64;
+        }
+        let is_all_zero = weights.iter().all(|&w| w == 0.0);
+        for i in 0..n {
+            let w = if is_all_zero { 1.0 } else { weights[i] as f64 };
+            let diff = (elem2prob[i] - w / table.sum_w).abs();
+            assert!(diff < 1.0e-6, "n: {n}, i: {i}, diff: {diff}");
         }
     }
 }
