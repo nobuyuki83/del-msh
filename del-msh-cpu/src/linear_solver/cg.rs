@@ -135,3 +135,40 @@ where
     }
     conv_hist
 }
+
+/// preconditioned conjugate gradient method for a matrix-free operator, starting from zero
+///
+/// # Return
+/// solution and the history of the residual norm relative to the initial one
+pub fn conjugate_gradient_matrix_free(
+    mut r: Vec<[f64; 3]>,
+    mult_vec: impl Fn(&[[f64; 3]]) -> Vec<[f64; 3]>,
+    precond: impl Fn(&[[f64; 3]]) -> Vec<[f64; 3]>,
+    tol: f64,
+    max_iter: usize,
+) -> (Vec<[f64; 3]>, Vec<f64>) {
+    use crate::vtx2xn;
+    let mut x = vec![[0.; 3]; r.len()];
+    let mut hist = vec![];
+    let sqnorm_ini = vtx2xn::dot(&r, &r);
+    if sqnorm_ini < 1.0e-30 {
+        return (x, hist);
+    }
+    let mut p = precond(&r);
+    let mut rz = vtx2xn::dot(&r, &p);
+    for _ in 0..max_iter {
+        let ap = mult_vec(&p);
+        let alpha = rz / vtx2xn::dot(&p, &ap);
+        vtx2xn::add_scaled_vector(&mut x, alpha, &p);
+        vtx2xn::add_scaled_vector(&mut r, -alpha, &ap);
+        hist.push((vtx2xn::dot(&r, &r) / sqnorm_ini).sqrt());
+        if *hist.last().unwrap() < tol {
+            break;
+        }
+        let z = precond(&r);
+        let rz_new = vtx2xn::dot(&r, &z);
+        vtx2xn::scale_and_add_vec(&mut p, rz_new / rz, &z);
+        rz = rz_new;
+    }
+    (x, hist)
+}

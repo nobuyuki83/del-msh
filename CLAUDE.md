@@ -6,6 +6,21 @@
 - This repository (`del-msh`) handles mesh-level operations (topology, BVH, iteration over many elements) and calls the primitive-wise functions in `del-geo-core`.
 - While developing a new `del-geo-core` function, use the path dependency in the workspace `Cargo.toml` temporarily. Switch it to the git dependency when committing (see "Committing changes" step 1), and to the published version only when `del-geo-core` is released.
 
+### Matching names across crates
+
+Keep the source file names and the function names in `del-msh-cpu`, `del-msh-cuda`, and `del-msh-dlpack`
+the same as much as possible, so that the implementations of one operation are easy to find in every crate.
+
+- When adding an operation to `del-msh-cuda` or `del-msh-dlpack`, use the file name and the function name of its `del-msh-cpu` counterpart.
+- In `del-msh-dlpack`, prefix the function name with the file name, because all the functions are registered in a single Python module.
+- When renaming a file or a function in one crate, rename its counterparts in the other crates too.
+
+| Crate | File | Function |
+| --- | --- | --- |
+| `del-msh-cpu` | `src/vtx2vtx.rs` | `laplacian_smoothing` |
+| `del-msh-cuda` | `src/vtx2vtx.rs` (kernel in `cuda/vtx2vtx.cu`) | `laplacian_smoothing` |
+| `del-msh-dlpack` | `src/vtx2vtx.rs` | `vtx2vtx_laplacian_smoothing` |
+
 ## Mesh array naming conventions
 
 Use `source2target` for mesh array parameters and local variables. The source identifies

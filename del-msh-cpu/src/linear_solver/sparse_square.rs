@@ -374,6 +374,56 @@ where
     }
 }
 
+/// Builds the graph Laplacian with vertex degrees on the diagonal and -1 for neighbors.
+/// The adjacency lists must be symmetric and exclude the vertex itself.
+pub fn graph_laplacian(vtx2idx: &[usize], idx2vtx: &[usize]) -> MatrixOwned<[f64; 1], usize> {
+    let mut mat = MatrixOwned::<[f64; 1], usize>::from_vtx2vtx(vtx2idx, idx2vtx);
+    mat.idx2val.fill([-1.]);
+    for (i_vtx, val) in mat.row2val.iter_mut().enumerate() {
+        *val = [(vtx2idx[i_vtx + 1] - vtx2idx[i_vtx]) as f64];
+    }
+    mat
+}
+
+/// Computes `L^T * L` for a symmetric matrix `L`, using `L^T = L`.
+/// For a graph Laplacian the sparsity pattern is the two-ring neighborhood.
+pub fn gram_matrix(lap: &MatrixOwned<[f64; 1], usize>) -> MatrixOwned<[f64; 1], usize> {
+    let row = |i: usize| {
+        (lap.row2idx[i]..lap.row2idx[i + 1])
+            .map(|idx| (lap.idx2col[idx], lap.idx2val[idx][0]))
+            .chain(std::iter::once((i, lap.row2val[i][0])))
+    };
+    let mut mat = MatrixOwned::<[f64; 1], usize>::new();
+    mat.num_blk = lap.num_blk;
+    for i in 0..lap.num_blk {
+        let mut col2val = std::collections::BTreeMap::<usize, f64>::new();
+        for (k, l_ki) in row(i) {
+            for (j, l_kj) in row(k) {
+                *col2val.entry(j).or_default() += l_ki * l_kj;
+            }
+        }
+        mat.row2val.push([col2val.remove(&i).unwrap()]);
+        for (j, val) in col2val {
+            mat.idx2col.push(j);
+            mat.idx2val.push([val]);
+        }
+        mat.row2idx.push(mat.idx2col.len());
+    }
+    mat
+}
+
+/// Replaces each scalar `a` with the 3x3 block `a * I`.
+pub fn to_block_matrix(mat: &MatrixOwned<[f64; 1], usize>) -> MatrixOwned<[f64; 9], usize> {
+    let to_block = |a: &[f64; 1]| del_geo_core::mat3_col_major::from_diagonal(&[a[0]; 3]);
+    MatrixOwned {
+        num_blk: mat.num_blk,
+        row2idx: mat.row2idx.clone(),
+        idx2col: mat.idx2col.clone(),
+        idx2val: mat.idx2val.iter().map(to_block).collect(),
+        row2val: mat.row2val.iter().map(to_block).collect(),
+    }
+}
+
 #[test]
 fn test_mult_multidimvec_for_scalar_sparse() {
     // 3x3 scalar matrix: diagonal in row2val, off-diagonal in CRS

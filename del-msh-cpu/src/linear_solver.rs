@@ -1,6 +1,7 @@
 pub mod band;
 pub mod band3;
 pub mod band5;
+pub mod bicgstab;
 pub mod cg;
 pub mod dense;
 pub mod merge;
