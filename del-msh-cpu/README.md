@@ -95,6 +95,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | Mesh generation | sphere, cylinder, capsule, torus, etc. | `trimesh3_primitive`, `geodesic_polyhedron` |
 | | tetrahedral mesh from a signed distance field | `isosurface_stuffing` |
 | | 2D dynamic triangulation, Voronoi diagram, convex hull | `trimesh2_dynamic`, `voronoi2`, `convexhull2` |
+| | 3D convex hull | `convexhull3` |
 | Topology | adjacency of vertices, edges and elements | `vtx2vtx`, `vtx2elem`, `edge2vtx`, `elem2elem` |
 | | vertex coloring for the parallel Gauss-Seidel method | `vtx2color` |
 | | connected components, Loop subdivision | `elem2group`, `trimesh3_subdiv_loop` |
@@ -104,6 +105,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | | self-intersection, continuous collision detection | `trimesh3_intersection`, `trimesh3_intersection_time` |
 | Geometry processing | normal, curvature, cotangent Laplacian, sampling | `trimesh3`, `trimesh3_sampling` |
 | | smooth cross field | `trimesh3_4rotsym` |
+| | cage-based deformation by 3D mean value coordinates | `trimesh3_cagedef` |
 | | hierarchical clustering of vertices | `trimesh3_clustering_binary` |
 | Simulation | thin shell, elastic solid, plate bending | `trimesh3_shell`, `trimesh2_solid`, `hexmesh3_solidhyper`, `trimesh2_plate_bending` |
 | | elastic rods, rigid body | `polyline3s`, `rigid3` |
