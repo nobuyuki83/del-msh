@@ -25,6 +25,27 @@ bool transform_homogeneous_hw(
     return true;
 }
 
+// Sign of the homogeneous w of the points in front of the camera.
+// Mirror del-msh-cpu::pix2tri::sign_w_in_front_of_camera: this is the sign of w at a point
+// on the near plane (NDC z = +1), i.e., of the w component of M^{-1} * [0,0,1,1] (Cramer's rule).
+// m[11] cannot be used because it depends on the view direction when M includes the view.
+__device__
+float sign_w_in_front_of_camera(const float *m)
+{
+    // determinant of the first three columns without the row that is not in the arguments
+    auto minor3 = [m](int i, int j, int k) -> double {
+        return (double)m[i] * ((double)m[j+4]*m[k+8] - (double)m[k+4]*m[j+8])
+             - (double)m[j] * ((double)m[i+4]*m[k+8] - (double)m[k+4]*m[i+8])
+             + (double)m[k] * ((double)m[i+4]*m[j+8] - (double)m[j+4]*m[i+8]);
+    };
+    const double m0 = minor3(1, 2, 3);
+    const double m1 = minor3(0, 2, 3);
+    const double m2 = minor3(0, 1, 3);
+    const double m3 = minor3(0, 1, 2);
+    const double det = -m[12]*m0 + m[13]*m1 - m[14]*m2 + m[15]*m3;
+    return (m3 - m2) * det < 0. ? -1.f : 1.f;
+}
+
 // Linearly interpolate two homogeneous vertices at parameter t.
 // Interpolation is done in clip space (multiply by hw, lerp, divide back).
 __device__
@@ -234,23 +255,26 @@ void pix2tri_from_rasterization(
     if (!transform_homogeneous_hw(transform_world2ndc, vtx2xyz + i1*3, ndc[1], hw[1])) return;
     if (!transform_homogeneous_hw(transform_world2ndc, vtx2xyz + i2*3, ndc[2], hw[2])) return;
 
-    // m[11]: z→w element; +1 (Blender) or -1 (OpenGL) for perspective, 0 for ortho.
-    // hw * t11 < 0 means "in front of the camera" for either convention.
-    const float t11 = transform_world2ndc[11];
+    // w is constant for the orthographic projection.
+    const bool is_ortho = transform_world2ndc[3] == 0.f
+        && transform_world2ndc[7] == 0.f
+        && transform_world2ndc[11] == 0.f;
+    // hw * sign_w > 0 means "in front of the camera".
+    const float sign_w = sign_w_in_front_of_camera(transform_world2ndc);
 
-    if (t11 != 0.f) {
+    if (!is_ortho) {
         // Skip triangles with any vertex behind the camera plane.
-        if (hw[0]*t11 >= 0.f || hw[1]*t11 >= 0.f || hw[2]*t11 >= 0.f) return;
+        if (hw[0]*sign_w <= 0.f || hw[1]*sign_w <= 0.f || hw[2]*sign_w <= 0.f) return;
     }
 
     // Near-clip score: c >= 0 means vertex is at or beyond the near clip plane.
-    const float c0 = hw[0] * (ndc[0][2] - t11);
-    const float c1 = hw[1] * (ndc[1][2] - t11);
-    const float c2 = hw[2] * (ndc[2][2] - t11);
+    const float c0 = hw[0] * sign_w * (1.f - ndc[0][2]);
+    const float c1 = hw[1] * sign_w * (1.f - ndc[1][2]);
+    const float c2 = hw[2] * sign_w * (1.f - ndc[2][2]);
 
     auto clip_t = [](float ca, float cb) { return ca / (ca - cb); };
 
-    if (t11 == 0.f || (c0 >= 0.f && c1 >= 0.f && c2 >= 0.f)) {
+    if (is_ortho || (c0 >= 0.f && c1 >= 0.f && c2 >= 0.f)) {
         // Orthographic or all vertices beyond the near clip: rasterize whole triangle.
         rasterize_projected_tri(pix2packed, img_w, img_h, i_tri,
                                 ndc, hw);

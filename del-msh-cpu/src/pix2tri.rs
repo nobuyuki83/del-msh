@@ -119,6 +119,38 @@ fn rasterize_projected_tri<Index>(
     }
 }
 
+/// Sign of the homogeneous `w` of the points in front of the camera
+///
+/// This is the sign of `w` at a point on the near plane (NDC z = +1), i.e., the sign of the
+/// `w` component of `M^{-1} * [0,0,1,1]`, obtained with Cramer's rule. The element `m[11]`
+/// cannot be used for this because it depends on the view direction when `M` includes the view.
+fn sign_w_in_front_of_camera(transform_world2ndc: &[f32; 16]) -> f32 {
+    let m = transform_world2ndc.map(|v| v as f64);
+    // determinant of the first three columns without the row that is not in the arguments
+    let minor = |i: usize, j: usize, k: usize| {
+        m[i] * (m[j + 4] * m[k + 8] - m[k + 4] * m[j + 8])
+            - m[j] * (m[i + 4] * m[k + 8] - m[k + 4] * m[i + 8])
+            + m[k] * (m[i + 4] * m[j + 8] - m[j + 4] * m[i + 8])
+    };
+    let (m0, m1, m2, m3) = (
+        minor(1, 2, 3),
+        minor(0, 2, 3),
+        minor(0, 1, 3),
+        minor(0, 1, 2),
+    );
+    let det = -m[12] * m0 + m[13] * m1 - m[14] * m2 + m[15] * m3;
+    if (m3 - m2) * det < 0. {
+        -1.
+    } else {
+        1.
+    }
+}
+
+/// Rasterize triangles, keeping the one with the largest NDC z for each pixel.
+///
+/// * `img_shape` - (width, height)
+/// * `transform_world2ndc` - column-major projection matrix, which may include the view.
+///   The near plane must be at NDC z = +1, as in `camera_perspective_blender`.
 pub fn pix2tri_by_rasterization<Index>(
     pix2tri: &mut [Index],
     pix2depth: &mut [f32],
@@ -131,12 +163,12 @@ pub fn pix2tri_by_rasterization<Index>(
     usize: AsPrimitive<Index>,
 {
     assert_eq!(pix2tri.len(), img_shape.0 * img_shape.1);
-    // m[11] is the z→w element of the projection. It equals +1 (Blender) or -1 (OpenGL)
-    // for standard perspective, and 0 for orthographic.
-    // For perspective: hw * t11 < 0 means "in front of camera".
-    // Near-clip score c = hw * (ndc_z - t11): c >= 0 means vertex is at or beyond the near
-    // clip plane (valid). This formula works for both Blender and OpenGL conventions.
-    let t11 = transform_world2ndc[11];
+    // `w` is constant for the orthographic projection.
+    let is_ortho = [3, 7, 11].iter().all(|&i| transform_world2ndc[i] == 0.);
+    // For perspective: hw * sign_w > 0 means "in front of camera".
+    // Near-clip score c = hw * sign_w * (1 - ndc_z): c >= 0 means vertex is at or beyond
+    // the near clip plane (valid).
+    let sign_w = sign_w_in_front_of_camera(transform_world2ndc);
     for (i_tri, node2vtx) in tri2vtx.iter().enumerate() {
         let i0: usize = node2vtx[0].as_();
         let i1: usize = node2vtx[1].as_();
@@ -158,22 +190,22 @@ pub fn pix2tri_by_rasterization<Index>(
         };
 
         // Skip any triangle with a vertex behind the camera plane.
-        if t11 != 0. && (hw0 * t11 >= 0. || hw1 * t11 >= 0. || hw2 * t11 >= 0.) {
+        if !is_ortho && (hw0 * sign_w <= 0. || hw1 * sign_w <= 0. || hw2 * sign_w <= 0.) {
             continue;
         }
 
         let i_tri_val: Index = i_tri.as_();
 
-        if t11 == 0. {
+        if is_ortho {
             // Orthographic: no near-clip homogeneous issue.
             rasterize_projected_tri(pix2tri, pix2depth, img_shape, i_tri_val, [ndc0, ndc1, ndc2]);
             continue;
         }
 
         // Near-clip scores (>= 0 means valid).
-        let c0 = hw0 * (ndc0[2] - t11);
-        let c1 = hw1 * (ndc1[2] - t11);
-        let c2 = hw2 * (ndc2[2] - t11);
+        let c0 = hw0 * sign_w * (1. - ndc0[2]);
+        let c1 = hw1 * sign_w * (1. - ndc1[2]);
+        let c2 = hw2 * sign_w * (1. - ndc2[2]);
 
         if c0 >= 0. && c1 >= 0. && c2 >= 0. {
             // All vertices at or beyond near clip: rasterize whole triangle.
@@ -343,6 +375,86 @@ fn test_pix2tri() {
             pix2rgb.as_flattened(),
         )
         .unwrap()
+    }
+}
+
+/// The rasterization must agree with the ray casting for any camera direction.
+/// The near plane cuts the bunny (`dist` 1.0) or the camera is inside of it (`dist` 0.1).
+#[test]
+fn test_pix2tri_rotated_camera() {
+    const IMG_RES: usize = 128;
+    let img_shape = (IMG_RES, IMG_RES);
+    let (tri2vtx, vtx2xyz) =
+        crate::io_wavefront_obj::load_tri_mesh("../asset/bunny_1k.obj", Some(1.0)).unwrap();
+    let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+    let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+        0,
+        &node2tri_btree,
+        &tri2vtx,
+        &vtx2xyz,
+        None,
+    );
+    use del_geo_core::mat4_col_major;
+    for (dist, near) in [(2.0, 0.1), (1.0, 0.9), (0.1, 0.05)] {
+        for i_azimuth in 0..12 {
+            // the cosine and sine are exact at the multiples of 90 degrees
+            let (c, s) = match i_azimuth {
+                0 => (1f32, 0f32),
+                3 => (0., 1.),
+                6 => (-1., 0.),
+                9 => (0., -1.),
+                _ => {
+                    let theta = i_azimuth as f32 * std::f32::consts::PI / 6.;
+                    (theta.cos(), theta.sin())
+                }
+            };
+            #[rustfmt::skip]
+            let rot_y = [
+                c, 0., -s, 0.,
+                0., 1., 0., 0.,
+                s, 0., c, 0.,
+                0., 0., 0., 1.,
+            ];
+            let projection = mat4_col_major::camera_perspective_blender(1.0, 35.0, near, 5.0, true);
+            let translation = mat4_col_major::from_translate(&[0.0, 0.0, -dist]);
+            let view = mat4_col_major::mult_mat_col_major(&translation, &rot_y);
+            let world2ndc = mat4_col_major::mult_mat_col_major(&projection, &view);
+            let ndc2world = mat4_col_major::try_inverse_with_pivot(&world2ndc).unwrap();
+            let mut pix2tri_raycast = vec![u32::MAX; IMG_RES * IMG_RES];
+            pix2tri_by_raycast(
+                &mut pix2tri_raycast,
+                &tri2vtx,
+                &vtx2xyz,
+                &node2tri_btree,
+                &node2aabb,
+                img_shape,
+                &ndc2world,
+            );
+            assert!(pix2tri_raycast.iter().any(|&i_tri| i_tri != u32::MAX));
+            // the sign of a homogeneous matrix has no meaning
+            for world2ndc in [world2ndc, world2ndc.map(|v| -v)] {
+                let mut pix2tri = vec![u32::MAX; IMG_RES * IMG_RES];
+                let mut pix2depth = vec![f32::NEG_INFINITY; IMG_RES * IMG_RES];
+                pix2tri_by_rasterization(
+                    &mut pix2tri,
+                    &mut pix2depth,
+                    &tri2vtx,
+                    &vtx2xyz,
+                    img_shape,
+                    &world2ndc,
+                );
+                let num_mismatch = pix2tri
+                    .iter()
+                    .zip(&pix2tri_raycast)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                assert!(
+                    num_mismatch <= 10,
+                    "dist: {dist}, azimuth: {}, mismatch: {num_mismatch}",
+                    i_azimuth * 30
+                );
+            }
+        }
     }
 }
 

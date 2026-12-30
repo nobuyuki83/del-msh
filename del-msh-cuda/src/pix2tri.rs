@@ -205,6 +205,69 @@ fn test_pix2tri() {
 }
 
 #[test]
+fn test_pix2tri_by_rasterization_rotated_camera() {
+    use crate::test_util::*;
+    use del_geo_core::mat4_col_major;
+    let s = Scene::new();
+    with_stream(|stream| {
+        let (tri2vtx, vtx2xyz) = (gpu(&s.tri2vtx), gpu(&s.vtx2xyz));
+        // the near plane cuts the sphere in the second case
+        for (dist, near) in [(2.5, 0.3), (1.0, 0.5)] {
+            for i_azimuth in 0..12 {
+                let theta = i_azimuth as f32 * std::f32::consts::PI / 6.;
+                let (c, s_) = (theta.cos(), theta.sin());
+                #[rustfmt::skip]
+                let rot_y = [
+                    c, 0., -s_, 0.,
+                    0., 1., 0., 0.,
+                    s_, 0., c, 0.,
+                    0., 0., 0., 1.,
+                ];
+                let projection =
+                    mat4_col_major::camera_perspective_blender(4. / 3., 24., near, 10., true);
+                let translation = mat4_col_major::from_translate(&[0., 0., -dist]);
+                let view = mat4_col_major::mult_mat_col_major(&translation, &rot_y);
+                let world2ndc = mat4_col_major::mult_mat_col_major(&projection, &view);
+                let mut pix2tri = vec![u32::MAX; s.num_pix()];
+                let mut pix2depth = vec![f32::NEG_INFINITY; s.num_pix()];
+                del_msh_cpu::pix2tri::pix2tri_by_rasterization(
+                    &mut pix2tri,
+                    &mut pix2depth,
+                    &s.tri2vtx,
+                    &s.vtx2xyz,
+                    s.img_shape,
+                    &world2ndc,
+                );
+                assert!(pix2tri.iter().any(|&i_tri| i_tri != u32::MAX));
+                let d_pix2tri = CuVecMut::with_capacity(s.num_pix()).unwrap();
+                let d_pix2depth = CuVecMut::with_capacity(s.num_pix()).unwrap();
+                pix2tri_by_rasterization(
+                    stream,
+                    &d_pix2tri,
+                    &d_pix2depth,
+                    &tri2vtx,
+                    &vtx2xyz,
+                    s.img_shape,
+                    &gpu(&world2ndc),
+                )
+                .unwrap();
+                let num_mismatch = cpu(&d_pix2tri)
+                    .iter()
+                    .zip(&pix2tri)
+                    .filter(|(a, b)| a != b)
+                    .count();
+                // the order of the triangles matters on their shared edges
+                assert!(
+                    num_mismatch <= 2,
+                    "dist: {dist}, azimuth: {}, mismatch: {num_mismatch}",
+                    i_azimuth * 30
+                );
+            }
+        }
+    });
+}
+
+#[test]
 fn test_interpolate() {
     use crate::test_util::*;
     let s = Scene::new();
