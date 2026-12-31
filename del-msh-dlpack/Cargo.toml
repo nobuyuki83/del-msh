@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 [features]
 cuda = [
     "dep:del-msh-cuda",
+    "del-msh-cuda?/cuda",
     "del-dlpack/cuda"
 ]
 

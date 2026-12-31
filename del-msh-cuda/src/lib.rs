@@ -1,3 +1,5 @@
+#![cfg(feature = "cuda")]
+
 //! CUDA implementation of the mesh operations, callable from Rust.
 //!
 //! The modules and the functions have the same names as the CPU version in `del_msh_cpu`.

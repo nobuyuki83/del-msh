@@ -1,10 +1,16 @@
+#[cfg(not(feature = "cuda"))]
+fn main() {}
+
+#[cfg(feature = "cuda")]
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
+#[cfg(feature = "cuda")]
 use walkdir::WalkDir;
 
+#[cfg(feature = "cuda")]
 fn nvcc() -> String {
     if let Ok(value) = env::var("CUDA_PATH") {
         dbg!("path_cuda", &value);
@@ -15,6 +21,7 @@ fn nvcc() -> String {
     }
 }
 
+#[cfg(feature = "cuda")]
 fn gen_fatbin(src: &Path, out_dir: &Path, include_dir: &[&Path]) {
     let name = src.file_stem().unwrap().to_string_lossy();
     let out = out_dir.join(format!("{name}.fatbin"));
@@ -68,6 +75,7 @@ fn gen_fatbin(src: &Path, out_dir: &Path, include_dir: &[&Path]) {
     dbg!("hoge");
 }
 
+#[cfg(feature = "cuda")]
 fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 

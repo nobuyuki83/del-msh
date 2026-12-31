@@ -21,7 +21,8 @@ where
     let mut conv_hist = Vec::<T>::new();
     vtx2xn::set_zero(u_vec);
     let mut sqnorm_res = vtx2xn::dot(r_vec, r_vec);
-    if sqnorm_res < T::epsilon() {
+    // Compare with the smallest normal number, not with the epsilon, because the scale of `r_vec` is arbitrary
+    if sqnorm_res < T::min_positive_value() {
         return conv_hist;
     }
     let inv_sqnorm_res_ini = T::one() / sqnorm_res;
@@ -79,7 +80,8 @@ where
     let inv_sqnorm_res0 = {
         let sqnorm_res0 = dot(r_vec, r_vec); // DotX(r_vec, r_vec, N);
         conv_hist.push(sqnorm_res0.sqrt());
-        if sqnorm_res0 < T::epsilon() {
+        // Compare with the smallest normal number, not with the epsilon, because the scale of `r_vec` is arbitrary
+        if sqnorm_res0 < T::min_positive_value() {
             return conv_hist;
         }
         T::one() / sqnorm_res0
@@ -171,4 +173,60 @@ pub fn conjugate_gradient_matrix_free(
         rz = rz_new;
     }
     (x, hist)
+}
+
+/// A right-hand side whose squared norm is below the machine epsilon must not be treated as zero
+#[test]
+fn test_small_rhs() {
+    use crate::linear_solver::sparse_ilu::factorize_ilu0;
+    // [[2, 1], [1, 3]] * [1, 2] = [4, 7]
+    let mat = MatrixOwned {
+        num_blk: 2,
+        row2idx: vec![0, 1, 2],
+        idx2col: vec![1, 0],
+        idx2val: vec![[1.0], [1.0]],
+        row2val: vec![[2.0_f32], [3.0]],
+    };
+    let ilu = factorize_ilu0::<_, 1, 1>(&mat);
+    let check = |x: &[[f32; 1]], scale: f32| {
+        assert!((x[0][0] / scale - 1.).abs() < 1.0e-4, "{scale} {x:?}");
+        assert!((x[1][0] / scale - 2.).abs() < 1.0e-4, "{scale} {x:?}");
+    };
+    for scale in [1.0_f32, 1.0e-5, 1.0e-10] {
+        let rhs = [[4. * scale], [7. * scale]];
+        {
+            let (mut r, mut x) = (rhs, [[0.]; 2]);
+            let (mut ap, mut p) = ([[0.]; 2], [[0.]; 2]);
+            let mat = MatrixRef {
+                num_blk: mat.num_blk,
+                row2idx: &mat.row2idx,
+                idx2col: &mat.idx2col,
+                idx2val: &mat.idx2val,
+                row2val: &mat.row2val,
+            };
+            conjugate_gradient(&mut r, &mut x, &mut ap, &mut p, 1.0e-5, 10, mat);
+            check(&x, scale);
+        }
+        {
+            let mut r = rhs;
+            let (mut x, mut pr, mut p) = (vec![], vec![], vec![]);
+            preconditioned_conjugate_gradient(
+                &mut r, &mut x, &mut pr, &mut p, 1.0e-5, 10, &mat, &ilu,
+            );
+            check(&x, scale);
+        }
+    }
+    // the solution is zero without NaN if the right-hand side is exactly zero
+    let (mut x, mut pr, mut p) = (vec![], vec![], vec![]);
+    preconditioned_conjugate_gradient(
+        &mut [[0.]; 2],
+        &mut x,
+        &mut pr,
+        &mut p,
+        1.0e-5,
+        10,
+        &mat,
+        &ilu,
+    );
+    assert_eq!(x, [[0.]; 2]);
 }

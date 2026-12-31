@@ -142,6 +142,20 @@ pub fn copy_value<T, const BLKSIZE: usize>(
     }
 }
 
+pub fn factorize_ilu0<T, const N: usize, const NN: usize>(
+    mat: &crate::linear_solver::sparse_square::MatrixOwned<[T; NN], usize>,
+) -> Preconditioner<[T; NN]>
+where
+    T: num_traits::Float + std::fmt::Debug,
+{
+    const { assert!(NN == N * N) };
+    let mut ilu = Preconditioner::new();
+    ilu.initialize_ilu0(mat);
+    copy_value(&mut ilu, mat);
+    decompose::<T, N, NN>(&mut ilu).unwrap();
+    ilu
+}
+
 pub fn decompose<T, const N: usize, const NN: usize>(
     ilu: &mut Preconditioner<[T; NN]>,
 ) -> Result<(), String>
@@ -241,6 +255,43 @@ pub fn solve_preconditioning_vec<T, const NDIMVAL: usize, const BLKSIZE: usize>(
         }
         vec[i_row] = t;
     }
+}
+
+/// Forward and backward substitution of a scalar factorization for N-dimensional vectors.
+/// Like [`solve_preconditioning_vec`], but solves all N coordinates at once.
+pub fn solve_scalar_lu<T, const N: usize>(lu: &Preconditioner<[T; 1]>, vtx2vec: &mut [[T; N]])
+where
+    T: num_traits::Float,
+{
+    // subtract the product of the off-diagonal entries `idxs` and the vector
+    let subtract = |idxs: std::ops::Range<usize>, v: [T; N], vtx2vec: &[[T; N]]| {
+        std::iter::zip(&lu.idx2col[idxs.clone()], &lu.idx2val[idxs]).fold(v, |v, (&j, a)| {
+            let w = &vtx2vec[j];
+            std::array::from_fn(|k| v[k] - a[0] * w[k])
+        })
+    };
+    for i in 0..lu.num_blk {
+        let v = subtract(lu.row2idx[i]..lu.row2idx_dia[i], vtx2vec[i], vtx2vec);
+        vtx2vec[i] = v.map(|x| x * lu.row2val[i][0]); // the inverse of the diagonal is stored
+    }
+    for i in (0..lu.num_blk).rev() {
+        vtx2vec[i] = subtract(lu.row2idx_dia[i]..lu.row2idx[i + 1], vtx2vec[i], vtx2vec);
+    }
+}
+
+#[test]
+fn test_scalar_ilu0_f32() {
+    let mat = crate::linear_solver::sparse_square::MatrixOwned {
+        num_blk: 2,
+        row2idx: vec![0, 1, 2],
+        idx2col: vec![1, 0],
+        idx2val: vec![[1.0], [1.0]],
+        row2val: vec![[2.0_f32], [4.5]],
+    };
+    let ilu = factorize_ilu0::<_, 1, 1>(&mat);
+    let mut vtx2vec = [[4.0, 7.0], [10.0, 15.5]];
+    solve_scalar_lu(&ilu, &mut vtx2vec);
+    assert_eq!(vtx2vec, [[1.0, 2.0], [2.0, 3.0]]);
 }
 
 fn symbolic_iluk(

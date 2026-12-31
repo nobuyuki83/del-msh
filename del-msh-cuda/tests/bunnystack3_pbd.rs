@@ -121,7 +121,7 @@ fn test_compare_with_cpu() -> anyhow::Result<()> {
 
 /// Drop bunnies with various orientations in a spherical container until they almost come to rest.
 ///
-/// Run with `cargo test --release --test bunnystack3_pbd` in the directory `del-msh-cuda`
+/// Run with `cargo test --release --features cuda --test bunnystack3_pbd` in the directory `del-msh-cuda`
 #[test]
 fn test_stack() -> anyhow::Result<()> {
     let ndiv = std::env::var("NDIV").map_or(6, |v| v.parse().unwrap());

@@ -349,7 +349,7 @@ impl ArapSolver {
         let (upd, hist) = match self {
             ArapSolver::LocalGlobal(mat, lu) => {
                 let mut upd = rhs.clone();
-                solve_scalar_lu(lu, &mut upd);
+                sparse_ilu::solve_scalar_lu(lu, &mut upd);
                 let mut res = rhs.clone();
                 mat.as_ref()
                     .mult_multidimvec_for_scalar_sparse(&mut res, 1., -1., &upd);
@@ -370,7 +370,7 @@ impl ArapSolver {
                     (0..3).for_each(|i_dim| val[i_dim * 4] += 1.0e-8);
                 }
                 mat.set_fixed(1., &Self::vtx2isfix::<3>(arap));
-                let ilu = is_preconditioner.then(|| factorize_ilu0(mat));
+                let ilu = is_preconditioner.then(|| sparse_ilu::factorize_ilu0::<_, 3, 9>(mat));
                 let mult_vec = |x: &[[f64; 3]]| {
                     let mut y = vec![[0.; 3]; x.len()];
                     mat.mult_vec(&mut y, 0., 1., x);
@@ -389,33 +389,6 @@ impl ArapSolver {
         vtx2xn::add_scaled_vector(vtx2xyz, 1., &upd);
         match_rotations(arap, vtx2xyz, vtx2quat);
         hist
-    }
-}
-
-fn factorize_ilu0(mat: &MatrixOwned<[f64; 9], usize>) -> sparse_ilu::Preconditioner<[f64; 9]> {
-    let mut ilu = sparse_ilu::Preconditioner::new();
-    ilu.initialize_ilu0(mat);
-    sparse_ilu::copy_value(&mut ilu, mat);
-    sparse_ilu::decompose::<f64, 3, 9>(&mut ilu).unwrap();
-    ilu
-}
-
-/// Forward and backward substitution of a scalar factorization for 3D vectors.
-/// This is `sparse_ilu::solve_preconditioning_vec` where the coordinates are solved at once
-fn solve_scalar_lu(lu: &sparse_ilu::Preconditioner<[f64; 1]>, vtx2vec: &mut [[f64; 3]]) {
-    // subtract the product of the off-diagonal entries `idxs` and the vector
-    let subtract = |idxs: std::ops::Range<usize>, v: [f64; 3], vtx2vec: &[[f64; 3]]| {
-        std::iter::zip(&lu.idx2col[idxs.clone()], &lu.idx2val[idxs]).fold(v, |v, (&j, a)| {
-            let w = &vtx2vec[j];
-            [v[0] - a[0] * w[0], v[1] - a[0] * w[1], v[2] - a[0] * w[2]]
-        })
-    };
-    for i in 0..lu.num_blk {
-        let v = subtract(lu.row2idx[i]..lu.row2idx_dia[i], vtx2vec[i], vtx2vec);
-        vtx2vec[i] = v.scale(lu.row2val[i][0]); // the inverse of the diagonal is stored
-    }
-    for i in (0..lu.num_blk).rev() {
-        vtx2vec[i] = subtract(lu.row2idx_dia[i]..lu.row2idx[i + 1], vtx2vec[i], vtx2vec);
     }
 }
 

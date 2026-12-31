@@ -8,11 +8,24 @@ build = "build.rs"
 
 include = ["src/**", "cuda/**", "build.rs"]
 
+[features]
+cuda = [
+    "dep:del-cudarc",
+    "dep:del-geo-core",
+    "dep:del-msh-cpu",
+    "dep:walkdir",
+    "dep:del-geo-cpp-headers",
+]
+
+[[test]]
+name = "bunnystack3_pbd"
+required-features = ["cuda"]
+
 [dependencies]
 # This must be the same source as the one in "del-dlpack" so that the CUDA types and the module cache are shared
-del-cudarc = { git = "https://github.com/nobuyuki83/del-cudarc.git" }
-del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.44" }
-del-msh-cpu = { path = "../del-msh-cpu" }
+del-cudarc = { git = "https://github.com/nobuyuki83/del-cudarc.git", optional = true }
+del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.44", optional = true }
+del-msh-cpu = { path = "../del-msh-cpu", optional = true }
 
 [dev-dependencies]
 anyhow = "1.0.100"
@@ -20,12 +33,12 @@ rand = "0.10.1"
 rand_chacha = "0.10.0"
 
 [build-dependencies]
-walkdir = "2.5.0"
+walkdir = { version = "2.5.0", optional = true }
 
 # for develop
-# del-geo-cpp-headers = { path = "../../del-geo/del-geo-cpp-headers" }
+# del-geo-cpp-headers = { path = "../../del-geo/del-geo-cpp-headers", optional = true }
 
 # The del-geo release workflow publishes only del-geo-core to crates.io.
-del-geo-cpp-headers = { git = "https://github.com/nobuyuki83/del-geo.git" }
+del-geo-cpp-headers = { git = "https://github.com/nobuyuki83/del-geo.git", optional = true }
 
 
