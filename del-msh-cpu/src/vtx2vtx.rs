@@ -189,7 +189,7 @@ where
 /// \[I + lambda * L\] {vtx2lhs} = {vtx2rhs}
 /// L = \[..-1,..,valence, ..,-1 \]
 #[allow(clippy::too_many_arguments)]
-pub fn graph_screend_poisson<IDX>(
+pub fn graph_screened_poisson<IDX>(
     vtx2idx_offset: &[IDX],
     idx2vtx: &[IDX],
     lambda: f32,
@@ -339,7 +339,7 @@ fn test_laplacian_smoothing() {
     assert!(res0 > 1000.);
     {
         let mut vtx2lhs_tmp = vtx2lhs.clone();
-        graph_screend_poisson::<usize>(
+        graph_screened_poisson::<usize>(
             &vtx2idx,
             &idx2vtx,
             lambda,

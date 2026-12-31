@@ -74,7 +74,7 @@ pub fn from_uniform_mesh_with_vtx2elem(
     Ok((vtx2idx, idx2vtx))
 }
 
-/// CUDA version of `del_msh_cpu::vtx2vtx::graph_screend_poisson`
+/// CUDA version of `del_msh_cpu::vtx2vtx::graph_screened_poisson`
 /// * `num_vdim` - number of the values for each vertex
 #[allow(clippy::too_many_arguments)]
 pub fn graph_screened_poisson(
@@ -191,7 +191,7 @@ fn test_graph_screened_poisson() {
         let vtx2rhs = random(num_vtx * num_vdim, 0);
         let vtx2lhs0 = random(num_vtx * num_vdim, 1);
         let mut expected = vtx2lhs0.clone();
-        cpu_vtx2vtx::graph_screend_poisson(
+        cpu_vtx2vtx::graph_screened_poisson(
             &vtx2idx_offset,
             &idx2vtx,
             lambda,

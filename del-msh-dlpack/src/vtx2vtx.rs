@@ -51,7 +51,7 @@ fn vtx2vtx_graph_screened_poisson(
     //
     match device_type {
         dlpack::device_type_codes::CPU => {
-            del_msh_cpu::vtx2vtx::graph_screend_poisson::<u32>(
+            del_msh_cpu::vtx2vtx::graph_screened_poisson::<u32>(
                 slice!(vtx2idx_offset, u32).or_value_err("vtx2idx_offset")?,
                 slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
                 lambda,
