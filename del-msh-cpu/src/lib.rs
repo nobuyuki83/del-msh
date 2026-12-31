@@ -4,7 +4,7 @@ pub mod edge2vtx;
 pub mod elem2elem;
 pub mod tri2vtx;
 pub mod unify_index;
-pub mod vtx2color;
+pub mod vtx2color_pbd;
 pub mod vtx2elem;
 pub mod vtx2vtx;
 

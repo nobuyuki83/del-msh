@@ -40,7 +40,7 @@ mod trimesh3;
 mod trimesh3_bem;
 mod trimesh3_primitive;
 mod uniform_mesh;
-mod vtx2color;
+mod vtx2color_pbd;
 mod vtx2elem;
 mod vtx2vtx;
 mod vtx2xy;
@@ -60,7 +60,7 @@ fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     edge2elem::add_functions(_py, m)?;
     vtx2vtx::add_functions(_py, m)?;
     vtx2elem::add_functions(_py, m)?;
-    vtx2color::add_functions(_py, m)?;
+    vtx2color_pbd::add_functions(_py, m)?;
     kdtree::add_functions(_py, m)?;
     mix_mesh::add_functions(_py, m)?;
     mortons::add_functions(_py, m)?;

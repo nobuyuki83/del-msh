@@ -13,7 +13,7 @@
 //!
 //! In an iteration, a vertex collects all the constraints around it, and moves only itself to the
 //! minimizer of their quadratic approximation. The vertices of the same color
-//! ([`crate::vtx2color`]) are not shared by any constraint, so they are updated in parallel.
+//! ([`crate::vtx2color_pbd`]) are not shared by any constraint, so they are updated in parallel.
 //! The coloring is updated in every time step because the contact changes the connectivity.
 //!
 //! The collision inside a body is not considered. There is no guarantee that the bodies do not
@@ -322,10 +322,10 @@ impl<'a> Step<'a> {
         let num_vtx = vtx2trg.len();
         let elem2vtx = [&mesh.tet2vtx[..], &pairs.pair2vtx[..]].concat();
         let (vtx2idx, idx2elem) = crate::vtx2elem::from_uniform_mesh(&elem2vtx, num_vtx);
-        let (num_color, vtx2color) = crate::vtx2color::from_uniform_mesh_with_vtx2elem(
+        let (num_color, vtx2color) = crate::vtx2color_pbd::from_uniform_mesh_with_vtx2elem(
             &elem2vtx, num_vtx, &vtx2idx, &idx2elem, 0,
         )?;
-        let (color2jdx, jdx2vtx) = crate::vtx2color::color2vtx(&vtx2color, num_color);
+        let (color2jdx, jdx2vtx) = crate::vtx2color_pbd::color2vtx(&vtx2color, num_color);
         Ok(Self {
             mesh,
             params,

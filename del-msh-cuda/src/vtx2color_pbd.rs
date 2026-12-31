@@ -1,14 +1,14 @@
 use crate::launch::launch;
 use del_cudarc::{cu, CuVec, CuVecMut};
-use del_msh_cpu::vtx2color::MAX_NUM_COLOR;
+use del_msh_cpu::vtx2color_pbd::MAX_NUM_COLOR;
 
-const MODULE: &str = "del_msh::vtx2color";
+const MODULE: &str = "del_msh::vtx2color_pbd";
 
 /// The number of rounds between the checks of the termination, which wait for the device.
 /// The rounds after all the vertices are colored do not change the result.
 const NUM_ROUND_PER_CHECK: u32 = 4;
 
-/// CUDA version of `del_msh_cpu::vtx2color::from_vtx2vtx`. The result is the same as the CPU version.
+/// CUDA version of `del_msh_cpu::vtx2color_pbd::from_vtx2vtx`. The result is the same as the CPU version.
 ///
 /// Returns `(num_color, vtx2color)`
 pub fn from_vtx2vtx(
@@ -25,7 +25,7 @@ pub fn from_vtx2vtx(
     let vtx2npalette = CuVecMut::<u32>::with_capacity(num_vtx)?;
     {
         let min_degree = CuVecMut::from_slice(&[u32::MAX])?;
-        launch(stream, MODULE, "vtx2color_initialize", num_vtx, |b| {
+        launch(stream, MODULE, "vtx2color_pbd_initialize", num_vtx, |b| {
             b.arg_u32(num_vtx as u32);
             b.arg_dptr(vtx2idx_offset.dptr);
             b.arg_dptr(idx2vtx.dptr);
@@ -36,7 +36,7 @@ pub fn from_vtx2vtx(
         launch(
             stream,
             MODULE,
-            "vtx2color_degree_to_npalette",
+            "vtx2color_pbd_degree_to_npalette",
             num_vtx,
             |b| {
                 b.arg_u32(num_vtx as u32);
@@ -56,7 +56,7 @@ pub fn from_vtx2vtx(
             launch(
                 stream,
                 MODULE,
-                "vtx2color_choose_tentative_color",
+                "vtx2color_pbd_choose_tentative_color",
                 num_vtx,
                 |b| {
                     b.arg_u32(num_vtx as u32);
@@ -70,7 +70,7 @@ pub fn from_vtx2vtx(
                     b.arg_dptr(is_failed.dptr);
                 },
             )?;
-            launch(stream, MODULE, "vtx2color_resolve_conflict", num_vtx, |b| {
+            launch(stream, MODULE, "vtx2color_pbd_resolve_conflict", num_vtx, |b| {
                 b.arg_u32(num_vtx as u32);
                 b.arg_dptr(vtx2idx_offset.dptr);
                 b.arg_dptr(idx2vtx.dptr);
@@ -91,12 +91,12 @@ pub fn from_vtx2vtx(
     }
     // renumber the colors to skip the ones without vertices
     let used = CuVecMut::<u64>::alloc_zeros(1, stream)?;
-    launch(stream, MODULE, "vtx2color_used_colors", num_vtx, |b| {
+    launch(stream, MODULE, "vtx2color_pbd_used_colors", num_vtx, |b| {
         b.arg_u32(num_vtx as u32);
         b.arg_dptr(vtx2color.dptr);
         b.arg_dptr(used.dptr);
     })?;
-    launch(stream, MODULE, "vtx2color_renumber", num_vtx, |b| {
+    launch(stream, MODULE, "vtx2color_pbd_renumber", num_vtx, |b| {
         b.arg_u32(num_vtx as u32);
         b.arg_dptr(vtx2color.dptr);
         b.arg_dptr(used.dptr);
@@ -104,7 +104,7 @@ pub fn from_vtx2vtx(
     Ok((used.last()?.count_ones() as usize, vtx2color))
 }
 
-/// CUDA version of `del_msh_cpu::vtx2color::from_uniform_mesh_with_vtx2elem`
+/// CUDA version of `del_msh_cpu::vtx2color_pbd::from_uniform_mesh_with_vtx2elem`
 /// * `elem2vtx` - flat array with the same number of vertices for each element
 ///
 /// Returns `(num_color, vtx2color)`
@@ -127,7 +127,7 @@ pub fn from_uniform_mesh_with_vtx2elem(
     from_vtx2vtx(stream, &vtx2jdx_offset, &jdx2vtx, seed)
 }
 
-/// CUDA version of `del_msh_cpu::vtx2color::from_uniform_mesh`
+/// CUDA version of `del_msh_cpu::vtx2color_pbd::from_uniform_mesh`
 /// * `elem2vtx` - flat array with the same number of vertices for each element
 ///
 /// Returns `(num_color, vtx2color)`
@@ -143,7 +143,7 @@ pub fn from_uniform_mesh(
     from_uniform_mesh_with_vtx2elem(stream, elem2vtx, num_elem, &vtx2idx_offset, &idx2elem, seed)
 }
 
-/// CUDA version of `del_msh_cpu::vtx2color::color2vtx`
+/// CUDA version of `del_msh_cpu::vtx2color_pbd::color2vtx`
 ///
 /// Returns `(color2idx_offset, idx2vtx)`
 pub fn color2vtx(
@@ -174,8 +174,8 @@ mod tests {
     /// check that the result is the same as the CPU version
     fn compare<const NNODE: usize>(elem2vtx: &[[u32; NNODE]], num_vtx: usize, seed: u32) {
         let (num_color0, vtx2color0) =
-            del_msh_cpu::vtx2color::from_uniform_mesh(elem2vtx, num_vtx, seed).unwrap();
-        let color2vtx0 = del_msh_cpu::vtx2color::color2vtx(&vtx2color0, num_color0);
+            del_msh_cpu::vtx2color_pbd::from_uniform_mesh(elem2vtx, num_vtx, seed).unwrap();
+        let color2vtx0 = del_msh_cpu::vtx2color_pbd::color2vtx(&vtx2color0, num_color0);
         with_stream(|stream| {
             let num_elem = elem2vtx.len();
             let elem2vtx = gpu(elem2vtx.as_flattened());
@@ -232,7 +232,7 @@ mod tests {
         compare(&[k64], N - 1, 0);
         // too many colors are necessary
         let k65: [u32; N] = std::array::from_fn(|i| i as u32);
-        assert!(del_msh_cpu::vtx2color::from_uniform_mesh(&[k65], N, 0).is_err());
+        assert!(del_msh_cpu::vtx2color_pbd::from_uniform_mesh(&[k65], N, 0).is_err());
         with_stream(|stream| {
             assert!(from_uniform_mesh(stream, &gpu(&k65), 1, N, 0).is_err());
         });
@@ -244,7 +244,7 @@ mod tests {
         let s = Scene::new();
         let num_vtx = s.vtx2xyz.len();
         let (vtx2idx, idx2vtx) = del_msh_cpu::vtx2vtx::from_uniform_mesh(&s.tri2vtx, num_vtx, true);
-        let expected = del_msh_cpu::vtx2color::from_vtx2vtx(&vtx2idx, &idx2vtx, 0).unwrap();
+        let expected = del_msh_cpu::vtx2color_pbd::from_vtx2vtx(&vtx2idx, &idx2vtx, 0).unwrap();
         with_stream(|stream| {
             let (num_color, vtx2color) =
                 from_vtx2vtx(stream, &gpu(&vtx2idx), &gpu(&idx2vtx), 0).unwrap();

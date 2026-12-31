@@ -1,10 +1,10 @@
 #include <cstdint> // for uint32_t
 #include <cuda_runtime.h>
 
-// The functions here need to be the same as the ones in `del-msh-cpu/src/vtx2color.rs`
+// The functions here need to be the same as the ones in `del-msh-cpu/src/vtx2color_pbd.rs`
 // such that the colors are the same as the ones computed on CPU
 
-namespace vtx2color {
+namespace vtx2color_pbd {
 
 /// color (or tentative color) of a vertex that is not assigned
 constexpr uint32_t UNASSIGNED = UINT32_MAX;
@@ -57,7 +57,7 @@ extern "C" {
 /// Compute the degree of the vertices and the minimum degree except for the isolated vertices.
 /// The color of the isolated vertices is 0, and the others are not colored.
 __global__
-void vtx2color_initialize(
+void vtx2color_pbd_initialize(
     const uint32_t num_vtx,
     const uint32_t* vtx2idx,
     const uint32_t* idx2vtx,
@@ -73,13 +73,13 @@ void vtx2color_initialize(
         if (idx2vtx[idx] != i_vtx) { degree += 1; }
     }
     vtx2degree[i_vtx] = degree;
-    vtx2color[i_vtx] = degree == 0 ? 0 : vtx2color::UNASSIGNED;
+    vtx2color[i_vtx] = degree == 0 ? 0 : vtx2color_pbd::UNASSIGNED;
     if (degree != 0 && degree < *min_degree) { atomicMin(min_degree, degree); }
 }
 
 /// Compute the size of the initial palette from the degree in place
 __global__
-void vtx2color_degree_to_npalette(
+void vtx2color_pbd_degree_to_npalette(
     const uint32_t num_vtx,
     uint32_t* vtx2npalette,
     const uint32_t* min_degree)
@@ -93,7 +93,7 @@ void vtx2color_degree_to_npalette(
 
 /// Choose a tentative color for the vertices that are not colored
 __global__
-void vtx2color_choose_tentative_color(
+void vtx2color_pbd_choose_tentative_color(
     const uint32_t num_vtx,
     const uint32_t* vtx2idx,
     const uint32_t* idx2vtx,
@@ -107,8 +107,8 @@ void vtx2color_choose_tentative_color(
     const uint32_t i_vtx = blockDim.x * blockIdx.x + threadIdx.x;
     if (i_vtx >= num_vtx) { return; }
     //
-    if (vtx2color[i_vtx] != vtx2color::UNASSIGNED) {
-        vtx2tentative[i_vtx] = vtx2color::UNASSIGNED;
+    if (vtx2color[i_vtx] != vtx2color_pbd::UNASSIGNED) {
+        vtx2tentative[i_vtx] = vtx2color_pbd::UNASSIGNED;
         return;
     }
     uint64_t used = 0;
@@ -116,18 +116,18 @@ void vtx2color_choose_tentative_color(
         const uint32_t j_vtx = idx2vtx[idx];
         if (j_vtx == i_vtx) { continue; }
         const uint32_t color = vtx2color[j_vtx];
-        if (color != vtx2color::UNASSIGNED) { used |= uint64_t(1) << color; }
+        if (color != vtx2color_pbd::UNASSIGNED) { used |= uint64_t(1) << color; }
     }
-    const uint32_t tentative = vtx2color::choose_color(
-        used, vtx2npalette + i_vtx, vtx2color::hash(seed, i_vtx, i_round));
+    const uint32_t tentative = vtx2color_pbd::choose_color(
+        used, vtx2npalette + i_vtx, vtx2color_pbd::hash(seed, i_vtx, i_round));
     vtx2tentative[i_vtx] = tentative;
-    if (tentative == vtx2color::UNASSIGNED) { *is_failed = 1; }
+    if (tentative == vtx2color_pbd::UNASSIGNED) { *is_failed = 1; }
 }
 
 /// Accept the tentative color if no neighbor with a larger index has the same one.
 /// `last_round` becomes `i_round + 1` if there is a vertex that is still not colored.
 __global__
-void vtx2color_resolve_conflict(
+void vtx2color_pbd_resolve_conflict(
     const uint32_t num_vtx,
     const uint32_t* vtx2idx,
     const uint32_t* idx2vtx,
@@ -140,7 +140,7 @@ void vtx2color_resolve_conflict(
     if (i_vtx >= num_vtx) { return; }
     //
     const uint32_t tentative = vtx2tentative[i_vtx];
-    if (tentative == vtx2color::UNASSIGNED) { return; }
+    if (tentative == vtx2color_pbd::UNASSIGNED) { return; }
     for (uint32_t idx = vtx2idx[i_vtx]; idx < vtx2idx[i_vtx + 1]; ++idx) {
         const uint32_t j_vtx = idx2vtx[idx];
         if (j_vtx > i_vtx && vtx2tentative[j_vtx] == tentative) {
@@ -153,7 +153,7 @@ void vtx2color_resolve_conflict(
 
 /// Set the bits of the colors that have vertices
 __global__
-void vtx2color_used_colors(
+void vtx2color_pbd_used_colors(
     const uint32_t num_vtx,
     const uint32_t* vtx2color,
     uint64_t* used)
@@ -170,7 +170,7 @@ void vtx2color_used_colors(
 
 /// Renumber the colors to skip the ones without vertices
 __global__
-void vtx2color_renumber(
+void vtx2color_pbd_renumber(
     const uint32_t num_vtx,
     uint32_t* vtx2color,
     const uint64_t* used)

@@ -258,7 +258,7 @@ mod tests {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
         crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
-            path_dir_out.join("vtx2color__trimesh.obj"),
+            path_dir_out.join("vtx2color_pbd__trimesh.obj"),
             &tri2vtx,
             &vtx2xyz,
             &vtx2rgb,

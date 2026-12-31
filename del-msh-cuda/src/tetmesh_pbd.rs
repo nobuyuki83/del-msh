@@ -297,10 +297,10 @@ impl<'a> Step<'a> {
         del_cudarc::memcpy_d2d_32(dptr, pairs.pair2vtx.dptr, num_pair * 4, stream)?;
         let (vtx2idx, idx2elem) =
             crate::vtx2elem::from_uniform_mesh(stream, &elem2vtx, num_elem, num_vtx)?;
-        let (num_color, vtx2color) = crate::vtx2color::from_uniform_mesh_with_vtx2elem(
+        let (num_color, vtx2color) = crate::vtx2color_pbd::from_uniform_mesh_with_vtx2elem(
             stream, &elem2vtx, num_elem, &vtx2idx, &idx2elem, 0,
         )?;
-        let (color2jdx, jdx2vtx) = crate::vtx2color::color2vtx(stream, &vtx2color, num_color)?;
+        let (color2jdx, jdx2vtx) = crate::vtx2color_pbd::color2vtx(stream, &vtx2color, num_color)?;
         let color2jdx = color2jdx.copy_to_host()?;
         let jdx2nkdx = CuVecMut::<u32>::alloc_zeros(num_vtx + 1, stream)?;
         launch(stream, MODULE, "tetmesh_pbd_jdx2nkdx", num_vtx, |b| {

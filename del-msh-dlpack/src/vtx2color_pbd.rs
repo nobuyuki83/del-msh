@@ -8,9 +8,9 @@ use pyo3::{pyfunction, Bound, Py, PyAny, PyResult, Python};
 
 pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<()> {
     use pyo3::prelude::PyModuleMethods;
-    m.add_function(pyo3::wrap_pyfunction!(vtx2color_from_vtx2vtx, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(vtx2color_from_uniform_mesh, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(vtx2color_color2vtx, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(vtx2color_pbd_from_vtx2vtx, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(vtx2color_pbd_from_uniform_mesh, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(vtx2color_pbd_color2vtx, m)?)?;
     Ok(())
 }
 
@@ -18,7 +18,7 @@ pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<
 ///
 /// Returns `(num_color, vtx2color)`
 #[pyfunction]
-fn vtx2color_from_vtx2vtx(
+fn vtx2color_pbd_from_vtx2vtx(
     py: Python<'_>,
     vtx2idx: &Bound<'_, PyAny>,
     idx2vtx: &Bound<'_, PyAny>,
@@ -33,7 +33,7 @@ fn vtx2color_from_vtx2vtx(
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let (num_color, vtx2color) = del_msh_cpu::vtx2color::from_vtx2vtx(
+            let (num_color, vtx2color) = del_msh_cpu::vtx2color_pbd::from_vtx2vtx(
                 slice!(vtx2idx, u32).or_value_err("vtx2idx")?,
                 slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
                 seed,
@@ -47,7 +47,7 @@ fn vtx2color_from_vtx2vtx(
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, stream};
-            let (num_color, vtx2color) = del_msh_cuda::vtx2color::from_vtx2vtx(
+            let (num_color, vtx2color) = del_msh_cuda::vtx2color_pbd::from_vtx2vtx(
                 stream(stream_ptr)?,
                 &cuvec(vtx2idx)?,
                 &cuvec(idx2vtx)?,
@@ -72,7 +72,7 @@ fn vtx2color_from_vtx2vtx(
 ///
 /// Returns `(num_color, vtx2color)`
 #[pyfunction]
-fn vtx2color_from_uniform_mesh(
+fn vtx2color_pbd_from_uniform_mesh(
     py: Python<'_>,
     elem2vtx: &Bound<'_, PyAny>,
     num_vtx: usize,
@@ -87,7 +87,7 @@ fn vtx2color_from_uniform_mesh(
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            use del_msh_cpu::vtx2color::from_uniform_mesh;
+            use del_msh_cpu::vtx2color_pbd::from_uniform_mesh;
             let s = slice!(elem2vtx, u32).or_value_err("elem2vtx")?;
             let (num_color, vtx2color) = match num_node {
                 2 => from_uniform_mesh(s.as_chunks::<2>().0, num_vtx, seed),
@@ -105,7 +105,7 @@ fn vtx2color_from_uniform_mesh(
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, stream};
-            let (num_color, vtx2color) = del_msh_cuda::vtx2color::from_uniform_mesh(
+            let (num_color, vtx2color) = del_msh_cuda::vtx2color_pbd::from_uniform_mesh(
                 stream(stream_ptr)?,
                 &cuvec(elem2vtx)?,
                 num_elem as usize,
@@ -131,7 +131,7 @@ fn vtx2color_from_uniform_mesh(
 ///
 /// Returns `(color2idx, idx2vtx)`
 #[pyfunction]
-fn vtx2color_color2vtx(
+fn vtx2color_pbd_color2vtx(
     py: Python<'_>,
     vtx2color: &Bound<'_, PyAny>,
     num_color: usize,
@@ -143,7 +143,7 @@ fn vtx2color_color2vtx(
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let (color2idx, idx2vtx) = del_msh_cpu::vtx2color::color2vtx(
+            let (color2idx, idx2vtx) = del_msh_cpu::vtx2color_pbd::color2vtx(
                 slice!(vtx2color, u32).or_value_err("vtx2color")?,
                 num_color,
             );
@@ -155,7 +155,7 @@ fn vtx2color_color2vtx(
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, stream};
-            let (color2idx, idx2vtx) = del_msh_cuda::vtx2color::color2vtx(
+            let (color2idx, idx2vtx) = del_msh_cuda::vtx2color_pbd::color2vtx(
                 stream(stream_ptr)?,
                 &cuvec(vtx2color)?,
                 num_color,
