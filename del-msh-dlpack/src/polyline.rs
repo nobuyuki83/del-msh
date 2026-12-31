@@ -1,8 +1,9 @@
+use crate::error::{value_err, OrPyErr};
 use del_dlpack::{
     check_1d_tensor, check_2d_tensor, dlpack::device_type_codes::CPU,
     get_managed_tensor_from_pyany as get_tensor, make_capsule_from_vec as capsule, slice,
 };
-use pyo3::exceptions::{PyIOError, PyOverflowError, PyValueError};
+use pyo3::exceptions::{PyIOError, PyOverflowError};
 use pyo3::prelude::*;
 
 pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
@@ -15,8 +16,8 @@ pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
 
 fn positions<'a>(vtx2xyz: &'a Bound<PyAny>) -> PyResult<&'a [[f32; 3]]> {
     let tensor = get_tensor(vtx2xyz)?;
-    check_2d_tensor::<f32>(tensor, -1, 3, CPU).map_err(PyValueError::new_err)?;
-    let data = slice!(tensor, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+    check_2d_tensor::<f32>(tensor, -1, 3, CPU).or_value_err("tensor")?;
+    let data = slice!(tensor, f32).or_value_err("tensor")?;
     Ok(data.as_chunks::<3>().0)
 }
 
@@ -36,9 +37,7 @@ fn polyline_vtx2xyz_from_helix(
 fn polyline_vtx2framex_from_vtx2xyz(py: Python, vtx2xyz: &Bound<PyAny>) -> PyResult<Py<PyAny>> {
     let xyz = positions(vtx2xyz)?;
     if xyz.len() < 2 {
-        return Err(PyValueError::new_err(
-            "frames require at least two vertices",
-        ));
+        return Err(value_err("frames require at least two vertices"));
     }
     let frames = del_msh_cpu::polyline3::vtx2framex(xyz);
     Ok(capsule(
@@ -55,16 +54,16 @@ fn polyline_vtx2vtx_rods(py: Python, hair2root: &Bound<PyAny>) -> PyResult<(Py<P
     let use_u32 = del_dlpack::is_equal::<u32>(&tensor.dtype);
     let converted;
     let roots = if use_u32 {
-        check_1d_tensor::<u32>(tensor, -1, CPU).map_err(PyValueError::new_err)?;
-        let data = slice!(tensor, u32).ok_or_else(|| PyValueError::new_err("invalid hair2root"))?;
+        check_1d_tensor::<u32>(tensor, -1, CPU).or_value_err("tensor")?;
+        let data = slice!(tensor, u32).or_value_err("tensor")?;
         converted = data.iter().map(|&i| i as usize).collect::<Vec<_>>();
         converted.as_slice()
     } else {
-        check_1d_tensor::<usize>(tensor, -1, CPU).map_err(PyValueError::new_err)?;
-        slice!(tensor, usize).ok_or_else(|| PyValueError::new_err("invalid hair2root"))?
+        check_1d_tensor::<usize>(tensor, -1, CPU).or_value_err("tensor")?;
+        slice!(tensor, usize).or_value_err("tensor")?
     };
     if roots.first() != Some(&0) || roots.windows(2).any(|w| w[1].saturating_sub(w[0]) < 2) {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "hair2root must start at zero and contain at least two vertices per strand",
         ));
     }
@@ -89,7 +88,7 @@ fn polyline_vtx2vtx_rods(py: Python, hair2root: &Bound<PyAny>) -> PyResult<(Py<P
 fn polyline_save_wavefront_obj(vtx2xyz: &Bound<PyAny>, path: String) -> PyResult<()> {
     let xyz = positions(vtx2xyz)?;
     if xyz.is_empty() {
-        return Err(PyValueError::new_err("cannot export an empty polyline"));
+        return Err(value_err("cannot export an empty polyline"));
     }
     del_msh_cpu::io_wavefront_obj::save_vtx2xyz_as_polyline(path, xyz)
         .map_err(|e| PyIOError::new_err(e.to_string()))

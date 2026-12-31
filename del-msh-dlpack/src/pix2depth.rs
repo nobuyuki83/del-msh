@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, OrPyErr};
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, slice, slice_mut,
@@ -28,44 +29,55 @@ pub fn pix2depth_update(
     let transform_ndc2world = get_tensor(transform_ndc2world)?;
     //
     let device = pix2depth.ctx.device_type;
-    let img_shape = [shape(pix2depth, 1).unwrap(), shape(pix2depth, 0).unwrap()];
-    let num_tri = shape(tri2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
+    let img_shape = [
+        shape(pix2depth, 1).or_value_err("pix2depth")?,
+        shape(pix2depth, 0).or_value_err("pix2depth")?,
+    ];
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
     //
-    chk2::<f32>(pix2depth, img_shape[1], img_shape[0], device).unwrap();
-    chk2::<u32>(pix2tri, img_shape[1], img_shape[0], device).unwrap();
-    chk2::<u32>(tri2vtx, num_tri, 3, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<f32>(transform_ndc2world, 4, 4, device).unwrap();
+    chk2::<f32>(pix2depth, img_shape[1], img_shape[0], device).or_value_err("pix2depth")?;
+    chk2::<u32>(pix2tri, img_shape[1], img_shape[0], device).or_value_err("pix2tri")?;
+    chk2::<u32>(tri2vtx, num_tri, 3, device).or_value_err("tri2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk2::<f32>(transform_ndc2world, 4, 4, device).or_value_err("transform_ndc2world")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::pix2depth::pix2depth_from_pix2tri(
-                slice_mut!(pix2depth, f32).unwrap(),
-                slice!(pix2tri, u32).unwrap(),
-                slice!(tri2vtx, u32).unwrap().as_chunks::<3>().0,
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                slice_mut!(pix2depth, f32).or_value_err("pix2depth")?,
+                slice!(pix2tri, u32).or_value_err("pix2tri")?,
+                slice!(tri2vtx, u32)
+                    .or_value_err("tri2vtx")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
                 (img_shape[0] as usize, img_shape[1] as usize),
-                arrayref::array_ref![slice!(transform_ndc2world, f32).unwrap(), 0, 16],
+                arrayref::array_ref![
+                    slice!(transform_ndc2world, f32).or_value_err("transform_ndc2world")?,
+                    0,
+                    16
+                ],
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2depth::pix2depth_from_pix2tri(
-                stream(stream_ptr),
-                &cuvec_mut(pix2depth),
-                &cuvec(pix2tri),
-                &cuvec(tri2vtx),
-                &cuvec(vtx2xyz),
+                stream(stream_ptr)?,
+                &cuvec_mut(pix2depth)?,
+                &cuvec(pix2tri)?,
+                &cuvec(tri2vtx)?,
+                &cuvec(vtx2xyz)?,
                 (img_shape[0] as usize, img_shape[1] as usize),
-                &cuvec(transform_ndc2world),
+                &cuvec(transform_ndc2world)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }
@@ -90,28 +102,42 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
     let transform_ndc2world = get_tensor(transform_ndc2world)?;
     //
     let device = dldw_vtx2xyz.ctx.device_type;
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_tri = shape(tri2vtx, 0).unwrap();
-    let img_shape = [shape(pix2tri, 1).unwrap(), shape(pix2tri, 0).unwrap()];
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    let img_shape = [
+        shape(pix2tri, 1).or_value_err("pix2tri")?,
+        shape(pix2tri, 0).or_value_err("pix2tri")?,
+    ];
     //
-    chk2::<f32>(dldw_vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<u32>(pix2tri, img_shape[1], img_shape[0], device).unwrap();
-    chk2::<u32>(tri2vtx, num_tri, 3, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<f32>(dldw_pix2depth, img_shape[1], img_shape[0], device).unwrap();
-    chk2::<f32>(transform_ndc2world, 4, 4, device).unwrap();
+    chk2::<f32>(dldw_vtx2xyz, num_vtx, 3, device).or_value_err("dldw_vtx2xyz")?;
+    chk2::<u32>(pix2tri, img_shape[1], img_shape[0], device).or_value_err("pix2tri")?;
+    chk2::<u32>(tri2vtx, num_tri, 3, device).or_value_err("tri2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk2::<f32>(dldw_pix2depth, img_shape[1], img_shape[0], device)
+        .or_value_err("dldw_pix2depth")?;
+    chk2::<f32>(transform_ndc2world, 4, 4, device).or_value_err("transform_ndc2world")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::trimesh3_raycast::bwd_continuous(
-                slice!(pix2tri, u32).unwrap(),
-                slice!(tri2vtx, u32).unwrap().as_chunks::<3>().0,
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
-                slice!(dldw_pix2depth, f32).unwrap(),
-                arrayref::array_ref![slice!(transform_ndc2world, f32).unwrap(), 0, 16],
+                slice!(pix2tri, u32).or_value_err("pix2tri")?,
+                slice!(tri2vtx, u32)
+                    .or_value_err("tri2vtx")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(dldw_pix2depth, f32).or_value_err("dldw_pix2depth")?,
+                arrayref::array_ref![
+                    slice!(transform_ndc2world, f32).or_value_err("transform_ndc2world")?,
+                    0,
+                    16
+                ],
                 (img_shape[0] as usize, img_shape[1] as usize),
                 slice_mut!(dldw_vtx2xyz, f32)
-                    .unwrap()
+                    .or_value_err("dldw_vtx2xyz")?
                     .as_chunks_mut::<3>()
                     .0,
                 &del_msh_cpu::pix2depth::Depth,
@@ -121,20 +147,18 @@ pub fn pix2depth_bwd_wrt_vtx2xyz(
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::pix2depth::bwd_wrt_vtx2xyz(
-                stream(stream_ptr),
-                &cuvec(pix2tri),
-                &cuvec(tri2vtx),
-                &cuvec(vtx2xyz),
-                &cuvec(dldw_pix2depth),
-                &cuvec(transform_ndc2world),
+                stream(stream_ptr)?,
+                &cuvec(pix2tri)?,
+                &cuvec(tri2vtx)?,
+                &cuvec(vtx2xyz)?,
+                &cuvec(dldw_pix2depth)?,
+                &cuvec(transform_ndc2world)?,
                 (img_shape[0] as usize, img_shape[1] as usize),
-                &cuvec_mut(dldw_vtx2xyz),
+                &cuvec_mut(dldw_vtx2xyz)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }

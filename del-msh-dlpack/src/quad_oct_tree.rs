@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, value_err, OrPyErr};
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -38,22 +39,22 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
     let bnode2onode = get_tensor(bnode2onode)?;
     let idx2bnode = get_tensor(idx2bnode)?;
     //
-    let num_idx = shape(idx2morton, 0).unwrap();
+    let num_idx = shape(idx2morton, 0).or_value_err("idx2morton")?;
     let num_bnode = num_idx - 1;
     let device = idx2morton.ctx.device_type;
     //
-    chk1::<u32>(idx2morton, num_idx, device).unwrap();
-    chk2::<u32>(bnodes, num_bnode, 3, device).unwrap();
-    chk1::<u32>(bnode2depth, num_bnode, device).unwrap();
-    chk1::<u32>(bnode2onode, num_bnode, device).unwrap();
-    chk1::<u32>(idx2bnode, num_idx, device).unwrap();
+    chk1::<u32>(idx2morton, num_idx, device).or_value_err("idx2morton")?;
+    chk2::<u32>(bnodes, num_bnode, 3, device).or_value_err("bnodes")?;
+    chk1::<u32>(bnode2depth, num_bnode, device).or_value_err("bnode2depth")?;
+    chk1::<u32>(bnode2onode, num_bnode, device).or_value_err("bnode2onode")?;
+    chk1::<u32>(idx2bnode, num_idx, device).or_value_err("idx2bnode")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let bnodes = slice_mut!(bnodes, u32).unwrap();
-            let bnode2depth = slice_mut!(bnode2depth, u32).unwrap();
+            let bnodes = slice_mut!(bnodes, u32).or_value_err("bnodes")?;
+            let bnode2depth = slice_mut!(bnode2depth, u32).or_value_err("bnode2depth")?;
             del_msh_cpu::quad_oct_tree::binary_radix_tree_and_depth(
-                slice!(idx2morton, u32).unwrap(),
+                slice!(idx2morton, u32).or_value_err("idx2morton")?,
                 num_dim,
                 max_depth,
                 bnodes.as_chunks_mut::<3>().0,
@@ -62,34 +63,32 @@ fn quad_oct_tree_bnodes_and_bnode2depth_and_bnode2onode_and_idx2bnode(
             del_msh_cpu::quad_oct_tree::bnode2onode_and_idx2bnode(
                 bnodes.as_chunks::<3>().0,
                 bnode2depth,
-                slice_mut!(bnode2onode, u32).unwrap(),
-                slice_mut!(idx2bnode, u32).unwrap(),
+                slice_mut!(bnode2onode, u32).or_value_err("bnode2onode")?,
+                slice_mut!(idx2bnode, u32).or_value_err("idx2bnode")?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::binary_radix_tree_and_depth(
-                stream(stream_ptr),
-                &cuvec(idx2morton),
+                stream(stream_ptr)?,
+                &cuvec(idx2morton)?,
                 num_dim,
                 max_depth,
-                &cuvec_mut(bnodes),
-                &cuvec_mut(bnode2depth),
+                &cuvec_mut(bnodes)?,
+                &cuvec_mut(bnode2depth)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
             del_msh_cuda::quad_oct_tree::bnode2onode_and_idx2bnode(
-                stream(stream_ptr),
-                &cuvec(bnodes),
-                &cuvec(bnode2depth),
-                &cuvec_mut(bnode2onode),
-                &cuvec_mut(idx2bnode),
+                stream(stream_ptr)?,
+                &cuvec(bnodes)?,
+                &cuvec(bnode2depth)?,
+                &cuvec_mut(bnode2onode)?,
+                &cuvec_mut(idx2bnode)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }
@@ -124,44 +123,57 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
     let idx2onode = get_tensor(idx2onode)?;
     let idx2center = get_tensor(idx2center)?;
     //
-    let num_bnode = shape(bnodes, 0).unwrap();
+    let num_bnode = shape(bnodes, 0).or_value_err("bnodes")?;
     let num_idx = num_bnode + 1;
     let device = bnodes.ctx.device_type;
     //
-    chk2::<u32>(bnodes, num_bnode, 3, device).unwrap();
-    chk1::<u32>(bnode2onode, num_bnode, device).unwrap();
-    chk1::<u32>(bnode2depth, num_bnode, device).unwrap();
-    let num_onode = shape(onodes, 0).unwrap();
-    let num_link = shape(onodes, 1).unwrap();
-    assert!(num_dim == 2 || num_dim == 3);
-    assert_eq!(num_link as usize, 1 + 2i32.pow(num_dim as u32) as usize);
-    chk2::<u32>(onodes, num_onode, num_link, device).unwrap();
-    chk1::<u32>(onode2depth, num_onode, device).unwrap();
-    chk2::<f32>(onode2center, num_onode, num_dim as i64, device).unwrap();
-    chk1::<u32>(idx2onode, num_idx, device).unwrap();
-    chk2::<f32>(idx2center, num_idx, num_dim as i64, device).unwrap();
+    chk2::<u32>(bnodes, num_bnode, 3, device).or_value_err("bnodes")?;
+    chk1::<u32>(bnode2onode, num_bnode, device).or_value_err("bnode2onode")?;
+    chk1::<u32>(bnode2depth, num_bnode, device).or_value_err("bnode2depth")?;
+    let num_onode = shape(onodes, 0).or_value_err("onodes")?;
+    let num_link = shape(onodes, 1).or_value_err("onodes")?;
+    if num_dim != 2 && num_dim != 3 {
+        return Err(value_err(format!("unsupported num_dim: {num_dim}")));
+    }
+    if num_link != 1 + (1 << num_dim) {
+        return Err(value_err(format!(
+            "onodes must have {} columns but has {num_link}",
+            1 + (1 << num_dim)
+        )));
+    }
+    chk2::<u32>(onodes, num_onode, num_link, device).or_value_err("onodes")?;
+    chk1::<u32>(onode2depth, num_onode, device).or_value_err("onode2depth")?;
+    chk2::<f32>(onode2center, num_onode, num_dim as i64, device).or_value_err("onode2center")?;
+    chk1::<u32>(idx2onode, num_idx, device).or_value_err("idx2onode")?;
+    chk2::<f32>(idx2center, num_idx, num_dim as i64, device).or_value_err("idx2center")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             macro_rules! call_cpu {
                 ($ndim:expr, $nlink:expr) => {
                     del_msh_cpu::quad_oct_tree::make_tree_from_binary_radix_tree::<$ndim, $nlink>(
-                        slice!(bnodes, u32).unwrap().as_chunks::<3>().0,
-                        slice!(bnode2onode, u32).unwrap(),
-                        slice!(bnode2depth, u32).unwrap(),
-                        slice!(idx2bnode, u32).unwrap(),
-                        slice!(idx2morton, u32).unwrap(),
+                        slice!(bnodes, u32)
+                            .or_value_err("bnodes")?
+                            .as_chunks::<3>()
+                            .0,
+                        slice!(bnode2onode, u32).or_value_err("bnode2onode")?,
+                        slice!(bnode2depth, u32).or_value_err("bnode2depth")?,
+                        slice!(idx2bnode, u32).or_value_err("idx2bnode")?,
+                        slice!(idx2morton, u32).or_value_err("idx2morton")?,
                         num_onode as usize,
                         max_depth,
-                        slice_mut!(onodes, u32).unwrap().as_chunks_mut::<$nlink>().0,
-                        slice_mut!(onode2depth, u32).unwrap(),
+                        slice_mut!(onodes, u32)
+                            .or_value_err("onodes")?
+                            .as_chunks_mut::<$nlink>()
+                            .0,
+                        slice_mut!(onode2depth, u32).or_value_err("onode2depth")?,
                         slice_mut!(onode2center, f32)
-                            .unwrap()
+                            .or_value_err("onode2center")?
                             .as_chunks_mut::<$ndim>()
                             .0,
-                        slice_mut!(idx2onode, u32).unwrap(),
+                        slice_mut!(idx2onode, u32).or_value_err("idx2onode")?,
                         slice_mut!(idx2center, f32)
-                            .unwrap()
+                            .or_value_err("idx2center")?
                             .as_chunks_mut::<$ndim>()
                             .0,
                     )
@@ -170,32 +182,30 @@ pub fn quad_oct_tree_make_tree_from_binary_radix_tree(
             match num_dim {
                 2 => call_cpu!(2, 5),
                 3 => call_cpu!(3, 9),
-                _ => panic!("unsupported num_dim: {}", num_dim),
+                _ => return Err(value_err(format!("unsupported num_dim: {}", num_dim))),
             }
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::make_tree_from_binary_radix_tree(
-                stream(stream_ptr),
+                stream(stream_ptr)?,
                 num_dim,
-                &cuvec(bnodes),
-                &cuvec(bnode2onode),
-                &cuvec(bnode2depth),
-                &cuvec(idx2bnode),
-                &cuvec(idx2morton),
+                &cuvec(bnodes)?,
+                &cuvec(bnode2onode)?,
+                &cuvec(bnode2depth)?,
+                &cuvec(idx2bnode)?,
+                &cuvec(idx2morton)?,
                 max_depth,
-                &cuvec_mut(onodes),
-                &cuvec_mut(onode2depth),
-                &cuvec_mut(onode2center),
-                &cuvec_mut(idx2onode),
-                &cuvec_mut(idx2center),
+                &cuvec_mut(onodes)?,
+                &cuvec_mut(onode2depth)?,
+                &cuvec_mut(onode2center)?,
+                &cuvec_mut(idx2onode)?,
+                &cuvec_mut(idx2center)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }
@@ -215,45 +225,43 @@ pub fn quad_oct_tree_aggregate(
     let onodes = get_tensor(onodes)?;
     let onode2aggval = get_tensor(onode2aggval)?;
     //
-    let num_idx = shape(idx2val, 0).unwrap();
-    let num_vdim = shape(idx2val, 1).unwrap();
-    let num_onode = shape(onodes, 0).unwrap();
-    let num_link = shape(onodes, 1).unwrap();
+    let num_idx = shape(idx2val, 0).or_value_err("idx2val")?;
+    let num_vdim = shape(idx2val, 1).or_value_err("idx2val")?;
+    let num_onode = shape(onodes, 0).or_value_err("onodes")?;
+    let num_link = shape(onodes, 1).or_value_err("onodes")?;
     let device = idx2val.ctx.device_type;
     //
-    chk2::<f32>(idx2val, num_idx, num_vdim, device).unwrap();
-    chk1::<u32>(idx2onode, num_idx, device).unwrap();
-    chk2::<u32>(onodes, num_onode, num_link, device).unwrap();
-    chk2::<f32>(onode2aggval, num_onode, num_vdim, device).unwrap();
+    chk2::<f32>(idx2val, num_idx, num_vdim, device).or_value_err("idx2val")?;
+    chk1::<u32>(idx2onode, num_idx, device).or_value_err("idx2onode")?;
+    chk2::<u32>(onodes, num_onode, num_link, device).or_value_err("onodes")?;
+    chk2::<f32>(onode2aggval, num_onode, num_vdim, device).or_value_err("onode2aggval")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::quad_oct_tree::aggregate(
                 num_vdim as usize,
-                slice!(idx2val, f32).unwrap(),
-                slice!(idx2onode, u32).unwrap(),
+                slice!(idx2val, f32).or_value_err("idx2val")?,
+                slice!(idx2onode, u32).or_value_err("idx2onode")?,
                 num_link as usize,
-                slice!(onodes, u32).unwrap(),
-                slice_mut!(onode2aggval, f32).unwrap(),
+                slice!(onodes, u32).or_value_err("onodes")?,
+                slice_mut!(onode2aggval, f32).or_value_err("onode2aggval")?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::quad_oct_tree::aggregate(
-                stream(stream_ptr),
+                stream(stream_ptr)?,
                 num_vdim as usize,
-                &cuvec(idx2val),
-                &cuvec(idx2onode),
+                &cuvec(idx2val)?,
+                &cuvec(idx2onode)?,
                 num_link as usize,
-                &cuvec(onodes),
-                &cuvec_mut(onode2aggval),
+                &cuvec(onodes)?,
+                &cuvec_mut(onode2aggval)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }

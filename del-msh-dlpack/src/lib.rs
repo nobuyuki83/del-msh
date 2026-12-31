@@ -1,3 +1,6 @@
+// raise a Python exception with the functions in `error.rs` instead of a panic
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo)]
+
 use del_dlpack::pyo3;
 //
 use pyo3::prelude::PyModuleMethods;
@@ -11,6 +14,7 @@ mod differentiable_antialias;
 mod edge2elem;
 mod edge2vtx;
 mod edgegrad;
+mod error;
 mod grid2_partially_fixed;
 mod io_cfd_mesh_txt;
 mod io_nastran;
@@ -89,10 +93,11 @@ fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
 pub fn get_cuda_driver_version() -> PyResult<(u32, u32)> {
     #[cfg(feature = "cuda")]
     {
+        use crate::error::OrPyErr;
         use del_dlpack::del_cudarc::{cu, cuda_check};
-        cuda_check!(cu::cuInit(0)).unwrap();
+        cuda_check!(cu::cuInit(0)).or_runtime_err()?;
         let mut version: i32 = 0;
-        cuda_check!(cu::cuDriverGetVersion(&mut version)).unwrap();
+        cuda_check!(cu::cuDriverGetVersion(&mut version)).or_runtime_err()?;
         let major = (version / 1000) as u32;
         let minor = ((version % 1000) / 10) as u32;
         return Ok((major, minor));

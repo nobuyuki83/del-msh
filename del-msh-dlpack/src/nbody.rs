@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, OrPyErr};
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -23,19 +24,21 @@ enum PyRadius<'a> {
 }
 
 impl<'a> PyRadius<'a> {
-    fn to_cpu(self) -> Radius<'a> {
-        match self {
+    fn to_cpu(self) -> PyResult<Radius<'a>> {
+        Ok(match self {
             PyRadius::Fixed(rad) => Radius::Fixed(rad),
-            PyRadius::PerVertex(vtx2rad) => Radius::PerVertex(slice!(vtx2rad, f32).unwrap()),
-        }
+            PyRadius::PerVertex(vtx2rad) => {
+                Radius::PerVertex(slice!(vtx2rad, f32).or_value_err("vtx2rad")?)
+            }
+        })
     }
 
     #[cfg(feature = "cuda")]
-    fn to_cuda(self) -> CudaRadius {
-        match self {
+    fn to_cuda(self) -> PyResult<CudaRadius> {
+        Ok(match self {
             PyRadius::Fixed(rad) => CudaRadius::Fixed(rad),
-            PyRadius::PerVertex(vtx2rad) => CudaRadius::PerVertex(crate::cuda::cuvec(vtx2rad)),
-        }
+            PyRadius::PerVertex(vtx2rad) => CudaRadius::PerVertex(crate::cuda::cuvec(vtx2rad)?),
+        })
     }
 }
 
@@ -66,7 +69,7 @@ fn get_radius<'a>(
         return Ok(PyRadius::Fixed(rad));
     }
     let vtx2rad = get_tensor(radius)?;
-    chk1::<f32>(vtx2rad, num_vtx, device).unwrap();
+    chk1::<f32>(vtx2rad, num_vtx, device).or_value_err("vtx2rad")?;
     Ok(PyRadius::PerVertex(vtx2rad))
 }
 
@@ -85,47 +88,57 @@ fn filter_bruteforce(
     let wtx2co = get_tensor(wtx2co)?;
     let wtx2lhs = get_tensor(wtx2lhs)?;
     //
-    let num_vtx = shape(vtx2co, 0).unwrap();
-    let num_wtx = shape(wtx2co, 0).unwrap();
-    let num_dim = shape(vtx2co, 1).unwrap();
-    let num_vdim = shape(vtx2rhs, 1).unwrap();
+    let num_vtx = shape(vtx2co, 0).or_value_err("vtx2co")?;
+    let num_wtx = shape(wtx2co, 0).or_value_err("wtx2co")?;
+    let num_dim = shape(vtx2co, 1).or_value_err("vtx2co")?;
+    let num_vdim = shape(vtx2rhs, 1).or_value_err("vtx2rhs")?;
     let device = vtx2co.ctx.device_type;
     //
-    chk2::<f32>(vtx2co, num_vtx, num_dim, device).unwrap();
-    chk2::<f32>(vtx2rhs, num_vtx, num_vdim, device).unwrap();
-    chk2::<f32>(wtx2co, num_wtx, num_dim, device).unwrap();
-    chk2::<f32>(wtx2lhs, num_wtx, num_vdim, device).unwrap();
+    chk2::<f32>(vtx2co, num_vtx, num_dim, device).or_value_err("vtx2co")?;
+    chk2::<f32>(vtx2rhs, num_vtx, num_vdim, device).or_value_err("vtx2rhs")?;
+    chk2::<f32>(wtx2co, num_wtx, num_dim, device).or_value_err("wtx2co")?;
+    chk2::<f32>(wtx2lhs, num_wtx, num_vdim, device).or_value_err("wtx2lhs")?;
     let radius = get_radius(radius, num_vtx, device)?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::nbody::filter_bruteforce(
                 &model,
-                slice!(wtx2co, f32).unwrap().as_chunks::<3>().0,
-                slice_mut!(wtx2lhs, f32).unwrap().as_chunks_mut::<3>().0,
-                slice!(vtx2co, f32).unwrap().as_chunks::<3>().0,
-                slice!(vtx2rhs, f32).unwrap().as_chunks::<3>().0,
-                radius.to_cpu(),
+                slice!(wtx2co, f32)
+                    .or_value_err("wtx2co")?
+                    .as_chunks::<3>()
+                    .0,
+                slice_mut!(wtx2lhs, f32)
+                    .or_value_err("wtx2lhs")?
+                    .as_chunks_mut::<3>()
+                    .0,
+                slice!(vtx2co, f32)
+                    .or_value_err("vtx2co")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(vtx2rhs, f32)
+                    .or_value_err("vtx2rhs")?
+                    .as_chunks::<3>()
+                    .0,
+                radius.to_cpu()?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
-            let radius = radius.to_cuda();
+            let radius = radius.to_cuda()?;
             del_msh_cuda::nbody::filter_bruteforce(
-                stream(stream_ptr),
+                stream(stream_ptr)?,
                 &model,
-                &cuvec(wtx2co),
-                &cuvec_mut(wtx2lhs),
-                &cuvec(vtx2co),
-                &cuvec(vtx2rhs),
+                &cuvec(wtx2co)?,
+                &cuvec_mut(wtx2lhs)?,
+                &cuvec(vtx2co)?,
+                &cuvec(vtx2rhs)?,
                 radius.as_radius(),
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }
@@ -200,26 +213,26 @@ fn filter_acceleration(
     let onode2gcunit = get_tensor(onode2gcunit)?;
     let onode2rhs = get_tensor(onode2rhs)?;
     //
-    let num_vtx = shape(vtx2co, 0).unwrap();
-    let num_wtx = shape(wtx2co, 0).unwrap();
-    let num_dim = shape(vtx2co, 1).unwrap();
-    let num_vdim = shape(vtx2rhs, 1).unwrap();
-    let num_onode = shape(onode2idx_tree, 0).unwrap();
-    let num_idx = shape(idx2jdx_offset, 0).unwrap() - 1;
+    let num_vtx = shape(vtx2co, 0).or_value_err("vtx2co")?;
+    let num_wtx = shape(wtx2co, 0).or_value_err("wtx2co")?;
+    let num_dim = shape(vtx2co, 1).or_value_err("vtx2co")?;
+    let num_vdim = shape(vtx2rhs, 1).or_value_err("vtx2rhs")?;
+    let num_onode = shape(onode2idx_tree, 0).or_value_err("onode2idx_tree")?;
+    let num_idx = shape(idx2jdx_offset, 0).or_value_err("idx2jdx_offset")? - 1;
     let device = vtx2co.ctx.device_type;
     //
-    chk2::<f32>(vtx2co, num_vtx, num_dim, device).unwrap();
-    chk2::<f32>(vtx2rhs, num_vtx, num_vdim, device).unwrap();
-    chk2::<f32>(wtx2co, num_wtx, num_dim, device).unwrap();
-    chk2::<f32>(wtx2lhs, num_wtx, num_vdim, device).unwrap();
-    chk1::<f32>(transform_world2unit, 16, device).unwrap();
-    chk1::<u32>(idx2jdx_offset, num_idx + 1, device).unwrap();
-    chk1::<u32>(jdx2vtx, num_vtx, device).unwrap();
-    chk2::<u32>(onode2idx_tree, num_onode, 9, device).unwrap();
-    chk2::<f32>(onode2center, num_onode, 3, device).unwrap();
-    chk1::<u32>(onode2depth, num_onode, device).unwrap();
-    chk2::<f32>(onode2gcunit, num_onode, 3, device).unwrap();
-    chk2::<f32>(onode2rhs, num_onode, 3, device).unwrap();
+    chk2::<f32>(vtx2co, num_vtx, num_dim, device).or_value_err("vtx2co")?;
+    chk2::<f32>(vtx2rhs, num_vtx, num_vdim, device).or_value_err("vtx2rhs")?;
+    chk2::<f32>(wtx2co, num_wtx, num_dim, device).or_value_err("wtx2co")?;
+    chk2::<f32>(wtx2lhs, num_wtx, num_vdim, device).or_value_err("wtx2lhs")?;
+    chk1::<f32>(transform_world2unit, 16, device).or_value_err("transform_world2unit")?;
+    chk1::<u32>(idx2jdx_offset, num_idx + 1, device).or_value_err("idx2jdx_offset")?;
+    chk1::<u32>(jdx2vtx, num_vtx, device).or_value_err("jdx2vtx")?;
+    chk2::<u32>(onode2idx_tree, num_onode, 9, device).or_value_err("onode2idx_tree")?;
+    chk2::<f32>(onode2center, num_onode, 3, device).or_value_err("onode2center")?;
+    chk1::<u32>(onode2depth, num_onode, device).or_value_err("onode2depth")?;
+    chk2::<f32>(onode2gcunit, num_onode, 3, device).or_value_err("onode2gcunit")?;
+    chk2::<f32>(onode2rhs, num_onode, 3, device).or_value_err("onode2rhs")?;
     let radius = get_radius(radius, num_vtx, device)?;
     //
     match device {
@@ -227,53 +240,78 @@ fn filter_acceleration(
             use slice_of_array::SliceNestExt;
             del_msh_cpu::nbody::filter_acceleration(
                 &model,
-                slice!(vtx2co, f32).unwrap().as_chunks::<3>().0,
-                slice!(vtx2rhs, f32).unwrap().as_chunks::<3>().0,
-                slice!(wtx2co, f32).unwrap().as_chunks::<3>().0,
-                slice_mut!(wtx2lhs, f32).unwrap().as_chunks_mut::<3>().0,
-                arrayref::array_ref![slice!(transform_world2unit, f32).unwrap(), 0, 16],
+                slice!(vtx2co, f32)
+                    .or_value_err("vtx2co")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(vtx2rhs, f32)
+                    .or_value_err("vtx2rhs")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(wtx2co, f32)
+                    .or_value_err("wtx2co")?
+                    .as_chunks::<3>()
+                    .0,
+                slice_mut!(wtx2lhs, f32)
+                    .or_value_err("wtx2lhs")?
+                    .as_chunks_mut::<3>()
+                    .0,
+                arrayref::array_ref![
+                    slice!(transform_world2unit, f32).or_value_err("transform_world2unit")?,
+                    0,
+                    16
+                ],
                 del_msh_cpu::nbody::Octree {
-                    onodes: slice!(onode2idx_tree, u32).unwrap().as_chunks::<9>().0,
-                    onode2center: slice!(onode2center, f32).unwrap().as_chunks::<3>().0,
-                    onode2depth: slice!(onode2depth, u32).unwrap(),
+                    onodes: slice!(onode2idx_tree, u32)
+                        .or_value_err("onode2idx_tree")?
+                        .as_chunks::<9>()
+                        .0,
+                    onode2center: slice!(onode2center, f32)
+                        .or_value_err("onode2center")?
+                        .as_chunks::<3>()
+                        .0,
+                    onode2depth: slice!(onode2depth, u32).or_value_err("onode2depth")?,
                 },
-                slice!(idx2jdx_offset, u32).unwrap(),
-                slice!(jdx2vtx, u32).unwrap(),
-                slice!(onode2gcunit, f32).unwrap().nest(),
-                slice!(onode2rhs, f32).unwrap().as_chunks::<3>().0,
+                slice!(idx2jdx_offset, u32).or_value_err("idx2jdx_offset")?,
+                slice!(jdx2vtx, u32).or_value_err("jdx2vtx")?,
+                slice!(onode2gcunit, f32)
+                    .or_value_err("onode2gcunit")?
+                    .nest(),
+                slice!(onode2rhs, f32)
+                    .or_value_err("onode2rhs")?
+                    .as_chunks::<3>()
+                    .0,
                 theta,
-                radius.to_cpu(),
+                radius.to_cpu()?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
-            let radius = radius.to_cuda();
+            let radius = radius.to_cuda()?;
             del_msh_cuda::nbody::filter_acceleration(
-                stream(stream_ptr),
+                stream(stream_ptr)?,
                 &model,
-                &cuvec(vtx2co),
-                &cuvec(vtx2rhs),
-                &cuvec(wtx2co),
-                &cuvec_mut(wtx2lhs),
-                &cuvec(transform_world2unit),
+                &cuvec(vtx2co)?,
+                &cuvec(vtx2rhs)?,
+                &cuvec(wtx2co)?,
+                &cuvec_mut(wtx2lhs)?,
+                &cuvec(transform_world2unit)?,
                 del_msh_cuda::nbody::Octree {
-                    onodes: &cuvec(onode2idx_tree),
-                    onode2center: &cuvec(onode2center),
-                    onode2depth: &cuvec(onode2depth),
+                    onodes: &cuvec(onode2idx_tree)?,
+                    onode2center: &cuvec(onode2center)?,
+                    onode2depth: &cuvec(onode2depth)?,
                 },
-                &cuvec(idx2jdx_offset),
-                &cuvec(jdx2vtx),
-                &cuvec(onode2gcunit),
-                &cuvec(onode2rhs),
+                &cuvec(idx2jdx_offset)?,
+                &cuvec(jdx2vtx)?,
+                &cuvec(onode2gcunit)?,
+                &cuvec(onode2rhs)?,
                 theta,
                 radius.as_radius(),
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }

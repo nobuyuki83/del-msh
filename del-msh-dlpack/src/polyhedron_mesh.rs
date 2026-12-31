@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, value_err, OrPyErr};
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -53,28 +54,29 @@ fn polyhedron_mesh_elem2volume(
     let elem2volume = get_tensor(elem2volume)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk1::<f32>(elem2volume, num_elem, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk1::<f32>(elem2volume, num_elem, device).or_value_err("elem2volume")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::polyhedron_mesh::elem2volume(
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
                 1,
-                slice_mut!(elem2volume, f32).unwrap(),
+                slice_mut!(elem2volume, f32).or_value_err("elem2volume")?,
             );
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }
@@ -94,56 +96,60 @@ fn polyhedron_mesh_elem2center(
     let elem2center = get_tensor(elem2center)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_dim = shape(vtx2xyz, 1).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_dim = shape(vtx2xyz, 1).or_value_err("vtx2xyz")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).unwrap();
-    chk2::<f32>(elem2center, num_elem, num_dim, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).or_value_err("vtx2xyz")?;
+    chk2::<f32>(elem2center, num_elem, num_dim, device).or_value_err("elem2center")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let flat = slice_mut!(elem2center, f32).unwrap();
+            let flat = slice_mut!(elem2center, f32).or_value_err("elem2center")?;
             match num_dim {
                 2 => flat.copy_from_slice(
                     del_msh_cpu::elem2center::from_polygon_mesh_as_points::<_, _, 2>(
-                        slice!(elem2idx_offset, u32).unwrap(),
-                        slice!(idx2vtx, u32).unwrap(),
-                        slice!(vtx2xyz, f32).unwrap().as_chunks::<2>().0,
+                        slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                        slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                        slice!(vtx2xyz, f32)
+                            .or_value_err("vtx2xyz")?
+                            .as_chunks::<2>()
+                            .0,
                     )
                     .as_flattened(),
                 ),
                 3 => flat.copy_from_slice(
                     del_msh_cpu::elem2center::from_polygon_mesh_as_points::<_, _, 3>(
-                        slice!(elem2idx_offset, u32).unwrap(),
-                        slice!(idx2vtx, u32).unwrap(),
-                        slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                        slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                        slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                        slice!(vtx2xyz, f32)
+                            .or_value_err("vtx2xyz")?
+                            .as_chunks::<3>()
+                            .0,
                     )
                     .as_flattened(),
                 ),
-                _ => panic!("unsupported num_dim: {num_dim}"),
+                _ => return Err(value_err(format!("unsupported num_dim: {num_dim}"))),
             }
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::elem2center::from_polygon_mesh_as_points(
-                stream(stream_ptr),
-                &cuvec(elem2idx_offset),
-                &cuvec(idx2vtx),
+                stream(stream_ptr)?,
+                &cuvec(elem2idx_offset)?,
+                &cuvec(idx2vtx)?,
                 num_dim as usize,
-                &cuvec(vtx2xyz),
-                &cuvec_mut(elem2center),
+                &cuvec(vtx2xyz)?,
+                &cuvec_mut(elem2center)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
         _ => {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "GPU not supported (compile with --features cuda)",
-            ));
+            return Err(unsupported_device(device));
         }
     }
     Ok(())
@@ -167,45 +173,52 @@ fn polyhedron_mesh_bvhnode2aabb_from_bvhnodes(
     let node2aabb = get_tensor(node2aabb)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_node = shape(node2elem_btree, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_node = shape(node2elem_btree, 0).or_value_err("node2elem_btree")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
-    chk2::<f32>(node2aabb, num_node, 6, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk2::<u32>(node2elem_btree, num_node, 3, device).or_value_err("node2elem_btree")?;
+    chk2::<f32>(node2aabb, num_node, 6, device).or_value_err("node2aabb")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh::<u32, f32>(
-                slice_mut!(node2aabb, f32).unwrap().as_chunks_mut::<6>().0,
+                slice_mut!(node2aabb, f32)
+                    .or_value_err("node2aabb")?
+                    .as_chunks_mut::<6>()
+                    .0,
                 0,
-                slice!(node2elem_btree, u32).unwrap().as_chunks::<3>().0,
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                slice!(node2elem_btree, u32)
+                    .or_value_err("node2elem_btree")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::bvhnode2aabb3::update_for_polygon_polyhedron_mesh_with_bvh(
-                stream(stream_ptr),
-                &cuvec_mut(node2aabb),
-                &cuvec(node2elem_btree),
-                &cuvec(elem2idx_offset),
-                &cuvec(idx2vtx),
-                &cuvec(vtx2xyz),
+                stream(stream_ptr)?,
+                &cuvec_mut(node2aabb)?,
+                &cuvec(node2elem_btree)?,
+                &cuvec(elem2idx_offset)?,
+                &cuvec(idx2vtx)?,
+                &cuvec(vtx2xyz)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
         _ => {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "GPU not supported (compile with --features cuda)",
-            ));
+            return Err(unsupported_device(device));
         }
     }
     Ok(())
@@ -235,58 +248,62 @@ fn polyhedron_mesh_search_elem_contain_points(
     let wtx2param = get_tensor(wtx2param)?;
     //
     let device = node2elem_btree.ctx.device_type;
-    let num_node = shape(node2elem_btree, 0).unwrap();
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_wtx = shape(wtx2xyz, 0).unwrap();
+    let num_node = shape(node2elem_btree, 0).or_value_err("node2elem_btree")?;
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_wtx = shape(wtx2xyz, 0).or_value_err("wtx2xyz")?;
     //
-    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
-    chk2::<f32>(node2aabb, num_node, 6, device).unwrap();
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<f32>(wtx2xyz, num_wtx, 3, device).unwrap();
-    chk1::<u32>(wtx2elem, num_wtx, device).unwrap();
-    chk2::<f32>(wtx2param, num_wtx, 3, device).unwrap();
+    chk2::<u32>(node2elem_btree, num_node, 3, device).or_value_err("node2elem_btree")?;
+    chk2::<f32>(node2aabb, num_node, 6, device).or_value_err("node2aabb")?;
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk2::<f32>(wtx2xyz, num_wtx, 3, device).or_value_err("wtx2xyz")?;
+    chk1::<u32>(wtx2elem, num_wtx, device).or_value_err("wtx2elem")?;
+    chk2::<f32>(wtx2param, num_wtx, 3, device).or_value_err("wtx2param")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             let (res_elem, res_param) = del_msh_cpu::polyhedron_mesh::search_elem_contain_points(
-                slice!(node2elem_btree, u32).unwrap(),
-                slice!(node2aabb, f32).unwrap(),
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
-                slice!(wtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                slice!(node2elem_btree, u32).or_value_err("node2elem_btree")?,
+                slice!(node2aabb, f32).or_value_err("node2aabb")?,
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
+                slice!(wtx2xyz, f32)
+                    .or_value_err("wtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
             );
             slice_mut!(wtx2elem, u32)
-                .unwrap()
+                .or_value_err("wtx2elem")?
                 .copy_from_slice(&res_elem);
             slice_mut!(wtx2param, f32)
-                .unwrap()
+                .or_value_err("wtx2param")?
                 .copy_from_slice(&res_param);
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polyhedron_mesh::search_elem_contain_points(
-                stream(stream_ptr),
-                &cuvec(node2elem_btree),
-                &cuvec(node2aabb),
-                &cuvec(elem2idx_offset),
-                &cuvec(idx2vtx),
-                &cuvec(vtx2xyz),
-                &cuvec(wtx2xyz),
-                &cuvec_mut(wtx2elem),
-                &cuvec_mut(wtx2param),
+                stream(stream_ptr)?,
+                &cuvec(node2elem_btree)?,
+                &cuvec(node2aabb)?,
+                &cuvec(elem2idx_offset)?,
+                &cuvec(idx2vtx)?,
+                &cuvec(vtx2xyz)?,
+                &cuvec(wtx2xyz)?,
+                &cuvec_mut(wtx2elem)?,
+                &cuvec_mut(wtx2param)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
         _ => {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "GPU not supported (compile with --features cuda)",
-            ));
+            return Err(unsupported_device(device));
         }
     }
     Ok(())
@@ -307,20 +324,23 @@ fn polyhedron_mesh_subdivide(
     let vtx2xyz = get_tensor(vtx2xyz)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             let (new_elem2idx, new_idx2vtx, new_vtx2xyz) = del_msh_cpu::polyhedron_mesh::subdivide(
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2xyz, f32)
+                    .or_value_err("vtx2xyz")?
+                    .as_chunks::<3>()
+                    .0,
             );
             let num_new_elem = new_elem2idx.len() - 1;
             let num_new_idx = new_idx2vtx.len();
@@ -332,9 +352,7 @@ fn polyhedron_mesh_subdivide(
                 del_dlpack::make_capsule_from_vec(py, vec![num_new_vtx as i64, 3], new_vtx2xyz);
             Ok((cap0, cap1, cap2))
         }
-        _ => {
-            todo!()
-        }
+        _ => Err(unsupported_device(device)),
     }
 }
 
@@ -352,16 +370,16 @@ fn polyhedron_mesh_extract_boundary(
     let idx2vtx = get_tensor(idx2vtx)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let elem2idx_offset = slice!(elem2idx_offset, u32).unwrap();
-            let idx2vtx = slice!(idx2vtx, u32).unwrap();
+            let elem2idx_offset = slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?;
+            let idx2vtx = slice!(idx2vtx, u32).or_value_err("idx2vtx")?;
             let (vtx2kdx_offset, kdx2elem) =
                 del_msh_cpu::vtx2elem::from_polygon_mesh(elem2idx_offset, idx2vtx, num_vtx);
             let (elem2jdx_offset, jdx2elem) = del_msh_cpu::polyhedron_mesh::elem2elem_with_vtx2elem(
@@ -385,9 +403,7 @@ fn polyhedron_mesh_extract_boundary(
             let cap2 = del_dlpack::make_capsule_from_vec(py, vec![num_face as i64], face2elem);
             Ok((cap0, cap1, cap2))
         }
-        _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
-            "only CPU is supported",
-        )),
+        _ => Err(unsupported_device(device)),
     }
 }
 
@@ -414,50 +430,48 @@ fn polyhedron_mesh_interpolate_values_at_points(
     let wtx2value = get_tensor(wtx2value)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2value, 0).unwrap();
-    let num_value_dim = shape(vtx2value, 1).unwrap();
-    let num_wtx = shape(wtx2elem, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2value, 0).or_value_err("vtx2value")?;
+    let num_value_dim = shape(vtx2value, 1).or_value_err("vtx2value")?;
+    let num_wtx = shape(wtx2elem, 0).or_value_err("wtx2elem")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2value, num_vtx, num_value_dim, device).unwrap();
-    chk1::<u32>(wtx2elem, num_wtx, device).unwrap();
-    chk2::<f32>(wtx2param, num_wtx, 3, device).unwrap();
-    chk2::<f32>(wtx2value, num_wtx, num_value_dim, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2value, num_vtx, num_value_dim, device).or_value_err("vtx2value")?;
+    chk1::<u32>(wtx2elem, num_wtx, device).or_value_err("wtx2elem")?;
+    chk2::<f32>(wtx2param, num_wtx, 3, device).or_value_err("wtx2param")?;
+    chk2::<f32>(wtx2value, num_wtx, num_value_dim, device).or_value_err("wtx2value")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::polyhedron_mesh::interpolate_values_at_points(
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2value, f32).unwrap(),
-                slice!(wtx2elem, u32).unwrap(),
-                slice!(wtx2param, f32).unwrap(),
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2value, f32).or_value_err("vtx2value")?,
+                slice!(wtx2elem, u32).or_value_err("wtx2elem")?,
+                slice!(wtx2param, f32).or_value_err("wtx2param")?,
                 num_value_dim as usize,
-                slice_mut!(wtx2value, f32).unwrap(),
+                slice_mut!(wtx2value, f32).or_value_err("wtx2value")?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polyhedron_mesh::interpolate_values_at_points(
-                stream(stream_ptr),
-                &cuvec(elem2idx_offset),
-                &cuvec(idx2vtx),
-                &cuvec(vtx2value),
-                &cuvec(wtx2elem),
-                &cuvec(wtx2param),
+                stream(stream_ptr)?,
+                &cuvec(elem2idx_offset)?,
+                &cuvec(idx2vtx)?,
+                &cuvec(vtx2value)?,
+                &cuvec(wtx2elem)?,
+                &cuvec(wtx2param)?,
                 num_value_dim as usize,
-                &cuvec_mut(wtx2value),
+                &cuvec_mut(wtx2value)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
         _ => {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "GPU not supported (compile with --features cuda)",
-            ));
+            return Err(unsupported_device(device));
         }
     }
     Ok(())

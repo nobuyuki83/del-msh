@@ -1,3 +1,4 @@
+use crate::error::{value_err, OrPyErr};
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, make_capsule_from_vec as capsule, slice,
@@ -27,15 +28,18 @@ pub fn trimesh_subdivide(
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
     let tri2vtx = get_tensor(tri2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
-    let num_tri = shape(tri2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_dim = shape(vtx2xyz, 1).unwrap();
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_dim = shape(vtx2xyz, 1).or_value_err("vtx2xyz")?;
     let device = dlpack::device_type_codes::CPU;
-    chk2::<u32>(tri2vtx, num_tri, 3, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).unwrap();
+    chk2::<u32>(tri2vtx, num_tri, 3, device).or_value_err("tri2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).or_value_err("vtx2xyz")?;
     //
-    let tri2vtx = slice!(tri2vtx, u32).unwrap().as_chunks::<3>().0;
-    let vtx2xyz = slice!(vtx2xyz, f32).unwrap();
+    let tri2vtx = slice!(tri2vtx, u32)
+        .or_value_err("tri2vtx")?
+        .as_chunks::<3>()
+        .0;
+    let vtx2xyz = slice!(vtx2xyz, f32).or_value_err("vtx2xyz")?;
     let (tri2vtx1, vtx2xyz1) = match num_dim {
         2 => {
             let (t, v) = del_msh_cpu::trimesh::subdivide(tri2vtx, vtx2xyz.as_chunks::<2>().0);
@@ -46,7 +50,7 @@ pub fn trimesh_subdivide(
             (t, v.into_flattened())
         }
         _ => {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            return Err(value_err(format!(
                 "vtx2xyz must have 2 or 3 columns, got {num_dim}"
             )))
         }
@@ -67,17 +71,15 @@ pub fn trimesh_tri2distance(
     idx_tri: usize,
     tri2tri: &Bound<'_, PyAny>,
 ) -> PyResult<pyo3::Py<PyAny>> {
-    use pyo3::exceptions::PyValueError;
     let tri2tri = get_tensor(tri2tri)?;
-    let num_tri = shape(tri2tri, 0).map_err(PyValueError::new_err)?;
-    chk2::<u32>(tri2tri, num_tri, 3, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2tri, 0).or_value_err("tri2tri")?;
+    chk2::<u32>(tri2tri, num_tri, 3, dlpack::device_type_codes::CPU).or_value_err("tri2tri")?;
     let tri2tri = slice!(tri2tri, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2tri"))?
+        .or_value_err("tri2tri")?
         .as_chunks::<3>()
         .0;
     if idx_tri >= tri2tri.len() {
-        return Err(PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "idx_tri {idx_tri} is out of range for {} triangles",
             tri2tri.len()
         )));
@@ -87,7 +89,7 @@ pub fn trimesh_tri2distance(
         .iter()
         .any(|&j| j != u32::MAX && j as usize >= tri2tri.len())
     {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "tri2tri has an index that is neither a triangle nor u32::MAX",
         ));
     }
@@ -107,13 +109,11 @@ pub fn trimesh_tri2tri(
     tri2vtx: &Bound<'_, PyAny>,
     num_vtx: usize,
 ) -> PyResult<pyo3::Py<PyAny>> {
-    use pyo3::exceptions::PyValueError;
     let tri2vtx = get_tensor(tri2vtx)?;
-    let num_tri = shape(tri2vtx, 0).map_err(PyValueError::new_err)?;
-    chk2::<u32>(tri2vtx, num_tri, 3, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    chk2::<u32>(tri2vtx, num_tri, 3, dlpack::device_type_codes::CPU).or_value_err("tri2vtx")?;
     let tri2vtx = slice!(tri2vtx, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtx"))?
+        .or_value_err("tri2vtx")?
         .as_chunks::<3>()
         .0;
     if tri2vtx
@@ -121,9 +121,7 @@ pub fn trimesh_tri2tri(
         .iter()
         .any(|&i| i as usize >= num_vtx)
     {
-        return Err(PyValueError::new_err(
-            "tri2vtx has a vertex index >= num_vtx",
-        ));
+        return Err(value_err("tri2vtx has a vertex index >= num_vtx"));
     }
     let (face2idx, idx2node) = del_msh_cpu::elem2elem::face2node_of_polygon_element(3);
     let tri2tri = del_msh_cpu::elem2elem::from_uniform_mesh::<u32, 3, 3>(
@@ -145,17 +143,16 @@ pub fn trimesh_tri2area(
     tri2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
 ) -> PyResult<pyo3::Py<PyAny>> {
-    use pyo3::exceptions::PyValueError;
     let tri2vtx = get_tensor(tri2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
-    let num_tri = shape(tri2vtx, 0).map_err(PyValueError::new_err)?;
-    let num_vtx = shape(vtx2xyz, 0).map_err(PyValueError::new_err)?;
-    let num_dim = shape(vtx2xyz, 1).map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_dim = shape(vtx2xyz, 1).or_value_err("vtx2xyz")?;
     let device = dlpack::device_type_codes::CPU;
-    chk2::<u32>(tri2vtx, num_tri, 3, device).map_err(PyValueError::new_err)?;
-    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).map_err(PyValueError::new_err)?;
+    chk2::<u32>(tri2vtx, num_tri, 3, device).or_value_err("tri2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, num_dim, device).or_value_err("vtx2xyz")?;
     let tri2vtx: Vec<[usize; 3]> = slice!(tri2vtx, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtx"))?
+        .or_value_err("tri2vtx")?
         .as_chunks::<3>()
         .0
         .iter()
@@ -166,16 +163,16 @@ pub fn trimesh_tri2area(
         .iter()
         .any(|&i| i >= num_vtx as usize)
     {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "tri2vtx has a vertex index >= the number of vertices",
         ));
     }
-    let vtx2xyz = slice!(vtx2xyz, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+    let vtx2xyz = slice!(vtx2xyz, f32).or_value_err("vtx2xyz")?;
     let tri2area = match num_dim {
         2 => del_msh_cpu::trimesh2::tri2area(&tri2vtx, vtx2xyz.as_chunks::<2>().0),
         3 => del_msh_cpu::trimesh3::tri2area(&tri2vtx, vtx2xyz.as_chunks::<3>().0),
         _ => {
-            return Err(PyValueError::new_err(format!(
+            return Err(value_err(format!(
                 "vtx2xyz must have 2 or 3 columns, got {num_dim}"
             )))
         }
@@ -193,23 +190,22 @@ pub fn trimesh_unify_two_indices(
     tri2vtxa: &Bound<'_, PyAny>,
     tri2vtxb: &Bound<'_, PyAny>,
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
-    use pyo3::exceptions::PyValueError;
     let tri2vtxa = get_tensor(tri2vtxa)?;
     let tri2vtxb = get_tensor(tri2vtxb)?;
-    let num_tri = shape(tri2vtxa, 0).map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2vtxa, 0).or_value_err("tri2vtxa")?;
     let cpu = dlpack::device_type_codes::CPU;
-    chk2::<u32>(tri2vtxa, num_tri, 3, cpu).map_err(PyValueError::new_err)?;
-    chk2::<u32>(tri2vtxb, num_tri, 3, cpu).map_err(PyValueError::new_err)?;
+    chk2::<u32>(tri2vtxa, num_tri, 3, cpu).or_value_err("tri2vtxa")?;
+    chk2::<u32>(tri2vtxb, num_tri, 3, cpu).or_value_err("tri2vtxb")?;
     let tri2vtxa = slice!(tri2vtxa, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtxa"))?
+        .or_value_err("tri2vtxa")?
         .as_chunks::<3>()
         .0;
     let tri2vtxb = slice!(tri2vtxb, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtxb"))?
+        .or_value_err("tri2vtxb")?
         .as_chunks::<3>()
         .0;
     if tri2vtxa.is_empty() {
-        return Err(PyValueError::new_err("the mesh has no triangle"));
+        return Err(value_err("the mesh has no triangle"));
     }
     let (tri2uni, uni2vtxa, uni2vtxb) =
         del_msh_cpu::unify_index::unify_two_indices_of_triangle_mesh(tri2vtxa, tri2vtxb);
@@ -223,12 +219,10 @@ pub fn trimesh_unify_two_indices(
 
 /// Check `tri2vtx` (num_tri, 3) uint32 on CPU and that its vertex indices are below `num_vtx`.
 fn tri2vtx_slice(tri2vtx: &dlpack::Tensor, num_vtx: usize) -> PyResult<&[[u32; 3]]> {
-    use pyo3::exceptions::PyValueError;
-    let num_tri = shape(tri2vtx, 0).map_err(PyValueError::new_err)?;
-    chk2::<u32>(tri2vtx, num_tri, 3, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    chk2::<u32>(tri2vtx, num_tri, 3, dlpack::device_type_codes::CPU).or_value_err("tri2vtx")?;
     let tri2vtx = slice!(tri2vtx, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtx"))?
+        .or_value_err("tri2vtx")?
         .as_chunks::<3>()
         .0;
     if tri2vtx
@@ -236,7 +230,7 @@ fn tri2vtx_slice(tri2vtx: &dlpack::Tensor, num_vtx: usize) -> PyResult<&[[u32; 3
         .iter()
         .any(|&i| i as usize >= num_vtx)
     {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "tri2vtx has a vertex index >= the number of vertices",
         ));
     }
@@ -253,21 +247,20 @@ pub fn trimesh_unindexing(
     vtx2val: &Bound<'_, PyAny>,
 ) -> PyResult<pyo3::Py<PyAny>> {
     use del_msh_cpu::unindex::unidex_vertex_attribute_for_triangle_mesh as unindex;
-    use pyo3::exceptions::PyValueError;
     let vtx2val = get_tensor(vtx2val)?;
-    let num_vtx = shape(vtx2val, 0).map_err(PyValueError::new_err)?;
-    let num_dim = shape(vtx2val, 1).map_err(PyValueError::new_err)?;
+    let num_vtx = shape(vtx2val, 0).or_value_err("vtx2val")?;
+    let num_dim = shape(vtx2val, 1).or_value_err("vtx2val")?;
     chk2::<f32>(vtx2val, num_vtx, num_dim, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
+        .or_value_err("vtx2val")?;
     let tri2vtx = tri2vtx_slice(get_tensor(tri2vtx)?, num_vtx as usize)?;
-    let vtx2val = slice!(vtx2val, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2val"))?;
+    let vtx2val = slice!(vtx2val, f32).or_value_err("vtx2val")?;
     let tri2node2val = match num_dim {
         1 => unindex(tri2vtx, vtx2val.as_chunks::<1>().0).into_flattened(),
         2 => unindex(tri2vtx, vtx2val.as_chunks::<2>().0).into_flattened(),
         3 => unindex(tri2vtx, vtx2val.as_chunks::<3>().0).into_flattened(),
         4 => unindex(tri2vtx, vtx2val.as_chunks::<4>().0).into_flattened(),
         _ => {
-            return Err(PyValueError::new_err(format!(
+            return Err(value_err(format!(
                 "vtx2val must have 1 to 4 columns, got {num_dim}"
             )))
         }
@@ -317,24 +310,21 @@ pub fn trimesh_tri2circumcenter(
     tri2vtx: &Bound<'_, PyAny>,
     vtx2xyz: &Bound<'_, PyAny>,
 ) -> PyResult<pyo3::Py<PyAny>> {
-    use pyo3::exceptions::PyValueError;
     let tri2vtx = get_tensor(tri2vtx)?;
     let vtx2xyz = get_tensor(vtx2xyz)?;
-    let num_tri = shape(tri2vtx, 0).map_err(PyValueError::new_err)?;
-    let num_vtx = shape(vtx2xyz, 0).map_err(PyValueError::new_err)?;
-    let num_dim = shape(vtx2xyz, 1).map_err(PyValueError::new_err)?;
+    let num_tri = shape(tri2vtx, 0).or_value_err("tri2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_dim = shape(vtx2xyz, 1).or_value_err("vtx2xyz")?;
     let cpu = dlpack::device_type_codes::CPU;
-    chk2::<u32>(tri2vtx, num_tri, 3, cpu).map_err(PyValueError::new_err)?;
-    chk2::<f32>(vtx2xyz, num_vtx, num_dim, cpu).map_err(PyValueError::new_err)?;
+    chk2::<u32>(tri2vtx, num_tri, 3, cpu).or_value_err("tri2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, num_dim, cpu).or_value_err("vtx2xyz")?;
     let tri2vtx = slice!(tri2vtx, u32)
-        .ok_or_else(|| PyValueError::new_err("invalid tri2vtx"))?
+        .or_value_err("tri2vtx")?
         .as_chunks::<3>()
         .0;
-    let vtx2xyz = slice!(vtx2xyz, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+    let vtx2xyz = slice!(vtx2xyz, f32).or_value_err("vtx2xyz")?;
     if tri2vtx.as_flattened().iter().any(|&i| i as i64 >= num_vtx) {
-        return Err(PyValueError::new_err(
-            "tri2vtx has a vertex index >= num_vtx",
-        ));
+        return Err(value_err("tri2vtx has a vertex index >= num_vtx"));
     }
     let tri2cc = match num_dim {
         2 => del_msh_cpu::trimesh2::tri2circumcenter(tri2vtx, vtx2xyz.as_chunks::<2>().0)
@@ -342,7 +332,7 @@ pub fn trimesh_tri2circumcenter(
         3 => del_msh_cpu::trimesh3::tri2circumcenter(tri2vtx, vtx2xyz.as_chunks::<3>().0)
             .into_flattened(),
         _ => {
-            return Err(PyValueError::new_err(format!(
+            return Err(value_err(format!(
                 "vtx2xyz must have 2 or 3 columns, got {num_dim}"
             )))
         }
@@ -361,18 +351,16 @@ pub fn trimesh_sample_uniformly(
     cumsum_tri2area: &Bound<'_, PyAny>,
     smpl2val01: &Bound<'_, PyAny>,
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
-    use pyo3::exceptions::PyValueError;
     let cumsum = get_tensor(cumsum_tri2area)?;
     let smpl2val01 = get_tensor(smpl2val01)?;
     let cpu = dlpack::device_type_codes::CPU;
-    let num_cumsum = shape(cumsum, 0).map_err(PyValueError::new_err)?;
-    let num_sample = shape(smpl2val01, 0).map_err(PyValueError::new_err)?;
-    del_dlpack::check_1d_tensor::<f32>(cumsum, num_cumsum, cpu).map_err(PyValueError::new_err)?;
-    chk2::<f32>(smpl2val01, num_sample, 2, cpu).map_err(PyValueError::new_err)?;
-    let cumsum =
-        slice!(cumsum, f32).ok_or_else(|| PyValueError::new_err("invalid cumsum_tri2area"))?;
+    let num_cumsum = shape(cumsum, 0).or_value_err("cumsum")?;
+    let num_sample = shape(smpl2val01, 0).or_value_err("smpl2val01")?;
+    del_dlpack::check_1d_tensor::<f32>(cumsum, num_cumsum, cpu).or_value_err("cumsum")?;
+    chk2::<f32>(smpl2val01, num_sample, 2, cpu).or_value_err("smpl2val01")?;
+    let cumsum = slice!(cumsum, f32).or_value_err("cumsum")?;
     let smpl2val01 = slice!(smpl2val01, f32)
-        .ok_or_else(|| PyValueError::new_err("invalid smpl2val01"))?
+        .or_value_err("smpl2val01")?
         .as_chunks::<2>()
         .0;
     if cumsum.len() < 2
@@ -380,7 +368,7 @@ pub fn trimesh_sample_uniformly(
         || cumsum.windows(2).any(|w| !w[1].is_finite() || w[1] < w[0])
         || !(cumsum[cumsum.len() - 1] > 0.0 && cumsum[cumsum.len() - 1].is_finite())
     {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "cumsum_tri2area must start at 0, be non-decreasing, and end with a positive area",
         ));
     }
@@ -389,7 +377,7 @@ pub fn trimesh_sample_uniformly(
         .iter()
         .any(|v| !(0.0..=1.0).contains(v))
     {
-        return Err(PyValueError::new_err("smpl2val01 must be in [0, 1]"));
+        return Err(value_err("smpl2val01 must be in [0, 1]"));
     }
     let mut smpl2tri = Vec::<u32>::with_capacity(smpl2val01.len());
     let mut smpl2r01 = Vec::<f32>::with_capacity(smpl2val01.len() * 2);
@@ -418,7 +406,6 @@ pub fn trimesh_extract(
     tri2trinew: &Bound<'_, PyAny>,
     num_tri_new: usize,
 ) -> PyResult<(pyo3::Py<PyAny>, usize, pyo3::Py<PyAny>)> {
-    use pyo3::exceptions::PyValueError;
     let tri2vtx = tri2vtx_slice(get_tensor(tri2vtx)?, num_vtx)?;
     let tri2trinew = get_tensor(tri2trinew)?;
     del_dlpack::check_1d_tensor::<u32>(
@@ -426,21 +413,20 @@ pub fn trimesh_extract(
         tri2vtx.len() as i64,
         dlpack::device_type_codes::CPU,
     )
-    .map_err(PyValueError::new_err)?;
-    let tri2trinew =
-        slice!(tri2trinew, u32).ok_or_else(|| PyValueError::new_err("invalid tri2trinew"))?;
+    .or_value_err("tri2trinew")?;
+    let tri2trinew = slice!(tri2trinew, u32).or_value_err("tri2trinew")?;
     let mut is_used = vec![false; num_tri_new];
     for &j in tri2trinew.iter().filter(|&&j| j != u32::MAX) {
         let j = j as usize;
         if j >= num_tri_new || is_used[j] {
-            return Err(PyValueError::new_err(
+            return Err(value_err(
                 "tri2trinew must use each index in 0..num_tri_new exactly once",
             ));
         }
         is_used[j] = true;
     }
     if is_used.iter().any(|&b| !b) {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "tri2trinew must use each index in 0..num_tri_new exactly once",
         ));
     }

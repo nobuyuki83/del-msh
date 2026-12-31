@@ -1,3 +1,4 @@
+use crate::error::OrPyErr;
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, make_capsule_from_vec as capsule, slice,
@@ -32,28 +33,30 @@ fn io_vtk_write_mix_mesh(
     let prism2vtx = get_tensor(prism2vtx)?;
     let hex2vtx = get_tensor(hex2vtx)?;
     //
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_tet = shape(tet2vtx, 0).unwrap();
-    let num_pyrmd = shape(pyrmd2vtx, 0).unwrap();
-    let num_prism = shape(prism2vtx, 0).unwrap();
-    let num_hex = shape(hex2vtx, 0).unwrap();
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_tet = shape(tet2vtx, 0).or_value_err("tet2vtx")?;
+    let num_pyrmd = shape(pyrmd2vtx, 0).or_value_err("pyrmd2vtx")?;
+    let num_prism = shape(prism2vtx, 0).or_value_err("prism2vtx")?;
+    let num_hex = shape(hex2vtx, 0).or_value_err("hex2vtx")?;
     //
-    chk2::<f32>(vtx2xyz, num_vtx, 3, dlpack::device_type_codes::CPU).unwrap();
-    chk2::<u32>(tet2vtx, num_tet, 4, dlpack::device_type_codes::CPU).unwrap();
-    chk2::<u32>(pyrmd2vtx, num_pyrmd, 5, dlpack::device_type_codes::CPU).unwrap();
-    chk2::<u32>(prism2vtx, num_prism, 6, dlpack::device_type_codes::CPU).unwrap();
-    chk2::<u32>(hex2vtx, num_hex, 8, dlpack::device_type_codes::CPU).unwrap();
+    chk2::<f32>(vtx2xyz, num_vtx, 3, dlpack::device_type_codes::CPU).or_value_err("vtx2xyz")?;
+    chk2::<u32>(tet2vtx, num_tet, 4, dlpack::device_type_codes::CPU).or_value_err("tet2vtx")?;
+    chk2::<u32>(pyrmd2vtx, num_pyrmd, 5, dlpack::device_type_codes::CPU)
+        .or_value_err("pyrmd2vtx")?;
+    chk2::<u32>(prism2vtx, num_prism, 6, dlpack::device_type_codes::CPU)
+        .or_value_err("prism2vtx")?;
+    chk2::<u32>(hex2vtx, num_hex, 8, dlpack::device_type_codes::CPU).or_value_err("hex2vtx")?;
     //
-    let vtx2xyz = slice!(vtx2xyz, f32).unwrap();
-    let tet2vtx = slice!(tet2vtx, u32).unwrap();
-    let pyrmd2vtx = slice!(pyrmd2vtx, u32).unwrap();
-    let prism2vtx = slice!(prism2vtx, u32).unwrap();
-    let hex2vtx = slice!(hex2vtx, u32).unwrap();
+    let vtx2xyz = slice!(vtx2xyz, f32).or_value_err("vtx2xyz")?;
+    let tet2vtx = slice!(tet2vtx, u32).or_value_err("tet2vtx")?;
+    let pyrmd2vtx = slice!(pyrmd2vtx, u32).or_value_err("pyrmd2vtx")?;
+    let prism2vtx = slice!(prism2vtx, u32).or_value_err("prism2vtx")?;
+    let hex2vtx = slice!(hex2vtx, u32).or_value_err("hex2vtx")?;
     //
     let mut file = std::fs::File::create(&path)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
     del_msh_cpu::io_vtk::write_vtk_points(&mut file, "vtx2xyz", vtx2xyz.as_chunks::<3>().0)
-        .unwrap();
+        .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
     del_msh_cpu::io_vtk::write_vtk_cells_mix::<u32>(
         &mut file,
         tet2vtx.as_chunks::<4>().0,
@@ -61,7 +64,7 @@ fn io_vtk_write_mix_mesh(
         prism2vtx.as_chunks::<6>().0,
         hex2vtx.as_chunks::<8>().0,
     )
-    .unwrap();
+    .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
     Ok(())
 }
 
@@ -75,18 +78,25 @@ fn io_vtk_write_points_with_velocity(
     let vtx2xyz = get_tensor(vtx2xyz)?;
     let vtx2velocity = get_tensor(vtx2velocity)?;
     //
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, dlpack::device_type_codes::CPU).unwrap();
-    chk2::<f32>(vtx2velocity, num_vtx, 3, dlpack::device_type_codes::CPU).unwrap();
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, dlpack::device_type_codes::CPU).or_value_err("vtx2xyz")?;
+    chk2::<f32>(vtx2velocity, num_vtx, 3, dlpack::device_type_codes::CPU)
+        .or_value_err("vtx2velocity")?;
     //
     let mut file = std::fs::File::create(&path)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
     del_msh_cpu::io_vtk::write_vtk_points_with_velocity(
         &mut file,
-        slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0,
-        slice!(vtx2velocity, f32).unwrap().as_chunks::<3>().0,
+        slice!(vtx2xyz, f32)
+            .or_value_err("vtx2xyz")?
+            .as_chunks::<3>()
+            .0,
+        slice!(vtx2velocity, f32)
+            .or_value_err("vtx2velocity")?
+            .as_chunks::<3>()
+            .0,
     )
-    .unwrap();
+    .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
     Ok(())
 }
 

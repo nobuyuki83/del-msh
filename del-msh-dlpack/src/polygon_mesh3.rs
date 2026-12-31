@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, OrPyErr};
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -92,24 +93,24 @@ fn find_nearest(
     let wtx2uv = get_tensor(wtx2uv)?;
     //
     let device = elem2idx_offset.ctx.device_type;
-    let num_elem = shape(elem2idx_offset, 0).unwrap() - 1;
-    let num_idx = shape(idx2vtx, 0).unwrap();
-    let num_vtx = shape(vtx2xyz, 0).unwrap();
-    let num_wtx = shape(wtx2xyz, 0).unwrap();
+    let num_elem = shape(elem2idx_offset, 0).or_value_err("elem2idx_offset")? - 1;
+    let num_idx = shape(idx2vtx, 0).or_value_err("idx2vtx")?;
+    let num_vtx = shape(vtx2xyz, 0).or_value_err("vtx2xyz")?;
+    let num_wtx = shape(wtx2xyz, 0).or_value_err("wtx2xyz")?;
     //
-    chk1::<u32>(elem2idx_offset, num_elem + 1, device).unwrap();
-    chk1::<u32>(idx2vtx, num_idx, device).unwrap();
-    chk2::<f32>(vtx2xyz, num_vtx, 3, device).unwrap();
-    chk2::<f32>(wtx2xyz, num_wtx, 3, device).unwrap();
-    chk1::<u32>(wtx2elem, num_wtx, device).unwrap();
-    chk2::<f32>(wtx2uv, num_wtx, 2, device).unwrap();
+    chk1::<u32>(elem2idx_offset, num_elem + 1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, num_idx, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2xyz, num_vtx, 3, device).or_value_err("vtx2xyz")?;
+    chk2::<f32>(wtx2xyz, num_wtx, 3, device).or_value_err("wtx2xyz")?;
+    chk1::<u32>(wtx2elem, num_wtx, device).or_value_err("wtx2elem")?;
+    chk2::<f32>(wtx2uv, num_wtx, 2, device).or_value_err("wtx2uv")?;
     //
     let bvh = if let Some((nodes, boxes)) = bvh {
         let nodes = get_tensor(nodes)?;
         let boxes = get_tensor(boxes)?;
         let num_node = if num_elem == 0 { 0 } else { 2 * num_elem - 1 };
-        chk2::<u32>(nodes, num_node, 3, device).map_err(pyo3::exceptions::PyValueError::new_err)?;
-        chk2::<f32>(boxes, num_node, 6, device).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        chk2::<u32>(nodes, num_node, 3, device).or_value_err("nodes")?;
+        chk2::<f32>(boxes, num_node, 6, device).or_value_err("boxes")?;
         Some((nodes, boxes))
     } else {
         None
@@ -120,18 +121,24 @@ fn find_nearest(
     match device {
         dlpack::device_type_codes::CPU => {
             let to_usize = |v: &[u32]| v.iter().map(|&i| i as usize).collect::<Vec<usize>>();
-            let offsets = to_usize(slice!(elem2idx_offset, u32).unwrap());
-            let indices = to_usize(slice!(idx2vtx, u32).unwrap());
-            let vertices = slice!(vtx2xyz, f32).unwrap().as_chunks::<3>().0;
-            let queries = slice!(wtx2xyz, f32).unwrap().as_chunks::<3>().0;
+            let offsets = to_usize(slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?);
+            let indices = to_usize(slice!(idx2vtx, u32).or_value_err("idx2vtx")?);
+            let vertices = slice!(vtx2xyz, f32)
+                .or_value_err("vtx2xyz")?
+                .as_chunks::<3>()
+                .0;
+            let queries = slice!(wtx2xyz, f32)
+                .or_value_err("wtx2xyz")?
+                .as_chunks::<3>()
+                .0;
             let (elem, uv) = if let Some((nodes, boxes)) = bvh {
                 del_msh_cpu::polygon_mesh3::find_nearest_with_bvh(
                     &offsets,
                     &indices,
                     vertices,
                     queries,
-                    slice!(nodes, u32).unwrap().as_chunks::<3>().0,
-                    slice!(boxes, f32).unwrap().as_chunks::<6>().0,
+                    slice!(nodes, u32).or_value_err("nodes")?.as_chunks::<3>().0,
+                    slice!(boxes, f32).or_value_err("boxes")?.as_chunks::<6>().0,
                 )
             } else {
                 del_msh_cpu::polygon_mesh3::find_nearest_bruteforce(
@@ -139,12 +146,12 @@ fn find_nearest(
                 )
             };
             slice_mut!(wtx2elem, u32)
-                .unwrap()
+                .or_value_err("wtx2elem")?
                 .iter_mut()
                 .zip(elem)
                 .for_each(|(a, b)| *a = if b == usize::MAX { u32::MAX } else { b as u32 });
             slice_mut!(wtx2uv, f32)
-                .unwrap()
+                .or_value_err("wtx2uv")?
                 .as_chunks_mut::<2>()
                 .0
                 .copy_from_slice(&uv);
@@ -155,32 +162,30 @@ fn find_nearest(
             use crate::cuda::{cuvec, cuvec_mut, stream};
             if let Some((nodes, boxes)) = bvh {
                 del_msh_cuda::polygon_mesh3::find_nearest_with_bvh(
-                    stream(stream_ptr),
-                    &cuvec(elem2idx_offset),
-                    &cuvec(idx2vtx),
-                    &cuvec(vtx2xyz),
-                    &cuvec(wtx2xyz),
-                    &cuvec(nodes),
-                    &cuvec(boxes),
-                    &cuvec_mut(wtx2elem),
-                    &cuvec_mut(wtx2uv),
+                    stream(stream_ptr)?,
+                    &cuvec(elem2idx_offset)?,
+                    &cuvec(idx2vtx)?,
+                    &cuvec(vtx2xyz)?,
+                    &cuvec(wtx2xyz)?,
+                    &cuvec(nodes)?,
+                    &cuvec(boxes)?,
+                    &cuvec_mut(wtx2elem)?,
+                    &cuvec_mut(wtx2uv)?,
                 )
             } else {
                 del_msh_cuda::polygon_mesh3::find_nearest_bruteforce(
-                    stream(stream_ptr),
-                    &cuvec(elem2idx_offset),
-                    &cuvec(idx2vtx),
-                    &cuvec(vtx2xyz),
-                    &cuvec(wtx2xyz),
-                    &cuvec_mut(wtx2elem),
-                    &cuvec_mut(wtx2uv),
+                    stream(stream_ptr)?,
+                    &cuvec(elem2idx_offset)?,
+                    &cuvec(idx2vtx)?,
+                    &cuvec(vtx2xyz)?,
+                    &cuvec(wtx2xyz)?,
+                    &cuvec_mut(wtx2elem)?,
+                    &cuvec_mut(wtx2uv)?,
                 )
             }
-            .map_err(pyo3::exceptions::PyRuntimeError::new_err)
+            .or_runtime_err()
         }
-        _ => Err(pyo3::exceptions::PyNotImplementedError::new_err(
-            "GPU not supported (compile with --features cuda)",
-        )),
+        _ => Err(unsupported_device(device)),
     }
 }
 
@@ -197,7 +202,6 @@ fn polygon_mesh3_interpolate_values_at_points(
     wtx2value: &Bound<'_, PyAny>,
     #[allow(unused_variables)] stream_ptr: u64,
 ) -> PyResult<()> {
-    use pyo3::exceptions::PyValueError;
     let elem2idx_offset = get_tensor(elem2idx_offset)?;
     let idx2vtx = get_tensor(idx2vtx)?;
     let vtx2value = get_tensor(vtx2value)?;
@@ -206,14 +210,14 @@ fn polygon_mesh3_interpolate_values_at_points(
     let wtx2value = get_tensor(wtx2value)?;
 
     let device = elem2idx_offset.ctx.device_type;
-    let num_wtx = shape(wtx2elem, 0).map_err(PyValueError::new_err)?;
-    let dim = shape(vtx2value, 1).map_err(PyValueError::new_err)?;
-    chk1::<u32>(elem2idx_offset, -1, device).map_err(PyValueError::new_err)?;
-    chk1::<u32>(idx2vtx, -1, device).map_err(PyValueError::new_err)?;
-    chk2::<f32>(vtx2value, -1, dim, device).map_err(PyValueError::new_err)?;
-    chk1::<u32>(wtx2elem, num_wtx, device).map_err(PyValueError::new_err)?;
-    chk2::<f32>(wtx2uv, num_wtx, 2, device).map_err(PyValueError::new_err)?;
-    chk2::<f32>(wtx2value, num_wtx, dim, device).map_err(PyValueError::new_err)?;
+    let num_wtx = shape(wtx2elem, 0).or_value_err("wtx2elem")?;
+    let dim = shape(vtx2value, 1).or_value_err("vtx2value")?;
+    chk1::<u32>(elem2idx_offset, -1, device).or_value_err("elem2idx_offset")?;
+    chk1::<u32>(idx2vtx, -1, device).or_value_err("idx2vtx")?;
+    chk2::<f32>(vtx2value, -1, dim, device).or_value_err("vtx2value")?;
+    chk1::<u32>(wtx2elem, num_wtx, device).or_value_err("wtx2elem")?;
+    chk2::<f32>(wtx2uv, num_wtx, 2, device).or_value_err("wtx2uv")?;
+    chk2::<f32>(wtx2value, num_wtx, dim, device).or_value_err("wtx2value")?;
     if num_wtx == 0 || dim == 0 {
         return Ok(());
     }
@@ -221,35 +225,34 @@ fn polygon_mesh3_interpolate_values_at_points(
     match device {
         dlpack::device_type_codes::CPU => {
             del_msh_cpu::polygon_mesh3::interpolate_values_at_points(
-                slice!(elem2idx_offset, u32).unwrap(),
-                slice!(idx2vtx, u32).unwrap(),
-                slice!(vtx2value, f32).unwrap(),
-                slice!(wtx2elem, u32).unwrap(),
-                slice!(wtx2uv, f32).unwrap().as_chunks::<2>().0,
+                slice!(elem2idx_offset, u32).or_value_err("elem2idx_offset")?,
+                slice!(idx2vtx, u32).or_value_err("idx2vtx")?,
+                slice!(vtx2value, f32).or_value_err("vtx2value")?,
+                slice!(wtx2elem, u32).or_value_err("wtx2elem")?,
+                slice!(wtx2uv, f32)
+                    .or_value_err("wtx2uv")?
+                    .as_chunks::<2>()
+                    .0,
                 dim as usize,
-                slice_mut!(wtx2value, f32).unwrap(),
+                slice_mut!(wtx2value, f32).or_value_err("wtx2value")?,
             );
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::polygon_mesh3::interpolate_values_at_points(
-                stream(stream_ptr),
-                &cuvec(elem2idx_offset),
-                &cuvec(idx2vtx),
-                &cuvec(vtx2value),
-                &cuvec(wtx2elem),
-                &cuvec(wtx2uv),
+                stream(stream_ptr)?,
+                &cuvec(elem2idx_offset)?,
+                &cuvec(idx2vtx)?,
+                &cuvec(vtx2value)?,
+                &cuvec(wtx2elem)?,
+                &cuvec(wtx2uv)?,
                 dim as usize,
-                &cuvec_mut(wtx2value),
+                &cuvec_mut(wtx2value)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "GPU not supported (compile with --features cuda)",
-            ))
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }

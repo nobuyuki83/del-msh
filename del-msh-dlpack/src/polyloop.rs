@@ -1,9 +1,9 @@
+use crate::error::{value_err, OrPyErr};
 use crate::vtx2xy::{positions_f64, Float64};
 use del_dlpack::{
     check_2d_tensor, dlpack, get_managed_tensor_from_pyany as get_tensor,
     make_capsule_from_vec as capsule, slice,
 };
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
@@ -14,9 +14,8 @@ pub fn add_functions(_py: Python, m: &Bound<PyModule>) -> PyResult<()> {
 }
 
 fn positions_f32(tensor: &dlpack::Tensor) -> PyResult<&[[f32; 2]]> {
-    check_2d_tensor::<f32>(tensor, -1, 2, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
-    let data = slice!(tensor, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xy"))?;
+    check_2d_tensor::<f32>(tensor, -1, 2, dlpack::device_type_codes::CPU).or_value_err("tensor")?;
+    let data = slice!(tensor, f32).or_value_err("tensor")?;
     Ok(data.as_chunks::<2>().0)
 }
 
@@ -41,23 +40,19 @@ fn polyloop2_tesselation2d(
 ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
     let points = positions_f32(get_tensor(vtx2xy)?)?;
     if points.len() < 3 || points.as_flattened().iter().any(|x| !x.is_finite()) {
-        return Err(PyValueError::new_err(
-            "expected at least three finite vertices",
-        ));
+        return Err(value_err("expected at least three finite vertices"));
     }
     if points.first() == points.last() || points.windows(2).any(|w| w[0] == w[1]) {
-        return Err(PyValueError::new_err(
-            "the loop must not contain zero-length edges",
-        ));
+        return Err(value_err("the loop must not contain zero-length edges"));
     }
     if let Some((e0, e1)) = del_msh_cpu::polyloop2::find_intersecting_edges(points) {
-        return Err(PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "the loop must not intersect or touch itself, but the edges {e0} and {e1} do"
         )));
     }
     let points_f64: Vec<[f64; 2]> = points.iter().map(|p| p.map(f64::from)).collect();
     if del_msh_cpu::polyloop2::area(&points_f64) <= 0. {
-        return Err(PyValueError::new_err("the loop must be counterclockwise"));
+        return Err(value_err("the loop must be counterclockwise"));
     }
     // The CPU mesher squares its length threshold. Disable interior refinement
     // for the original Python API's default and near-zero resolutions.
@@ -93,12 +88,12 @@ fn polyloop3_tube_mesh_avoid_intersection(
     let cpu = dlpack::device_type_codes::CPU;
     let is_f64 = del_dlpack::is_equal::<Float64>(&tensor.dtype);
     let vtx2xyz: Vec<[f64; 3]> = if is_f64 {
-        check_2d_tensor::<Float64>(tensor, -1, 3, cpu).map_err(PyValueError::new_err)?;
-        let v = slice!(tensor, f64).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+        check_2d_tensor::<Float64>(tensor, -1, 3, cpu).or_value_err("tensor")?;
+        let v = slice!(tensor, f64).or_value_err("tensor")?;
         v.as_chunks::<3>().0.to_vec()
     } else {
-        check_2d_tensor::<f32>(tensor, -1, 3, cpu).map_err(PyValueError::new_err)?;
-        let v = slice!(tensor, f32).ok_or_else(|| PyValueError::new_err("invalid vtx2xyz"))?;
+        check_2d_tensor::<f32>(tensor, -1, 3, cpu).or_value_err("tensor")?;
+        let v = slice!(tensor, f32).or_value_err("tensor")?;
         v.as_chunks::<3>()
             .0
             .iter()
@@ -106,14 +101,10 @@ fn polyloop3_tube_mesh_avoid_intersection(
             .collect()
     };
     if vtx2xyz.len() < 3 || vtx2xyz.as_flattened().iter().any(|x| !x.is_finite()) {
-        return Err(PyValueError::new_err(
-            "expected at least three finite vertices",
-        ));
+        return Err(value_err("expected at least three finite vertices"));
     }
     if vtx2xyz.first() == vtx2xyz.last() || vtx2xyz.windows(2).any(|w| w[0] == w[1]) {
-        return Err(PyValueError::new_err(
-            "the loop must not contain zero-length edges",
-        ));
+        return Err(value_err("the loop must not contain zero-length edges"));
     }
     let vtx2bin = del_msh_cpu::polyloop3::smooth_frame(&vtx2xyz);
     let (tri2vtx, vtx2xyz1) =

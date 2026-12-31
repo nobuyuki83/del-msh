@@ -1,3 +1,4 @@
+use crate::error::value_err;
 use pyo3::{pyfunction, Bound, PyAny, PyResult, Python};
 
 pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<()> {
@@ -80,7 +81,7 @@ fn to_capsules<Index: Copy + TryInto<u32>>(
         .iter()
         .map(|&i| i.try_into())
         .collect::<Result<Vec<u32>, _>>()
-        .map_err(|_| pyo3::exceptions::PyValueError::new_err("too many vertices for uint32"))?;
+        .map_err(|_| value_err("too many vertices for uint32"))?;
     Ok((
         del_dlpack::make_capsule_from_vec(py, vec![num_tri, 3], tri2vtx),
         del_dlpack::make_capsule_from_vec(py, vec![num_vtx, 3], vtx2xyz.into_flattened()),
@@ -89,7 +90,7 @@ fn to_capsules<Index: Copy + TryInto<u32>>(
 
 fn check_ndiv(name: &str, ndiv: usize, min: usize) -> PyResult<()> {
     if ndiv < min {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "{name} must be at least {min}, got {ndiv}"
         )));
     }

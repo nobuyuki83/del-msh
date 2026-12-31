@@ -3,11 +3,11 @@
 //!
 //! A uniform mesh is stored as `elem2vtx` (num_elem, num_node), uint32 on CPU.
 
+use crate::error::{value_err, OrPyErr};
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, make_capsule_from_vec as capsule, slice,
 };
-use pyo3::exceptions::PyValueError;
 use pyo3::{pyfunction, Bound, Py, PyAny, PyResult, Python};
 
 pub fn add_functions(_py: Python, m: &Bound<pyo3::types::PyModule>) -> PyResult<()> {
@@ -33,22 +33,19 @@ fn elem2elem(
     supported: &[usize],
 ) -> PyResult<Py<PyAny>> {
     let elem2vtx = get_tensor(elem2vtx)?;
-    let num_elem = shape(elem2vtx, 0).map_err(PyValueError::new_err)?;
-    let num_node = shape(elem2vtx, 1).map_err(PyValueError::new_err)?;
+    let num_elem = shape(elem2vtx, 0).or_value_err("elem2vtx")?;
+    let num_node = shape(elem2vtx, 1).or_value_err("elem2vtx")?;
     chk2::<u32>(elem2vtx, num_elem, num_node, dlpack::device_type_codes::CPU)
-        .map_err(PyValueError::new_err)?;
+        .or_value_err("elem2vtx")?;
     let num_node = num_node as usize;
     if !supported.contains(&num_node) {
-        return Err(PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "elements with {num_node} nodes are not supported; supported: {supported:?}"
         )));
     }
-    let elem2vtx =
-        slice!(elem2vtx, u32).ok_or_else(|| PyValueError::new_err("invalid elem2vtx"))?;
+    let elem2vtx = slice!(elem2vtx, u32).or_value_err("elem2vtx")?;
     if elem2vtx.iter().any(|&i| i as usize >= num_vtx) {
-        return Err(PyValueError::new_err(
-            "elem2vtx has a vertex index >= num_vtx",
-        ));
+        return Err(value_err("elem2vtx has a vertex index >= num_vtx"));
     }
     let (face2idx, idx2node) = face2idx_idx2node(num_node);
     use del_msh_cpu::elem2elem::from_uniform_mesh;
@@ -124,23 +121,22 @@ fn uniform_mesh_elem2group(
     elem2elem: &Bound<'_, PyAny>,
 ) -> PyResult<(usize, Py<PyAny>)> {
     let elem2elem = get_tensor(elem2elem)?;
-    let num_elem = shape(elem2elem, 0).map_err(PyValueError::new_err)?;
-    let num_face = shape(elem2elem, 1).map_err(PyValueError::new_err)?;
+    let num_elem = shape(elem2elem, 0).or_value_err("elem2elem")?;
+    let num_face = shape(elem2elem, 1).or_value_err("elem2elem")?;
     chk2::<u32>(
         elem2elem,
         num_elem,
         num_face,
         dlpack::device_type_codes::CPU,
     )
-    .map_err(PyValueError::new_err)?;
-    let elem2elem =
-        slice!(elem2elem, u32).ok_or_else(|| PyValueError::new_err("invalid elem2elem"))?;
+    .or_value_err("elem2elem")?;
+    let elem2elem = slice!(elem2elem, u32).or_value_err("elem2elem")?;
     let num_elem = num_elem as usize;
     if elem2elem
         .iter()
         .any(|&j| j != u32::MAX && j as usize >= num_elem)
     {
-        return Err(PyValueError::new_err(
+        return Err(value_err(
             "elem2elem has an index that is neither an element nor u32::MAX",
         ));
     }
@@ -164,7 +160,7 @@ fn uniform_mesh_elem2group(
         3 => group::<3>(&adj),
         4 => group::<4>(&adj),
         _ => {
-            return Err(PyValueError::new_err(format!(
+            return Err(value_err(format!(
                 "elem2elem must have 2, 3, or 4 columns, got {num_face}"
             )))
         }

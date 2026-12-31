@@ -1,3 +1,4 @@
+use crate::error::{unsupported_device, value_err, OrPyErr};
 use del_dlpack::{
     check_2d_tensor as chk2, dlpack, get_managed_tensor_from_pyany as get_tensor,
     get_shape_tensor as shape, slice, slice_mut,
@@ -29,23 +30,29 @@ pub fn bvhnode2aabb_update_aabb(
     let vtx2xyz1 = get_tensor(vtx2xyz1)?;
     //
     let device = node2aabb.ctx.device_type;
-    let num_vtx0 = shape(vtx2xyz0, 0).unwrap();
-    let num_vtx1 = shape(vtx2xyz1, 0).unwrap();
-    let num_dim = shape(vtx2xyz0, 1).unwrap();
-    let num_node = shape(node2aabb, 0).unwrap();
-    let num_elem = shape(elem2vtx, 0).unwrap();
-    let num_noel = shape(elem2vtx, 1).unwrap();
+    let num_vtx0 = shape(vtx2xyz0, 0).or_value_err("vtx2xyz0")?;
+    let num_vtx1 = shape(vtx2xyz1, 0).or_value_err("vtx2xyz1")?;
+    let num_dim = shape(vtx2xyz0, 1).or_value_err("vtx2xyz0")?;
+    let num_node = shape(node2aabb, 0).or_value_err("node2aabb")?;
+    let num_elem = shape(elem2vtx, 0).or_value_err("elem2vtx")?;
+    let num_noel = shape(elem2vtx, 1).or_value_err("elem2vtx")?;
     //
-    chk2::<f32>(node2aabb, num_node, num_dim * 2, device).unwrap();
-    chk2::<u32>(node2elem_btree, num_node, 3, device).unwrap();
-    chk2::<f32>(vtx2xyz0, num_vtx0, num_dim, device).unwrap();
-    chk2::<f32>(vtx2xyz1, num_vtx1, num_dim, device).unwrap();
-    chk2::<u32>(elem2vtx, num_elem, num_noel, device).unwrap();
+    chk2::<f32>(node2aabb, num_node, num_dim * 2, device).or_value_err("node2aabb")?;
+    chk2::<u32>(node2elem_btree, num_node, 3, device).or_value_err("node2elem_btree")?;
+    chk2::<f32>(vtx2xyz0, num_vtx0, num_dim, device).or_value_err("vtx2xyz0")?;
+    chk2::<f32>(vtx2xyz1, num_vtx1, num_dim, device).or_value_err("vtx2xyz1")?;
+    chk2::<u32>(elem2vtx, num_elem, num_noel, device).or_value_err("elem2vtx")?;
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let vtx2xyz0 = slice!(vtx2xyz0, f32).unwrap().as_chunks::<3>().0;
-            let vtx2xyz1 = slice!(vtx2xyz1, f32).unwrap().as_chunks::<3>().0;
+            let vtx2xyz0 = slice!(vtx2xyz0, f32)
+                .or_value_err("vtx2xyz0")?
+                .as_chunks::<3>()
+                .0;
+            let vtx2xyz1 = slice!(vtx2xyz1, f32)
+                .or_value_err("vtx2xyz1")?
+                .as_chunks::<3>()
+                .0;
             let vtx2xyz1 = if vtx2xyz0.len() == vtx2xyz1.len() {
                 Some(vtx2xyz1)
             } else {
@@ -54,16 +61,27 @@ pub fn bvhnode2aabb_update_aabb(
             match (num_dim, num_noel) {
                 (3, 3) => {
                     del_msh_cpu::bvhnode2aabb3::update_for_uniform_mesh_with_bvh::<u32, f32, 3>(
-                        slice_mut!(node2aabb, f32).unwrap().as_chunks_mut::<6>().0,
+                        slice_mut!(node2aabb, f32)
+                            .or_value_err("node2aabb")?
+                            .as_chunks_mut::<6>()
+                            .0,
                         i_node,
-                        slice!(node2elem_btree, u32).unwrap().as_chunks::<3>().0,
-                        slice!(elem2vtx, u32).unwrap().as_chunks::<3>().0,
+                        slice!(node2elem_btree, u32)
+                            .or_value_err("node2elem_btree")?
+                            .as_chunks::<3>()
+                            .0,
+                        slice!(elem2vtx, u32)
+                            .or_value_err("elem2vtx")?
+                            .as_chunks::<3>()
+                            .0,
                         vtx2xyz0,
                         vtx2xyz1,
                     );
                 }
                 _ => {
-                    todo!()
+                    return Err(value_err(format!(
+                        "unsupported pair of num_dim {num_dim} and num_noel {num_noel}"
+                    )))
                 }
             }
         }
@@ -71,17 +89,15 @@ pub fn bvhnode2aabb_update_aabb(
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, cuvec_mut, stream};
             del_msh_cuda::bvhnode2aabb3::update_for_trimesh_with_bvh(
-                stream(stream_ptr),
-                &cuvec_mut(node2aabb),
-                &cuvec(node2elem_btree),
-                &cuvec(elem2vtx),
-                &cuvec(vtx2xyz0),
+                stream(stream_ptr)?,
+                &cuvec_mut(node2aabb)?,
+                &cuvec(node2elem_btree)?,
+                &cuvec(elem2vtx)?,
+                &cuvec(vtx2xyz0)?,
             )
-            .unwrap();
+            .or_runtime_err()?;
         }
-        _ => {
-            todo!()
-        }
+        _ => return Err(unsupported_device(device)),
     }
     Ok(())
 }

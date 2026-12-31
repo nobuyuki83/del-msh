@@ -1,3 +1,4 @@
+use crate::error::{value_err, OrPyErr};
 use del_dlpack::{
     check_1d_tensor as chk1, check_2d_tensor as chk2, dlpack,
     get_managed_tensor_from_pyany as get_tensor, get_shape_tensor as shape, slice, slice_mut,
@@ -36,25 +37,25 @@ pub fn sparse_square_mult_vec(
     let y_vec = get_tensor(y_vec)?;
     //
     let device = dlpack::device_type_codes::CPU;
-    let num_blk = shape(row2idx, 0).unwrap() - 1;
-    let num_idx = shape(idx2col, 0).unwrap();
+    let num_blk = shape(row2idx, 0).or_value_err("row2idx")? - 1;
+    let num_idx = shape(idx2col, 0).or_value_err("idx2col")?;
     let num_dim = if x_vec.ndim == 1 {
         1
     } else {
-        shape(x_vec, 1).unwrap()
+        shape(x_vec, 1).or_value_err("x_vec")?
     };
     let blk_size = if idx2val.ndim == 1 {
         1
     } else {
-        shape(idx2val, 1).unwrap()
+        shape(idx2val, 1).or_value_err("idx2val")?
     };
     if !(1..=3).contains(&num_dim) {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "vector dimension must be 1, 2 or 3, got {num_dim}"
         )));
     }
     if blk_size != 1 && blk_size != num_dim * num_dim {
-        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+        return Err(value_err(format!(
             "block size {blk_size} does not match vector dimension {num_dim} (expected 1 or {})",
             num_dim * num_dim
         )));
@@ -65,10 +66,10 @@ pub fn sparse_square_mult_vec(
         } else {
             chk2::<f32>(t, d0, d1, device)
         };
-        res.map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("{name}: {e:?}")))
+        res.or_value_err(name)
     };
-    chk1::<u32>(row2idx, num_blk + 1, device).unwrap();
-    chk1::<u32>(idx2col, num_idx, device).unwrap();
+    chk1::<u32>(row2idx, num_blk + 1, device).or_value_err("row2idx")?;
+    chk1::<u32>(idx2col, num_idx, device).or_value_err("idx2col")?;
     chk_f32(idx2val, num_idx, blk_size, "idx2val")?;
     chk_f32(row2val, num_blk, blk_size, "row2val")?;
     chk_f32(x_vec, num_blk, num_dim, "x_vec")?;
@@ -76,12 +77,12 @@ pub fn sparse_square_mult_vec(
     //
     use del_msh_cpu::linear_solver::sparse_square::MatrixRef;
     let num_blk = num_blk as usize;
-    let row2idx = slice!(row2idx, u32).unwrap();
-    let idx2col = slice!(idx2col, u32).unwrap();
-    let idx2val = slice!(idx2val, f32).unwrap();
-    let row2val = slice!(row2val, f32).unwrap();
-    let x = slice!(x_vec, f32).unwrap();
-    let y = slice_mut!(y_vec, f32).unwrap();
+    let row2idx = slice!(row2idx, u32).or_value_err("row2idx")?;
+    let idx2col = slice!(idx2col, u32).or_value_err("idx2col")?;
+    let idx2val = slice!(idx2val, f32).or_value_err("idx2val")?;
+    let row2val = slice!(row2val, f32).or_value_err("row2val")?;
+    let x = slice!(x_vec, f32).or_value_err("x_vec")?;
+    let y = slice_mut!(y_vec, f32).or_value_err("y_vec")?;
     if blk_size == 1 {
         let mat = MatrixRef::<f32, 1, u32> {
             num_blk,
