@@ -96,6 +96,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | | tetrahedral mesh from a signed distance field | `isosurface_stuffing` |
 | | 2D triangle meshing, Voronoi diagram, convex hull | `trimesh2_meshing`, `voronoi2`, `convexhull2` |
 | | 3D convex hull | `convexhull3` |
+| | 3D triangle mesh re-meshing (simplification with quadric error, edge collapse, Delaunay flip, vertex insertion) | `trimesh3_meshing`, `trimesh_topology` |
 | Topology | adjacency of vertices, edges and elements | `vtx2vtx`, `vtx2elem`, `edge2vtx`, `elem2elem` |
 | | vertex coloring for the parallel Gauss-Seidel method | `vtx2color` |
 | | connected components, Loop subdivision | `elem2group`, `trimesh3_subdiv_loop` |

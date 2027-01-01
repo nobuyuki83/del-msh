@@ -100,6 +100,7 @@ pub mod rigid3;
 pub mod trimesh;
 pub mod trimesh2_fem_solid_linear;
 pub mod trimesh2_meshing;
+pub mod trimesh3_meshing;
 pub mod trimesh_topology;
 
 pub mod uniform_mesh;

@@ -495,3 +495,198 @@ pub fn trihinge2vtx(tri2vtx: &[[usize; 3]], num_vtx: usize) -> Vec<[usize; 4]> {
         })
         .collect()
 }
+
+/// Make the arrays for the dynamic change of the topology
+///
+/// # Return
+/// `(tri2tri, vtx2tri)`
+/// * `tri2tri` - index of adjacent triangle for each triangle edge (`usize::MAX` on the boundary)
+/// * `vtx2tri` - index of one of the triangles around each vertex (`usize::MAX` if unreferenced)
+pub fn tri2tri_and_vtx2tri(
+    tri2vtx: &[[usize; 3]],
+    num_vtx: usize,
+) -> (Vec<[usize; 3]>, Vec<usize>) {
+    let tri2tri: Vec<[usize; 3]> = crate::elem2elem::from_uniform_mesh(
+        tri2vtx,
+        &del_geo_core::tri::FACE2IDX,
+        &del_geo_core::tri::IDX2NODE,
+        num_vtx,
+    );
+    let mut vtx2tri = vec![usize::MAX; num_vtx];
+    for (i_tri, node2vtx) in tri2vtx.iter().enumerate() {
+        for &i_vtx in node2vtx {
+            vtx2tri[i_vtx] = i_tri;
+        }
+    }
+    (tri2tri, vtx2tri)
+}
+
+/// Panic if `tri2vtx`, `tri2tri` and `vtx2tri` are not consistent with each other
+pub fn assert_consistency(tri2vtx: &[[usize; 3]], tri2tri: &[[usize; 3]], vtx2tri: &[usize]) {
+    assert_eq!(tri2vtx.len(), tri2tri.len());
+    for (i_tri, (tv, ts)) in tri2vtx.iter().zip(tri2tri).enumerate() {
+        assert!(tv.iter().all(|&i_vtx| i_vtx < vtx2tri.len()));
+        for i_edge in 0..3 {
+            let (i1, i2) = ((i_edge + 1) % 3, (i_edge + 2) % 3);
+            assert_ne!(tv[i1], tv[i2]);
+            let j_tri = ts[i_edge];
+            if j_tri == usize::MAX {
+                continue;
+            }
+            assert!(j_tri < tri2vtx.len());
+            assert_ne!(j_tri, ts[i1]);
+            // this also checks the vertices of the edge are shared in the opposite order
+            let j_edge = find_adjacent_edge_index(tv, ts, i_edge, tri2vtx);
+            assert_eq!(tri2tri[j_tri][j_edge], i_tri);
+        }
+    }
+    for (i_vtx, &i_tri) in vtx2tri.iter().enumerate() {
+        assert!(i_tri == usize::MAX || tri2vtx[i_tri].contains(&i_vtx));
+    }
+}
+
+/// Delete a triangle that is already disconnected from its neighbors.
+/// The last triangle is moved to the index of the deleted triangle.
+fn delete_isolated_tri(
+    i_tri_to: usize,
+    tri2vtx: &mut Vec<[usize; 3]>,
+    tri2tri: &mut Vec<[usize; 3]>,
+    vtx2tri: &mut [usize],
+) {
+    assert_eq!(tri2tri[i_tri_to], [usize::MAX; 3]);
+    let i_tri_from = tri2vtx.len() - 1;
+    tri2vtx.swap_remove(i_tri_to);
+    tri2tri.swap_remove(i_tri_to);
+    if i_tri_to == i_tri_from {
+        return;
+    }
+    let (tv, ts) = (tri2vtx[i_tri_to], tri2tri[i_tri_to]);
+    for i_edge in 0..3 {
+        if ts[i_edge] == usize::MAX {
+            continue;
+        }
+        let j_edge = find_adjacent_edge_index(&tv, &ts, i_edge, tri2vtx);
+        assert_eq!(tri2tri[ts[i_edge]][j_edge], i_tri_from);
+        tri2tri[ts[i_edge]][j_edge] = i_tri_to;
+    }
+    for i_vtx in tv {
+        vtx2tri[i_vtx] = i_tri_to;
+    }
+}
+
+/// Collapse an edge, and delete the two triangles sharing it.
+///
+/// The edge `i_edge` of the triangle `i_tri` is opposite to its `i_edge`-th node.
+/// The vertex `tri2vtx[i_tri][(i_edge + 2) % 3]` is merged into `tri2vtx[i_tri][(i_edge + 1) % 3]`.
+/// The merged vertex remains in `vtx2tri` as an unreferenced vertex (`usize::MAX`).
+/// The last triangles are moved to the indices of the deleted triangles.
+///
+/// This is a port of `CollapseEdge_MeshDTri` in delfem2.
+///
+/// # Return
+/// `false` if the edge is not collapsed, where the mesh is unchanged. This happens if
+/// * one of the vertices of the edge is on the boundary,
+/// * one of the vertices opposite to the edge has only three triangles around it, or
+/// * the mesh becomes non-manifold, i.e., the vertices of the edge share a neighboring vertex that
+///   is not opposite to the edge.
+pub fn collapse_edge(
+    i_tri: usize,
+    i_edge: usize,
+    tri2vtx: &mut Vec<[usize; 3]>,
+    tri2tri: &mut Vec<[usize; 3]>,
+    vtx2tri: &mut [usize],
+) -> bool {
+    assert_eq!(tri2vtx.len(), tri2tri.len());
+    assert!(i_tri < tri2vtx.len() && i_edge < 3);
+    // triangle `a` and `b` are deleted. `c`, `d` are adjacent to `a`, and `e`, `f` to `b`.
+    let it_a = i_tri;
+    let it_b = tri2tri[it_a][i_edge];
+    if it_b == usize::MAX {
+        return false;
+    }
+    let (a0, a1, a2) = (i_edge, (i_edge + 1) % 3, (i_edge + 2) % 3);
+    let b0 = find_adjacent_edge_index(&tri2vtx[it_a], &tri2tri[it_a], a0, tri2vtx);
+    let (b1, b2) = ((b0 + 1) % 3, (b0 + 2) % 3);
+    assert_eq!(tri2tri[it_b][b0], it_a);
+    let (it_c, it_d) = (tri2tri[it_a][a1], tri2tri[it_a][a2]);
+    let (it_e, it_f) = (tri2tri[it_b][b1], tri2tri[it_b][b2]);
+    if [it_c, it_d, it_e, it_f].contains(&usize::MAX) {
+        return false;
+    }
+    let c0 = find_adjacent_edge_index(&tri2vtx[it_a], &tri2tri[it_a], a1, tri2vtx);
+    let d0 = find_adjacent_edge_index(&tri2vtx[it_a], &tri2tri[it_a], a2, tri2vtx);
+    let e0 = find_adjacent_edge_index(&tri2vtx[it_b], &tri2tri[it_b], b1, tri2vtx);
+    let f0 = find_adjacent_edge_index(&tri2vtx[it_b], &tri2tri[it_b], b2, tri2vtx);
+
+    // only three triangles around the vertex opposite to the edge
+    if tri2tri[it_c][(c0 + 2) % 3] == it_d || tri2tri[it_e][(e0 + 2) % 3] == it_f {
+        return false;
+    }
+    if it_c == it_f && it_d == it_e {
+        return false;
+    }
+
+    let i_vtx_w = tri2vtx[it_a][a0];
+    let i_vtx_x = tri2vtx[it_a][a1]; // vertex to remain
+    let i_vtx_y = tri2vtx[it_b][b0];
+    let i_vtx_z = tri2vtx[it_b][b1]; // vertex to be deleted
+    assert_eq!(tri2vtx[it_a][a2], i_vtx_z);
+    assert_eq!(tri2vtx[it_b][b2], i_vtx_x);
+
+    // triangles around a vertex in the counter-clockwise order, in `[(it0, in0), .., it1]`.
+    // `None` if the vertex is on the boundary
+    let fan = |it0: usize, in0: usize, it1: usize| -> Option<Vec<(usize, usize)>> {
+        let (mut it, mut inode) = (it0, in0);
+        let mut fan = vec![(it, inode)];
+        while it != it1 {
+            if !move_ccw(&mut it, &mut inode, usize::MAX, tri2vtx, tri2tri) {
+                return None;
+            }
+            fan.push((it, inode));
+        }
+        Some(fan)
+    };
+    let Some(fan_z) = fan(it_f, (f0 + 1) % 3, it_c) else {
+        return false;
+    };
+    let Some(fan_x) = fan(it_d, (d0 + 1) % 3, it_e) else {
+        return false;
+    };
+    {
+        // neighboring vertices except for the ones opposite to the edge
+        let ring = |fan: &[(usize, usize)]| -> std::collections::HashSet<usize> {
+            fan[..fan.len() - 1]
+                .iter()
+                .map(|&(it, inode)| tri2vtx[it][(inode + 2) % 3])
+                .collect()
+        };
+        if !ring(&fan_z).is_disjoint(&ring(&fan_x)) {
+            return false;
+        }
+    }
+
+    // ---------------------------------
+    // change from here
+
+    vtx2tri[i_vtx_w] = it_c;
+    vtx2tri[i_vtx_y] = it_e;
+    vtx2tri[i_vtx_x] = it_d;
+    vtx2tri[i_vtx_z] = usize::MAX;
+
+    tri2tri[it_c][c0] = it_d;
+    tri2tri[it_d][d0] = it_c;
+    tri2tri[it_e][e0] = it_f;
+    tri2tri[it_f][f0] = it_e;
+
+    for (it, inode) in fan_z {
+        assert_eq!(tri2vtx[it][inode], i_vtx_z);
+        tri2vtx[it][inode] = i_vtx_x;
+    }
+
+    tri2tri[it_a] = [usize::MAX; 3];
+    tri2tri[it_b] = [usize::MAX; 3];
+    // delete from the larger index, because the last triangle is moved
+    delete_isolated_tri(it_a.max(it_b), tri2vtx, tri2tri, vtx2tri);
+    delete_isolated_tri(it_a.min(it_b), tri2vtx, tri2tri, vtx2tri);
+    true
+}

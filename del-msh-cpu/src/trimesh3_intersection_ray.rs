@@ -3,6 +3,30 @@
 use crate::trimesh::PointOnTriMesh;
 use num_traits::{AsPrimitive, PrimInt};
 
+/// Find all the intersections between a ray and a triangle mesh by testing all the triangles
+///
+/// For a mesh with BVH, use [`crate::trimesh3_intersection_ray::intersections_ray`].
+///
+/// # Return
+/// list of `(t, i_tri)` in the order of triangles, where the position is `ray_org + t * ray_dir`
+pub fn intersections_ray_bruteforce<T>(
+    ray_org: &[T; 3],
+    ray_dir: &[T; 3],
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[T; 3]],
+) -> Vec<(T, usize)>
+where
+    T: num_traits::Float,
+{
+    (0..tri2vtx.len())
+        .filter_map(|i_tri| {
+            crate::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri)
+                .intersection_against_ray(ray_org, ray_dir)
+                .map(|(t, _)| (t, i_tri))
+        })
+        .collect()
+}
+
 pub fn first_intersection_ray_bruteforce<Index, Real>(
     ray_org: &[Real; 3],
     ray_dir: &[Real; 3],
@@ -37,6 +61,32 @@ where
     ];
      */
     Some(hit_pos[0])
+}
+
+/// Find the intersection between a ray and a triangle mesh that is the closest to `target`
+///
+/// # Return
+/// `(t, i_tri)` where the position is `ray_org + t * ray_dir`
+pub fn intersection_ray_closest_to_point<T>(
+    ray_org: &[T; 3],
+    ray_dir: &[T; 3],
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[T; 3]],
+    target: &[T; 3],
+) -> Option<(T, usize)>
+where
+    T: num_traits::Float,
+{
+    use del_geo_core::vec3::Vec3;
+    let squared_distance =
+        |t: T| -> T { ray_org.add(&ray_dir.scale(t)).sub(target).squared_norm() };
+    intersections_ray_bruteforce(ray_org, ray_dir, tri2vtx, vtx2xyz)
+        .into_iter()
+        .min_by(|a, b| {
+            squared_distance(a.0)
+                .partial_cmp(&squared_distance(b.0))
+                .unwrap()
+        })
 }
 
 pub struct TriMesh3WithBvhRef<'a, Index> {
@@ -87,6 +137,55 @@ pub fn intersections_ray<Index>(
         trimesh3,
         trimesh3.node2tri_btree[i_node][2].as_(),
     );
+}
+
+/// Find a triangle intersecting a line by walking on the mesh from `i_tri_start`
+///
+/// This is fast if `i_tri_start` is near the intersection (e.g., the triangle picked in the
+/// previous frame). The line is infinite in both directions, and the intersection is not
+/// necessarily the nearest to `line_org`.
+///
+/// # Return
+/// `(i_tri, position, barycentric coordinates)`.
+/// `None` if the walk reaches the boundary or does not arrive after 50 triangles
+pub fn pick_triangle_by_walking<T>(
+    line_org: &[T; 3],
+    line_dir: &[T; 3],
+    i_tri_start: usize,
+    tri2vtx: &[[usize; 3]],
+    tri2tri: &[[usize; 3]],
+    vtx2xyz: &[[T; 3]],
+) -> Option<(usize, [T; 3], [T; 3])>
+where
+    T: num_traits::Float,
+{
+    let mut i_tri = i_tri_start;
+    for _ in 0..50 {
+        if i_tri == usize::MAX {
+            return None;
+        }
+        let [i0, i1, i2] = tri2vtx[i_tri];
+        let (pos, r) = del_geo_core::tri3::intersection_plane_of_tri3_against_line(
+            &vtx2xyz[i0],
+            &vtx2xyz[i1],
+            &vtx2xyz[i2],
+            line_org,
+            line_dir,
+        );
+        if r.iter().all(|&r| r > T::zero()) {
+            return Some((i_tri, pos, r));
+        }
+        // go across the edge opposite to the node with the smallest coordinate
+        let i_edge = if r[0] < r[1] && r[0] < r[2] {
+            0
+        } else if r[1] < r[0] && r[1] < r[2] {
+            1
+        } else {
+            2
+        };
+        i_tri = tri2tri[i_tri][i_edge];
+    }
+    None
 }
 
 pub fn intersections_line<Index>(
