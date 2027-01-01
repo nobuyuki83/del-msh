@@ -70,15 +70,21 @@ pub fn from_vtx2vtx(
                     b.arg_dptr(is_failed.dptr);
                 },
             )?;
-            launch(stream, MODULE, "vtx2color_pbd_resolve_conflict", num_vtx, |b| {
-                b.arg_u32(num_vtx as u32);
-                b.arg_dptr(vtx2idx_offset.dptr);
-                b.arg_dptr(idx2vtx.dptr);
-                b.arg_u32(i_round);
-                b.arg_dptr(vtx2tentative.dptr);
-                b.arg_dptr(vtx2color.dptr);
-                b.arg_dptr(last_round.dptr);
-            })?;
+            launch(
+                stream,
+                MODULE,
+                "vtx2color_pbd_resolve_conflict",
+                num_vtx,
+                |b| {
+                    b.arg_u32(num_vtx as u32);
+                    b.arg_dptr(vtx2idx_offset.dptr);
+                    b.arg_dptr(idx2vtx.dptr);
+                    b.arg_u32(i_round);
+                    b.arg_dptr(vtx2tentative.dptr);
+                    b.arg_dptr(vtx2color.dptr);
+                    b.arg_dptr(last_round.dptr);
+                },
+            )?;
         }
         num_round += NUM_ROUND_PER_CHECK;
         let status = status.copy_to_host()?;
