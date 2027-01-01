@@ -78,6 +78,22 @@ fn vtx2vtx_graph_screened_poisson(
             )
             .or_runtime_err()?;
         }
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        dlpack::device_type_codes::METAL => {
+            use crate::metal::{mtlvec, mtlvec_mut, queue};
+            del_msh_metal::vtx2vtx::graph_screened_poisson(
+                queue()?,
+                &mtlvec(vtx2idx_offset)?,
+                &mtlvec(idx2vtx)?,
+                lambda,
+                num_dim as usize,
+                &mtlvec_mut(vtx2lhs)?,
+                &mtlvec(vtx2rhs)?,
+                num_iter,
+                &mtlvec_mut(vtx2lhstmp)?,
+            )
+            .or_runtime_err()?;
+        }
         _ => return Err(unsupported_device(device_type)),
     }
     Ok(())
@@ -137,6 +153,21 @@ fn vtx2vtx_laplacian_smoothing(
             )
             .or_runtime_err()?;
         }
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        dlpack::device_type_codes::METAL => {
+            use crate::metal::{mtlvec, mtlvec_mut, queue};
+            del_msh_metal::vtx2vtx::laplacian_smoothing(
+                queue()?,
+                &mtlvec(vtx2idx_offset)?,
+                &mtlvec(idx2vtx)?,
+                lambda,
+                num_vdim as usize,
+                &mtlvec_mut(vtx2val)?,
+                &mtlvec_mut(vtx2ave)?,
+                num_iter,
+            )
+            .or_runtime_err()?;
+        }
         _ => return Err(unsupported_device(device_type)),
     }
     Ok(())
@@ -190,6 +221,19 @@ fn vtx2vtx_multiply_graph_laplacian(
                 num_vdim as usize,
                 &cuvec(vtx2rhs)?,
                 &cuvec_mut(vtx2lhs)?,
+            )
+            .or_runtime_err()?;
+        }
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        dlpack::device_type_codes::METAL => {
+            use crate::metal::{mtlvec, mtlvec_mut, queue};
+            del_msh_metal::vtx2vtx::multiply_graph_laplacian(
+                queue()?,
+                &mtlvec(vtx2idx)?,
+                &mtlvec(idx2vtx)?,
+                num_vdim as usize,
+                &mtlvec(vtx2rhs)?,
+                &mtlvec_mut(vtx2lhs)?,
             )
             .or_runtime_err()?;
         }

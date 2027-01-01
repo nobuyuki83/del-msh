@@ -13,6 +13,7 @@ cuda = [
     "del-msh-cuda?/cuda",
     "del-dlpack/cuda"
 ]
+metal = ["dep:del-msh-metal"] # no effect except on macOS
 
 [dependencies]
 pyo3 = { version = "0.28.3", features = ["extension-module"] }
@@ -29,3 +30,6 @@ del-msh-cuda = { path="../del-msh-cuda", optional = true }
 
 # for push (optional)
 del-dlpack = {git="https://github.com/nobuyuki83/del-dlpack"}
+
+[target.'cfg(target_os = "macos")'.dependencies]
+del-msh-metal = { workspace = true, optional = true }

@@ -13,6 +13,16 @@ def to_dlpack_safe(t: torch.Tensor, stream_ptr: int):
         return t.__dlpack__(stream=stream_ptr)
     elif dev == "cpu":
         return t.__dlpack__()
+    elif dev == "mps":
+        if torch.__version__ < (2, 10):
+            # the offset of a view is not exported correctly in the older versions
+            raise RuntimeError(
+                f"PyTorch 2.10 or later is required for MPS: {torch.__version__}"
+            )
+        # The kernels run in a command queue different from that of PyTorch.
+        # Wait until PyTorch finishes writing the tensor.
+        torch.mps.synchronize()
+        return t.__dlpack__()
     else:
         raise RuntimeError(f"Unsupported device for DLPack export: {t.device}")
 

@@ -11,6 +11,7 @@ from del_msh_dlpack import del_msh_dlpack as rust
 
 PATH_REPO = pathlib.Path(__file__).parents[2]
 DEVICE_CUDA = 2
+DEVICE_OPENCL = 4  # not supported in any build
 DEVICE_METAL = 8
 
 
@@ -87,8 +88,8 @@ def test_different_device():
 
 
 def test_unsupported_device():
-    with pytest.raises(NotImplementedError, match="METAL") as exc_info:
-        _smooth(_args(), DEVICE_METAL)
+    with pytest.raises(NotImplementedError, match="OPENCL") as exc_info:
+        _smooth(_args(), DEVICE_OPENCL)
     file, line = _source_line(exc_info)
     assert file == "vtx2vtx.rs"
     assert "unsupported_device" in line
@@ -102,8 +103,8 @@ def test_unsupported_device_edge2elem():
         np.array([1, 2, 0], np.uint32),  # idx2vtx
         np.zeros((3, 2), np.uint32),  # edge2tri
     ]
-    caps = [_capsule(a, DEVICE_METAL) for a in arrays]
-    with pytest.raises(NotImplementedError, match="METAL"):
+    caps = [_capsule(a, DEVICE_OPENCL) for a in arrays]
+    with pytest.raises(NotImplementedError, match="OPENCL"):
         rust.edge2elem_from_edge2vtx_of_tri2vtx_with_vtx2vtx(*caps, 0)
 
 
@@ -113,3 +114,9 @@ def test_unsupported_device_edge2elem():
 def test_cuda_without_feature():
     with pytest.raises(NotImplementedError, match="compile with --features cuda"):
         _smooth(_args(), DEVICE_CUDA)
+
+
+@pytest.mark.skipif(rust.is_metal_supported(), reason="built with Metal")
+def test_metal_without_feature():
+    with pytest.raises(NotImplementedError, match="compile with --features metal"):
+        _smooth(_args(), DEVICE_METAL)

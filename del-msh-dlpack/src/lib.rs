@@ -22,6 +22,8 @@ mod io_off;
 mod io_vtk;
 mod io_wavefront_obj;
 mod kdtree;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+mod metal;
 mod mix_mesh;
 mod mortons;
 mod nbody;
@@ -50,6 +52,7 @@ mod vtx2xy;
 fn del_msh_dlpack_(_py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(get_cuda_driver_version, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(get_ptx_compiler_version, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(is_metal_supported, m)?)?;
     trimesh::add_functions(_py, m)?;
     sparse_solver::add_functions(_py, m)?;
     trimesh3::add_functions(_py, m)?;
@@ -115,4 +118,10 @@ pub fn get_ptx_compiler_version() -> PyResult<(i32, i32, i32)> {
     }
     #[allow(unreachable_code)]
     Ok((-1, -1, -1))
+}
+
+/// Whether this package is built with Metal
+#[pyo3::pyfunction]
+pub fn is_metal_supported() -> bool {
+    cfg!(all(feature = "metal", target_os = "macos"))
 }

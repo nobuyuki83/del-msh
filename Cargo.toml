@@ -2,6 +2,7 @@
 members = [
     "del-msh-dlpack",
     "del-msh-cpu",
+    "del-msh-metal",
 ]
 exclude = [
     "del-msh-cuda"
@@ -31,6 +32,7 @@ itertools = "0.15.0"
 # internal
 del-msh-cpu = {path= "del-msh-cpu" }
 del-msh-cuda = {path= "del-msh-cuda" }
+del-msh-metal = {path= "del-msh-metal" }
 
 # for development
 # del-geo-core = { path = "../del-geo/del-geo-core" }

@@ -8,10 +8,10 @@
 
 ### Matching names across crates
 
-Keep the source file names and the function names in `del-msh-cpu`, `del-msh-cuda`, and `del-msh-dlpack`
+Keep the source file names and the function names in `del-msh-cpu`, `del-msh-cuda`, `del-msh-metal`, and `del-msh-dlpack`
 the same as much as possible, so that the implementations of one operation are easy to find in every crate.
 
-- When adding an operation to `del-msh-cuda` or `del-msh-dlpack`, use the file name and the function name of its `del-msh-cpu` counterpart.
+- When adding an operation to `del-msh-cuda`, `del-msh-metal` or `del-msh-dlpack`, use the file name and the function name of its `del-msh-cpu` counterpart.
 - In `del-msh-dlpack`, prefix the function name with the file name, because all the functions are registered in a single Python module.
 - When renaming a file or a function in one crate, rename its counterparts in the other crates too.
 
@@ -19,6 +19,7 @@ the same as much as possible, so that the implementations of one operation are e
 | --- | --- | --- |
 | `del-msh-cpu` | `src/vtx2vtx.rs` | `laplacian_smoothing` |
 | `del-msh-cuda` | `src/vtx2vtx.rs` (kernel in `cuda/vtx2vtx.cu`) | `laplacian_smoothing` |
+| `del-msh-metal` | `src/vtx2vtx.rs` (kernel in `metal/vtx2vtx.metal`) | `laplacian_smoothing` |
 | `del-msh-dlpack` | `src/vtx2vtx.rs` | `vtx2vtx_laplacian_smoothing` |
 
 ## Mesh array naming conventions

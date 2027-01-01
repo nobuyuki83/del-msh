@@ -25,6 +25,10 @@ pub fn value_err(msg: impl Display) -> PyErr {
 pub fn unsupported_device(device: dlpack::DeviceTypeCode) -> PyErr {
     let msg = if device == dlpack::device_type_codes::GPU && !cfg!(feature = "cuda") {
         "GPU not supported (compile with --features cuda)".to_string()
+    } else if device == dlpack::device_type_codes::METAL
+        && !cfg!(all(feature = "metal", target_os = "macos"))
+    {
+        "METAL not supported (compile with --features metal on macOS)".to_string()
     } else {
         format!(
             "this function does not support the device {} (type code: {device})",
@@ -37,8 +41,11 @@ pub fn unsupported_device(device: dlpack::DeviceTypeCode) -> PyErr {
 pub trait OrPyErr<T> {
     /// Raise `ValueError` for the argument `name`
     fn or_value_err(self, name: &str) -> PyResult<T>;
-    /// Raise `RuntimeError`, for the failures that are not caused by the arguments (e.g., CUDA)
-    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    /// Raise `RuntimeError`, for the failures that are not caused by the arguments (e.g., CUDA and Metal)
+    #[cfg_attr(
+        not(any(feature = "cuda", all(feature = "metal", target_os = "macos"))),
+        allow(dead_code)
+    )]
     fn or_runtime_err(self) -> PyResult<T>;
 }
 

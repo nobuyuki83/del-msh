@@ -40,6 +40,15 @@ maturin develop --release --features cuda
 - **Linux**: `nvcc` must be in `PATH`. The toolkit is expected at `/usr/local/cuda`. Leave `CUDA_PATH` unset.
 - **Windows**: set `CUDA_PATH` to the directory of the toolkit. If `nvcc` does not find the C++ compiler, set `NVCC_CCBIN` to the directory of `cl.exe`.
 
+To use the GPU of a Mac, add the `metal` feature. Xcode is not necessary. PyTorch 2.10 or later is required.
+
+```sh
+maturin develop --release --features metal
+```
+
+Metal is supported only in `graph_screened_poisson`, `laplacian_smoothing` and `multiply_graph_laplacian` of `Vtx2Vtx` for now.
+Pass tensors on the device `"mps"`.
+
 ## Example
 
 Render the depth of a torus, and compute the gradient of a loss with respect to the vertex positions.
@@ -141,8 +150,8 @@ ValueError: vtx2ave: ... mismatch first size 3 should be 2 [del-msh-dlpack/src/v
 | Exception | Cause |
 | --- | --- |
 | `ValueError` | the shape, the data type or the device of an array is wrong |
-| `NotImplementedError` | the device is not supported, or the package is built without the `cuda` feature |
-| `RuntimeError` | CUDA failed |
+| `NotImplementedError` | the device is not supported, or the package is built without the `cuda` or `metal` feature |
+| `RuntimeError` | CUDA or Metal failed |
 
 Many of the `torch` functions check the arguments in Python first, and raise `AssertionError`.
 

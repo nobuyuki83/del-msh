@@ -24,3 +24,10 @@ def get_ptx_compiler_version():
     from .del_msh_dlpack import get_ptx_compiler_version
 
     return get_ptx_compiler_version()
+
+
+def is_metal_supported() -> bool:
+    """Whether this package is built with the `metal` feature on macOS"""
+    from .del_msh_dlpack import is_metal_supported
+
+    return is_metal_supported()
