@@ -83,6 +83,8 @@ When asked to commit, follow these steps in order:
      git dependency of the "for GitHub push" section (e.g., `del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.43"}`),
      run `cargo update -p "git+https://github.com/nobuyuki83/del-geo.git#del-geo-core@<version>"`, and
      `cargo clean -p` the same spec so that the build of the older commit (same version) is not reused.
+   - For `del-objc2-metal` in the workspace `Cargo.toml`: push `del-objc2-metal` first, then switch to the git dependency
+     in the same way, and run `cargo update -p del-objc2-metal`.
    - Abort if there is any other such external dependency.
 2. Run `cargo fmt`.
 3. Run `cargo clippy --all-targets -- -D warnings`.

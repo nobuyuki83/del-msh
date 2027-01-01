@@ -1,7 +1,5 @@
-use crate::launch::{run, to_u32};
-use crate::{MtlVec, MtlVecMut, Queue};
-
-const MODULE: &str = "vtx2vtx";
+use crate::{kernels::VTX2VTX as MODULE, MtlVec, MtlVecMut, Queue};
+use del_objc2_metal::{array1d, run, to_u32};
 
 /// number of vertices, after checking the sizes of the arrays of the values on the vertices
 fn check_size(
@@ -44,7 +42,7 @@ pub fn graph_screened_poisson(
     run(queue, |l| {
         for _iter in 0..num_iter {
             for (next, prev) in [(vtx2lhstmp, vtx2lhs), (vtx2lhs, vtx2lhstmp)] {
-                l.launch(MODULE, "graph_screened_poisson", num_vtx, |b| {
+                l.launch(&MODULE, "graph_screened_poisson", num_vtx, |b| {
                     b.arg_vec(vtx2idx_offset);
                     b.arg_vec(idx2vtx);
                     b.arg_f32(lambda);
@@ -74,7 +72,7 @@ pub fn laplacian_smoothing(
     let num_vtx = check_size(vtx2idx_offset, num_vdim, &[vtx2val, vtx2ave])?;
     run(queue, |l| {
         for _iter in 0..num_iter {
-            l.launch(MODULE, "laplacian_smoothing", num_vtx, |b| {
+            l.launch(&MODULE, "laplacian_smoothing", num_vtx, |b| {
                 b.arg_vec(vtx2idx_offset);
                 b.arg_vec(idx2vtx);
                 b.arg_f32(lambda);
@@ -82,10 +80,7 @@ pub fn laplacian_smoothing(
                 b.arg_vec(vtx2val);
                 b.arg_vec(vtx2ave);
             })?;
-            l.launch("array1d", "copy_u32", vtx2val.n, |b| {
-                b.arg_vec(vtx2ave);
-                b.arg_vec(vtx2val);
-            })?;
+            array1d::copy(l, vtx2ave, vtx2val)?;
         }
         Ok(())
     })
@@ -102,13 +97,14 @@ pub fn multiply_graph_laplacian(
 ) -> Result<(), String> {
     let num_vtx = check_size(vtx2idx_offset, num_vdim, &[vtx2rhs, vtx2lhs])?;
     run(queue, |l| {
-        l.launch(MODULE, "multiply_graph_laplacian", num_vtx, |b| {
+        l.launch(&MODULE, "multiply_graph_laplacian", num_vtx, |b| {
             b.arg_vec(vtx2idx_offset);
             b.arg_vec(idx2vtx);
             b.arg_u32(num_vdim as u32);
             b.arg_vec(vtx2rhs);
             b.arg_vec(vtx2lhs);
-        })
+        })?;
+        Ok(())
     })
 }
 

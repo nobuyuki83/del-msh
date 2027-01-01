@@ -1,12 +1,12 @@
-use crate::{MtlVec, MtlVecMut, Queue};
-use objc2_metal::MTLCommandQueue;
+use crate::{Element, MtlVec, MtlVecMut, Queue};
 
-pub fn gpu<T: Copy>(queue: &Queue, v: &[T]) -> MtlVecMut<T> {
-    MtlVecMut::from_slice(&queue.device(), v).unwrap()
+pub fn gpu<T: Element>(queue: &Queue, v: &[T]) -> MtlVecMut<T> {
+    MtlVecMut::from_slice(queue, v).unwrap()
 }
 
-pub fn cpu<T: Copy>(v: &MtlVec<T>) -> Vec<T> {
-    v.copy_to_host().unwrap()
+/// The functions in this crate return after the kernels finished
+pub fn cpu<T: Element>(v: &MtlVec<T>) -> Vec<T> {
+    unsafe { v.as_slice() }.unwrap().to_vec()
 }
 
 /// check that the maximum difference is less than `tol` times the maximum magnitude of `expected`
