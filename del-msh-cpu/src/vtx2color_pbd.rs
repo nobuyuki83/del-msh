@@ -183,8 +183,8 @@ where
 
 /// List the vertices of each color in ascending order.
 ///
-/// Returns `(color2idx, idx2vtx)`.
-/// The vertices of `i_color` are `idx2vtx[color2idx[i_color]..color2idx[i_color+1]]`.
+/// Returns `(color2idx_offset, idx2vtx)`.
+/// The vertices of `i_color` are `idx2vtx[color2idx_offset[i_color]..color2idx_offset[i_color+1]]`.
 pub fn color2vtx(vtx2color: &[u32], num_color: usize) -> (Vec<u32>, Vec<u32>) {
     // regard a vertex as an element with one node that is the color
     crate::vtx2elem::from_uniform_mesh(vtx2color.as_chunks::<1>().0, num_color)
@@ -216,17 +216,18 @@ mod tests {
         let max_degree = vtx2idx.windows(2).map(|w| w[1] - w[0]).max().unwrap();
         assert!(num_color <= max_degree + 1);
         // the list of vertices for each color
-        let (color2idx, idx2vtx) = color2vtx(&vtx2color, num_color);
-        assert_eq!(color2idx.len(), num_color + 1);
+        let (color2idx_offset, idx2vtx) = color2vtx(&vtx2color, num_color);
+        assert_eq!(color2idx_offset.len(), num_color + 1);
         assert_eq!(idx2vtx.len(), num_vtx);
         for i_color in 0..num_color {
-            let vtxs = &idx2vtx[color2idx[i_color] as usize..color2idx[i_color + 1] as usize];
+            let vtxs = &idx2vtx
+                [color2idx_offset[i_color] as usize..color2idx_offset[i_color + 1] as usize];
             assert!(vtxs.is_sorted_by(|a, b| a < b));
             assert!(vtxs
                 .iter()
                 .all(|&i_vtx| vtx2color[i_vtx as usize] == i_color as u32));
         }
-        let color2nvtx: Vec<u32> = color2idx.windows(2).map(|w| w[1] - w[0]).collect();
+        let color2nvtx: Vec<u32> = color2idx_offset.windows(2).map(|w| w[1] - w[0]).collect();
         println!(
             "{name}: #vtx {num_vtx}, max degree {max_degree}, #color {num_color}, {color2nvtx:?}"
         );

@@ -129,7 +129,7 @@ fn vtx2color_pbd_from_uniform_mesh(
 
 /// List the vertices of each color in ascending order
 ///
-/// Returns `(color2idx, idx2vtx)`
+/// Returns `(color2idx_offset, idx2vtx)`
 #[pyfunction]
 fn vtx2color_pbd_color2vtx(
     py: Python<'_>,
@@ -143,19 +143,19 @@ fn vtx2color_pbd_color2vtx(
     //
     match device {
         dlpack::device_type_codes::CPU => {
-            let (color2idx, idx2vtx) = del_msh_cpu::vtx2color_pbd::color2vtx(
+            let (color2idx_offset, idx2vtx) = del_msh_cpu::vtx2color_pbd::color2vtx(
                 slice!(vtx2color, u32).or_value_err("vtx2color")?,
                 num_color,
             );
             Ok((
-                capsule(py, vec![color2idx.len() as i64], color2idx),
+                capsule(py, vec![color2idx_offset.len() as i64], color2idx_offset),
                 capsule(py, vec![idx2vtx.len() as i64], idx2vtx),
             ))
         }
         #[cfg(feature = "cuda")]
         dlpack::device_type_codes::GPU => {
             use crate::cuda::{cuvec, stream};
-            let (color2idx, idx2vtx) = del_msh_cuda::vtx2color_pbd::color2vtx(
+            let (color2idx_offset, idx2vtx) = del_msh_cuda::vtx2color_pbd::color2vtx(
                 stream(stream_ptr)?,
                 &cuvec(vtx2color)?,
                 num_color,
@@ -165,8 +165,8 @@ fn vtx2color_pbd_color2vtx(
                 del_dlpack::make_capsule_from_cuvec(
                     py,
                     0,
-                    vec![color2idx.n as i64],
-                    color2idx.into(),
+                    vec![color2idx_offset.n as i64],
+                    color2idx_offset.into(),
                 ),
                 del_dlpack::make_capsule_from_cuvec(py, 0, vec![idx2vtx.n as i64], idx2vtx.into()),
             ))

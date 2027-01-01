@@ -57,9 +57,9 @@ def from_uniform_mesh(elem2vtx: torch.Tensor, num_vtx: int, seed: int = 0):
 
 def color2vtx(vtx2color: torch.Tensor, num_color: int):
     """List the vertices of each color in ascending order.
-    The vertices of i_color are idx2vtx[color2idx[i_color]:color2idx[i_color+1]]
+    The vertices of i_color are idx2vtx[color2idx_offset[i_color]:color2idx_offset[i_color+1]]
 
-    Returns: (color2idx, idx2vtx)
+    Returns: (color2idx_offset, idx2vtx)
     """
     device = vtx2color.device
     assert len(vtx2color.shape) == 1
@@ -68,9 +68,9 @@ def color2vtx(vtx2color: torch.Tensor, num_color: int):
     stream_ptr = _stream_ptr(device)
     from .. import Vtx2Color
 
-    cap_color2idx, cap_idx2vtx = Vtx2Color.color2vtx(
+    cap_color2idx_offset, cap_idx2vtx = Vtx2Color.color2vtx(
         util_torch.to_dlpack_safe(vtx2color, stream_ptr), num_color, stream_ptr
     )
-    color2idx = torch.from_dlpack(_CapsuleAsDLPack(cap_color2idx))
+    color2idx_offset = torch.from_dlpack(_CapsuleAsDLPack(cap_color2idx_offset))
     idx2vtx = torch.from_dlpack(_CapsuleAsDLPack(cap_idx2vtx))
-    return color2idx, idx2vtx
+    return color2idx_offset, idx2vtx

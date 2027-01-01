@@ -183,8 +183,8 @@ mod tests {
                 from_uniform_mesh(stream, &elem2vtx, num_elem, num_vtx, seed).unwrap();
             assert_eq!(num_color, num_color0);
             assert_eq!(cpu(&vtx2color), vtx2color0);
-            let (color2idx, idx2vtx) = color2vtx(stream, &vtx2color, num_color).unwrap();
-            assert_eq!((cpu(&color2idx), cpu(&idx2vtx)), color2vtx0);
+            let (color2idx_offset, idx2vtx) = color2vtx(stream, &vtx2color, num_color).unwrap();
+            assert_eq!((cpu(&color2idx_offset), cpu(&idx2vtx)), color2vtx0);
         });
     }
 
@@ -220,8 +220,8 @@ mod tests {
             // no vertex
             let (num_color, vtx2color) = from_vtx2vtx(stream, &gpu(&[0]), &gpu(&[]), 0).unwrap();
             assert_eq!((num_color, vtx2color.n), (0, 0));
-            let (color2idx, idx2vtx) = color2vtx(stream, &vtx2color, num_color).unwrap();
-            assert_eq!((cpu(&color2idx), idx2vtx.n), (vec![0], 0));
+            let (color2idx_offset, idx2vtx) = color2vtx(stream, &vtx2color, num_color).unwrap();
+            assert_eq!((cpu(&color2idx_offset), idx2vtx.n), (vec![0], 0));
         });
     }
 

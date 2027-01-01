@@ -1,3 +1,4 @@
+pub mod additive_schwarz;
 pub mod band;
 pub mod band3;
 pub mod band5;

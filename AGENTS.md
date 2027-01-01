@@ -34,6 +34,18 @@ the entity that indexes the array, and the target describes what each entry stor
 
 To distinguish positions at the start and end of a motion, use `vtx2xyz_start` and `vtx2xyz_end`.
 
+### Offset array naming conventions
+
+When a source has a variable number of targets, store them as a pair of arrays (as in the CSR format):
+an offset array and an array that lists the targets. Add the `_offset` suffix to the offset array.
+
+| Array name | Indexed by | Each entry stores |
+| --- | --- | --- |
+| `color2idx_offset` | Color (length: number of colors + 1) | Start position in `idx2vtx` |
+| `idx2vtx` | Position in the list | Vertex index |
+
+The vertices of `i_color` are `idx2vtx[color2idx_offset[i_color]..color2idx_offset[i_color + 1]]`.
+
 ### BVH array naming conventions
 
 Index BVH arrays by node. Use the `_btree` suffix for the binary tree topology

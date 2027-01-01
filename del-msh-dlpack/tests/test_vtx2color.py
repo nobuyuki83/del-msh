@@ -19,10 +19,10 @@ def test_from_uniform_mesh():
         for i, j in [(0, 1), (1, 2), (2, 0)]:
             assert torch.all(tri2color[:, i] != tri2color[:, j])
         # list of vertices for each color
-        color2idx, idx2vtx = Vtx2Color.color2vtx(vtx2color, num_color)
-        assert color2idx[0] == 0 and color2idx[-1] == num_vtx
+        color2idx_offset, idx2vtx = Vtx2Color.color2vtx(vtx2color, num_color)
+        assert color2idx_offset[0] == 0 and color2idx_offset[-1] == num_vtx
         for i_color in range(num_color):
-            idx0, idx1 = int(color2idx[i_color]), int(color2idx[i_color + 1])
+            idx0, idx1 = int(color2idx_offset[i_color]), int(color2idx_offset[i_color + 1])
             vtxs = torch.nonzero(vtx2color.to(torch.int64) == i_color).flatten()
             assert torch.equal(idx2vtx[idx0:idx1].to(torch.int64), vtxs)
         # coloring from the adjacency
@@ -45,8 +45,8 @@ def test_from_uniform_mesh():
             )
             assert d_num_color == num_color
             assert torch.equal(d_vtx2color.cpu(), vtx2color)
-            d_color2idx, d_idx2vtx = Vtx2Color.color2vtx(d_vtx2color, num_color)
-            assert torch.equal(d_color2idx.cpu(), color2idx)
+            d_color2idx_offset, d_idx2vtx = Vtx2Color.color2vtx(d_vtx2color, num_color)
+            assert torch.equal(d_color2idx_offset.cpu(), color2idx_offset)
             assert torch.equal(d_idx2vtx.cpu(), idx2vtx)
 
 
