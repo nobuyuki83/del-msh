@@ -10,7 +10,6 @@ pub mod vtx2elem;
 pub mod vtx2vtx;
 
 // functions specific to type of mesh
-pub mod geodesic_polyhedron;
 pub mod hexmesh3_solidhyper;
 pub mod isosurface_stuffing;
 pub mod map_idx;
@@ -99,8 +98,8 @@ pub mod cumsum;
 pub mod polygon_polyhedron_mesh;
 pub mod rigid3;
 pub mod trimesh;
-pub mod trimesh2_dynamic;
 pub mod trimesh2_fem_solid_linear;
+pub mod trimesh2_meshing;
 pub mod trimesh_topology;
 
 pub mod uniform_mesh;

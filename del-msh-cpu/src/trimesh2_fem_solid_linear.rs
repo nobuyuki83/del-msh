@@ -90,7 +90,7 @@ mod tests {
     fn make_problem(lambda: f64, myu: f64) -> Problem {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         assert!(path_dir_out.exists());
-        let (tri2vtx, vtx2xy_ini) = crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, f64>(
+        let (tri2vtx, vtx2xy_ini) = crate::trimesh2_meshing::meshing_from_polyloop2::<usize, f64>(
             &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             0.07,
             0.07,

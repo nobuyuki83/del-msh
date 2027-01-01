@@ -92,9 +92,9 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 
 | Category | Functionality | Modules |
 | --- | --- | --- |
-| Mesh generation | sphere, cylinder, capsule, torus, etc. | `trimesh3_primitive`, `geodesic_polyhedron` |
+| Mesh generation | sphere, cylinder, capsule, torus, geodesic polyhedron, etc. | `trimesh3_primitive` |
 | | tetrahedral mesh from a signed distance field | `isosurface_stuffing` |
-| | 2D dynamic triangulation, Voronoi diagram, convex hull | `trimesh2_dynamic`, `voronoi2`, `convexhull2` |
+| | 2D triangle meshing, Voronoi diagram, convex hull | `trimesh2_meshing`, `voronoi2`, `convexhull2` |
 | | 3D convex hull | `convexhull3` |
 | Topology | adjacency of vertices, edges and elements | `vtx2vtx`, `vtx2elem`, `edge2vtx`, `elem2elem` |
 | | vertex coloring for the parallel Gauss-Seidel method | `vtx2color` |

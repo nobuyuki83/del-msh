@@ -454,7 +454,7 @@ fn test_voronoi_sites_on_edge() {
     //
     let vtxl2xy: Vec<[f32; 2]> = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let (tri2vtx, vtx2xy) =
-        crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, f32>(&vtxl2xy, 0.08, 0.08);
+        crate::trimesh2_meshing::meshing_from_polyloop2::<usize, f32>(&vtxl2xy, 0.08, 0.08);
     let tri2xycc = crate::trimesh2::tri2circumcenter(&tri2vtx, &vtx2xy);
     let (bedge2vtx, tri2triedge) =
         crate::trimesh_topology::boundaryedge2vtx(&tri2vtx, vtx2xy.len());

@@ -443,7 +443,7 @@ fn test_mean_value_coordinates_contour() {
     // the value is one on this vertex (inner side of the tip of the right arm) and zero on the others
     let i_vtxl = 3;
     let (tri2vtx, vtx2xy) =
-        crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, f64>(&vtxl2xy, 0.03, 0.03);
+        crate::trimesh2_meshing::meshing_from_polyloop2::<usize, f64>(&vtxl2xy, 0.03, 0.03);
     let vtx2xyz: Vec<[f64; 3]> = vtx2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
     let save = |name: &str, vtx2val: &[f64]| {
         let min = vtx2val.iter().copied().fold(f64::INFINITY, f64::min);
@@ -857,7 +857,7 @@ where
     f64: AsPrimitive<Real>,
     usize: AsPrimitive<Real> + AsPrimitive<Index>,
 {
-    let (tri2vtx, vtx2xy) = crate::trimesh2_dynamic::meshing_from_polyloop2::<Index, Real>(
+    let (tri2vtx, vtx2xy) = crate::trimesh2_meshing::meshing_from_polyloop2::<Index, Real>(
         vtxl2xy,
         edge_length_boundary,
         edge_length_internal,
@@ -876,7 +876,7 @@ where
 {
     use del_geo_core::vec2::Vec2;
     let (tri2vtx, vtx2xyz) =
-        crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, f32>(vtxl2xy, -1., -1.);
+        crate::trimesh2_meshing::meshing_from_polyloop2::<usize, f32>(vtxl2xy, -1., -1.);
     let tri2cumarea = crate::trimesh::tri2cumsumarea(&tri2vtx, vtx2xyz.as_flattened(), 2);
     let mut vtx2vectwo: Vec<[f32; 2]> = vec![];
     for _iter in 0..num_iteration {

@@ -1,6 +1,6 @@
 //! dynamic simulation of 2D elastic solids under large deformation on a triangle mesh
 //!
-//! See [`crate::trimesh2_dynamic`] for the dynamic topology change of a 2D triangle mesh.
+//! See [`crate::trimesh2_meshing`] for generating and re-meshing a 2D triangle mesh.
 
 use crate::linear_solver::sparse_square::MatrixOwned;
 
@@ -100,7 +100,7 @@ mod tests {
                 .map(|t| [center[0] + rad * t.cos(), center[1] + rad * t.sin()])
                 .collect();
             let (tri2vtx, vtx2xy_ini) =
-                crate::trimesh2_dynamic::meshing_from_polyloop2::<usize, _>(&vtxl2xy, -1., elen);
+                crate::trimesh2_meshing::meshing_from_polyloop2::<usize, _>(&vtxl2xy, -1., elen);
             let vtx2mass = crate::trimesh2::vtx2area(&tri2vtx, &vtx2xy_ini)
                 .into_iter()
                 .map(|area| area * density)

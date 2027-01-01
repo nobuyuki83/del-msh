@@ -96,7 +96,7 @@ impl Balls {
                 .map(|t| center.add(&[rad * t.cos(), rad * t.sin()]))
                 .collect();
             // the vertices of the input polyloop come first in the mesh
-            let (tri2vtx, vtx2xy) = del_msh_cpu::trimesh2_dynamic::meshing_from_polyloop2::<
+            let (tri2vtx, vtx2xy) = del_msh_cpu::trimesh2_meshing::meshing_from_polyloop2::<
                 usize,
                 f64,
             >(&vtxl2xy, -1., elen);

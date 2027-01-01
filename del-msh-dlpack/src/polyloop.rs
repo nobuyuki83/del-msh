@@ -61,7 +61,7 @@ fn polyloop2_tesselation2d(
     } else {
         f32::INFINITY
     };
-    let (tri2vtx, vtx2xy) = del_msh_cpu::trimesh2_dynamic::meshing_from_polyloop2::<u32, f32>(
+    let (tri2vtx, vtx2xy) = del_msh_cpu::trimesh2_meshing::meshing_from_polyloop2::<u32, f32>(
         points,
         resolution_edge,
         target,
