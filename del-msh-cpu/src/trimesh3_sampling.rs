@@ -170,6 +170,399 @@ pub fn is_point_inside_sphere(
     false
 }
 
+/// Accepted samples and the scratch buffers to search them along the mesh connectivity.
+///
+/// The search gives the same result as [`is_point_inside_sphere`] without memory allocation.
+/// Each triangle is divided into bins by the barycentric coordinates of its 2nd and 3rd vertices,
+/// so that the search stays fast for a triangle with many samples.
+struct LocalSampleSearch<'a> {
+    tri2vtx: &'a [[usize; 3]],
+    vtx2xyz: &'a [[f32; 3]],
+    tri2adjtri: Vec<[usize; 3]>,
+    tri2bins: Vec<TriBins>,
+    /// The first sample in the bin (`usize::MAX` if the bin is empty)
+    bin2smpl: Vec<usize>,
+    /// The next sample in the same bin (`usize::MAX` for the last one)
+    smpl2next: Vec<usize>,
+    smpl2xyz: Vec<[f32; 3]>,
+    /// The last search that reached the triangle
+    tri2search: Vec<usize>,
+    i_search: usize,
+    stack: Vec<usize>,
+}
+
+/// Bins of the samples in a triangle
+struct TriBins {
+    /// Index of the first bin of this triangle
+    bin0: usize,
+    num: [usize; 2],
+    /// Gradients of the barycentric coordinates of the 2nd and 3rd vertices
+    grad: [[f32; 3]; 2],
+}
+
+impl TriBins {
+    fn new(tri: &[[f32; 3]; 3], bin_width: f32, bin0: usize) -> Self {
+        use del_geo_core::vec3::Vec3;
+        let e1 = tri[1].sub(&tri[0]);
+        let e2 = tri[2].sub(&tri[0]);
+        let nrm = e1.cross(&e2);
+        let sqnrm = nrm.dot(&nrm);
+        if sqnrm > 0. {
+            let grad = [
+                e2.cross(&nrm).scale(1. / sqnrm),
+                nrm.cross(&e1).scale(1. / sqnrm),
+            ];
+            // the inverse of the gradient norm is the height of the triangle
+            let num = grad.map(|g| ((1. / (g.norm() * bin_width)) as usize).max(1));
+            Self { bin0, num, grad }
+        } else {
+            let (num, grad) = ([1; 2], [[0.; 3]; 2]);
+            Self { bin0, num, grad }
+        }
+    }
+
+    /// Range of the bins along the axis `k` for the points within `radius` from `pos`
+    fn range(
+        &self,
+        k: usize,
+        org: &[f32; 3],
+        pos: &[f32; 3],
+        radius: f32,
+    ) -> std::ops::RangeInclusive<usize> {
+        use del_geo_core::vec3::Vec3;
+        let num = self.num[k];
+        if num == 1 {
+            return 0..=0;
+        }
+        let center = self.grad[k].dot(&pos.sub(org));
+        let half = self.grad[k].norm() * radius;
+        // the conversion to `usize` saturates
+        let to_bin = |r: f32| ((r * num as f32) as usize).min(num - 1);
+        to_bin(center - half)..=to_bin(center + half)
+    }
+}
+
+impl<'a> LocalSampleSearch<'a> {
+    fn new(tri2vtx: &'a [[usize; 3]], vtx2xyz: &'a [[f32; 3]], bin_width: f32) -> Self {
+        let tri2adjtri = crate::elem2elem::from_uniform_mesh::<_, 3, 3>(
+            tri2vtx,
+            &del_geo_core::tri::FACE2IDX,
+            &del_geo_core::tri::IDX2NODE,
+            vtx2xyz.len(),
+        );
+        let mut num_bin = 0;
+        let tri2bins = tri2vtx
+            .iter()
+            .map(|node2vtx| {
+                let bins = TriBins::new(&node2vtx.map(|i_vtx| vtx2xyz[i_vtx]), bin_width, num_bin);
+                num_bin += bins.num[0] * bins.num[1];
+                bins
+            })
+            .collect();
+        Self {
+            tri2vtx,
+            vtx2xyz,
+            tri2adjtri,
+            tri2bins,
+            bin2smpl: vec![usize::MAX; num_bin],
+            smpl2next: vec![],
+            smpl2xyz: vec![],
+            tri2search: vec![0; tri2vtx.len()],
+            i_search: 0,
+            stack: vec![],
+        }
+    }
+
+    fn push(&mut self, i_tri: usize, pos: [f32; 3]) {
+        let bins = &self.tri2bins[i_tri];
+        let org = &self.vtx2xyz[self.tri2vtx[i_tri][0]];
+        let [i, j] = [0, 1].map(|k| *bins.range(k, org, &pos, 0.).start());
+        let i_bin = bins.bin0 + i * bins.num[1] + j;
+        self.smpl2next.push(self.bin2smpl[i_bin]);
+        self.bin2smpl[i_bin] = self.smpl2xyz.len();
+        self.smpl2xyz.push(pos);
+    }
+
+    /// Follow the shared edges from `i_tri` through the triangles whose distance to `pos`
+    /// is not larger than `radius_tri`, and return `true` if `pred` is `true` for a sample on them.
+    /// `pred` must be `false` for the samples whose distance to `pos` is `radius_smpl` or larger,
+    /// because not all of them are tested.
+    fn any(
+        &mut self,
+        i_tri: usize,
+        pos: &[f32; 3],
+        radius_tri: f32,
+        radius_smpl: f32,
+        pred: impl Fn(&[f32; 3]) -> bool,
+    ) -> bool {
+        self.i_search += 1;
+        self.tri2search[i_tri] = self.i_search;
+        self.stack.clear();
+        self.stack.push(i_tri);
+        while let Some(j_tri) = self.stack.pop() {
+            let [p0, p1, p2] = self.tri2vtx[j_tri].map(|i_vtx| &self.vtx2xyz[i_vtx]);
+            if j_tri != i_tri {
+                let (q, _, _) = del_geo_core::tri3::nearest_to_point3(p0, p1, p2, pos);
+                if del_geo_core::vec3::distance(&q, pos) > radius_tri {
+                    continue;
+                }
+            }
+            let bins = &self.tri2bins[j_tri];
+            // slightly larger radius for the rounding error
+            let range1 = bins.range(1, p0, pos, radius_smpl * 1.01);
+            for i in bins.range(0, p0, pos, radius_smpl * 1.01) {
+                for j in range1.clone() {
+                    let mut i_smpl = self.bin2smpl[bins.bin0 + i * bins.num[1] + j];
+                    while i_smpl != usize::MAX {
+                        if pred(&self.smpl2xyz[i_smpl]) {
+                            return true;
+                        }
+                        i_smpl = self.smpl2next[i_smpl];
+                    }
+                }
+            }
+            for &k_tri in &self.tri2adjtri[j_tri] {
+                if k_tri != usize::MAX && self.tri2search[k_tri] != self.i_search {
+                    self.tri2search[k_tri] = self.i_search;
+                    self.stack.push(k_tri);
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether a sample rejects the point `pos` on the triangle `i_tri`
+    fn is_near(&mut self, i_tri: usize, pos: &[f32; 3], radius: f32) -> bool {
+        self.any(i_tri, pos, radius, radius, |q| {
+            del_geo_core::vec3::distance(q, pos) < radius
+        })
+    }
+
+    /// Whether a single sample rejects all the points in the fragment.
+    ///
+    /// This is a sufficient condition. `false` does not mean that there is an uncovered point.
+    fn is_covered(&mut self, frag: &Fragment, radius: f32) -> bool {
+        use del_geo_core::vec3::distance;
+        if frag.edge_length_max >= 2. * radius {
+            return false;
+        }
+        let [p0, p1, p2] = &frag.node2xyz;
+        let center: [f32; 3] = std::array::from_fn(|i| (p0[i] + p1[i] + p2[i]) / 3.);
+        let rad_frag = frag
+            .node2xyz
+            .iter()
+            .map(|p| distance(p, &center))
+            .fold(0., f32::max);
+        // A triangle within `radius - rad_frag` from the center is within `radius` from any point
+        // in the fragment. Hence, the samples found here are also found from any of these points.
+        // The fragment is convex, so it is enough to test the distances at its corners.
+        self.any(
+            frag.i_tri,
+            &center,
+            (radius - rad_frag).max(0.),
+            radius,
+            |q| frag.node2xyz.iter().all(|p| distance(p, q) < radius),
+        )
+    }
+}
+
+/// A part of a mesh triangle made by the recursive midpoint subdivision
+struct Fragment {
+    i_tri: usize,
+    node2xyz: [[f32; 3]; 3],
+    /// Halved at each subdivision instead of being measured, so that the subdivision always ends.
+    edge_length_max: f32,
+}
+
+impl Fragment {
+    fn new(i_tri: usize, node2xyz: [[f32; 3]; 3]) -> Self {
+        use del_geo_core::vec3::distance;
+        let [p0, p1, p2] = &node2xyz;
+        let edge_length_max = distance(p0, p1).max(distance(p1, p2)).max(distance(p2, p0));
+        Self {
+            i_tri,
+            node2xyz,
+            edge_length_max,
+        }
+    }
+
+    fn area(&self) -> f32 {
+        let [p0, p1, p2] = &self.node2xyz;
+        del_geo_core::tri3::area(p0, p1, p2)
+    }
+
+    fn sample_uniformly<RNG: rand::Rng>(&self, reng: &mut RNG) -> [f32; 3] {
+        use rand::RngExt;
+        let (r1, r2) = (reng.random::<f32>(), reng.random::<f32>());
+        let (r1, r2) = if r1 + r2 > 1. {
+            (1. - r1, 1. - r2)
+        } else {
+            (r1, r2)
+        };
+        let [p0, p1, p2] = &self.node2xyz;
+        del_geo_core::tri3::position_from_barycentric_coords(p0, p1, p2, &[1. - r1 - r2, r1, r2])
+    }
+
+    fn subdivide(&self) -> [Self; 4] {
+        let [p0, p1, p2] = self.node2xyz;
+        let mid = |p: [f32; 3], q: [f32; 3]| std::array::from_fn(|i| 0.5 * (p[i] + q[i]));
+        let (p01, p12, p20) = (mid(p0, p1), mid(p1, p2), mid(p2, p0));
+        [
+            [p0, p01, p20],
+            [p01, p1, p12],
+            [p20, p12, p2],
+            [p01, p12, p20],
+        ]
+        .map(|node2xyz| Self {
+            i_tri: self.i_tri,
+            node2xyz,
+            edge_length_max: 0.5 * self.edge_length_max,
+        })
+    }
+}
+
+/// Fragments that may have room for a new sample.
+///
+/// Fragments are grouped by area such that the areas in a level differ by a factor of two at most.
+/// This makes the random selection proportional to the area fast.
+struct ActiveFragments {
+    log2_area_max: f32,
+    level2frags: Vec<Vec<(f32, Fragment)>>,
+    level2area: Vec<f64>,
+}
+
+impl ActiveFragments {
+    fn new(area_max: f32) -> Self {
+        Self {
+            log2_area_max: area_max.log2(),
+            level2frags: vec![],
+            level2area: vec![],
+        }
+    }
+
+    /// The fragment is ignored if it has no area.
+    fn push(&mut self, frag: Fragment) {
+        let area = frag.area();
+        if area > 0. {
+            let level = (self.log2_area_max - area.log2()) as usize;
+            if level >= self.level2frags.len() {
+                self.level2frags.resize_with(level + 1, Vec::new);
+                self.level2area.resize(level + 1, 0.);
+            }
+            self.level2area[level] += area as f64;
+            self.level2frags[level].push((area, frag));
+        }
+    }
+
+    /// Remove a fragment randomly with the probability proportional to its area.
+    fn pop<RNG: rand::Rng>(&mut self, reng: &mut RNG) -> Option<Fragment> {
+        use rand::RngExt;
+        let mut val = reng.random::<f64>() * self.level2area.iter().sum::<f64>();
+        let mut level = None;
+        for (i_level, frags) in self.level2frags.iter().enumerate() {
+            if frags.is_empty() {
+                continue;
+            }
+            level = Some(i_level);
+            val -= self.level2area[i_level];
+            if val < 0. {
+                break;
+            }
+        }
+        let level = level?;
+        let frags = &mut self.level2frags[level];
+        let area_max = (self.log2_area_max - level as f32).exp2();
+        loop {
+            // accepted with the probability of about 1/2 or higher
+            let i_frag = reng.random_range(0..frags.len());
+            if reng.random::<f32>() * area_max > frags[i_frag].0 {
+                continue;
+            }
+            let (area, frag) = frags.swap_remove(i_frag);
+            self.level2area[level] = if frags.is_empty() {
+                0. // remove the rounding error
+            } else {
+                (self.level2area[level] - area as f64).max(0.)
+            };
+            return Some(frag);
+        }
+    }
+}
+
+/// Fast and dense Poisson disk sampling with a local Euclidean distance test.
+///
+/// The distance test is the same as
+/// [`sample_poisson_disk_dart_throwing_local_euclidean_distance`], but there is no need to
+/// specify the number of candidates. Like the active list of Bridson's method, this function keeps
+/// a list of the triangles that may have room for a new sample:
+/// 1. Choose a triangle in the list with the probability proportional to its area,
+///    and throw one dart in it.
+/// 2. Remove the triangle if a single sample covers it entirely. Otherwise, replace it with
+///    the uncovered ones of its four subdivided triangles.
+/// 3. Finish when the list is empty.
+///
+/// Hence, no more sample can be added to the result, except in the tiny gaps ignored to finish
+/// the subdivision (triangles whose longest edge is shorter than `radius / 1000`).
+///
+/// The active list with the triangle subdivision follows:
+/// David Cline, Stefan Jeschke, Kenric White, Anshuman Razdan, and Peter Wonka. 2009.
+/// "Dart Throwing on Surfaces". Computer Graphics Forum 28(4), 1217-1226.
+/// <https://doi.org/10.1111/j.1467-8659.2009.01499.x>
+///
+/// Returns accepted XYZ positions in insertion order, or an empty vector for zero area.
+/// The number of samples is roughly `0.7 * area / radius^2` when `radius` is small enough.
+/// Panics if `radius` is not positive.
+pub fn sample_poisson_disk_triangle_subdivision_local_euclidean_distance<RNG>(
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[f32; 3]],
+    radius: f32,
+    reng: &mut RNG,
+) -> Vec<[f32; 3]>
+where
+    RNG: rand::Rng,
+{
+    assert!(radius > 0.);
+    let to_frag = |(i_tri, node2vtx): (usize, &[usize; 3])| {
+        Fragment::new(i_tri, node2vtx.map(|i_vtx| vtx2xyz[i_vtx]))
+    };
+    let area_max = tri2vtx
+        .iter()
+        .enumerate()
+        .map(|x| to_frag(x).area())
+        .fold(0., f32::max);
+    if area_max <= 0. {
+        return vec![];
+    }
+    let mut active = ActiveFragments::new(area_max);
+    tri2vtx
+        .iter()
+        .enumerate()
+        .for_each(|x| active.push(to_frag(x)));
+    let mut search = LocalSampleSearch::new(tri2vtx, vtx2xyz, radius);
+    while let Some(frag) = active.pop(reng) {
+        // samples may have been added since the fragment was put in the list
+        if search.is_covered(&frag, radius) {
+            continue;
+        }
+        let pos = frag.sample_uniformly(reng);
+        if !search.is_near(frag.i_tri, &pos, radius) {
+            search.push(frag.i_tri, pos);
+            if search.is_covered(&frag, radius) {
+                continue;
+            }
+        }
+        if frag.edge_length_max < radius * 1.0e-3 {
+            continue;
+        }
+        for child in frag.subdivide() {
+            if !search.is_covered(&child, radius) {
+                active.push(child);
+            }
+        }
+    }
+    search.smpl2xyz
+}
+
 /// Poisson disk sampling by dart throwing with a local Euclidean distance test.
 ///
 /// Draws `num_iteration` candidates uniformly by surface area. For each candidate,
@@ -198,38 +591,18 @@ where
     if tri2cumsumarea[tri2vtx.len()] <= 0. || num_iteration == 0 {
         return vec![];
     }
-    let tri2adjtri = crate::elem2elem::from_uniform_mesh::<_, 3, 3>(
-        tri2vtx,
-        &del_geo_core::tri::FACE2IDX,
-        &del_geo_core::tri::IDX2NODE,
-        vtx2xyz.len(),
-    );
-    let mut samples = Vec::new();
-    let mut elem2smpl = HashMap::new();
+    // The number of bins should not be much larger than the number of candidates.
+    let bin_width = radius.max((tri2cumsumarea[tri2vtx.len()] / num_iteration as f32).sqrt());
+    let mut search = LocalSampleSearch::new(tri2vtx, vtx2xyz, bin_width);
     for _ in 0..num_iteration {
         let candidate =
             crate::trimesh::sample_uniformly(&tri2cumsumarea, reng.random(), reng.random());
-        if is_point_inside_sphere(
-            &candidate,
-            radius,
-            &samples,
-            &elem2smpl,
-            vtx2xyz,
-            tri2vtx,
-            tri2adjtri.as_flattened(),
-        ) {
-            continue;
+        let pos = candidate.position(tri2vtx, vtx2xyz);
+        if !search.is_near(candidate.i_tri, &pos, radius) {
+            search.push(candidate.i_tri, pos);
         }
-        elem2smpl
-            .entry(candidate.i_tri)
-            .or_default()
-            .push(samples.len());
-        samples.push(candidate);
     }
-    samples
-        .into_iter()
-        .map(|point| point.position(tri2vtx, vtx2xyz))
-        .collect()
+    search.smpl2xyz
 }
 
 #[test]
@@ -283,7 +656,10 @@ fn test_sample_poisson_disk_dart_throwing_local_euclidean_distance() {
         &vtx2xyz,
         radius,
         num_iteration,
-        &mut rng,
+        &mut rng.clone(),
+    );
+    let subdivision = sample_poisson_disk_triangle_subdivision_local_euclidean_distance(
+        &tri2vtx, &vtx2xyz, radius, &mut rng,
     );
 
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
@@ -297,6 +673,7 @@ fn test_sample_poisson_disk_dart_throwing_local_euclidean_distance() {
     for (name, points) in [
         ("local_euclidean_distance", local),
         ("euclidean_distance", global),
+        ("triangle_subdivision", subdivision),
     ] {
         let mut close_pairs = 0;
         for (i, p) in points.iter().enumerate() {
@@ -309,7 +686,7 @@ fn test_sample_poisson_disk_dart_throwing_local_euclidean_distance() {
                 }
             }
         }
-        assert_eq!(close_pairs > 0, name == "local_euclidean_distance");
+        assert_eq!(close_pairs > 0, name != "euclidean_distance");
         for v in &vtx2xyz {
             assert!(points
                 .iter()
@@ -375,4 +752,128 @@ fn test_local_poisson_disk_disconnected_sheets() {
     assert_eq!(points.len(), 2);
     assert!(points.iter().any(|p| p[2] == 0.));
     assert!(points.iter().any(|p| p[2] > 0.));
+}
+
+#[test]
+fn test_sample_poisson_disk_triangle_subdivision_local_euclidean_distance() {
+    use del_geo_core::vec3::distance;
+    use rand::{RngExt, SeedableRng};
+    let sphere = crate::trimesh3_primitive::sphere_yup::<usize, f32>(1., 64, 64);
+    let square = (
+        vec![[0, 1, 2], [0, 2, 3]],
+        vec![[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+    );
+    let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
+    std::fs::create_dir_all(path_dir_out).unwrap();
+    // triangles much smaller and much larger than the radius
+    for (name, tri2vtx, vtx2xyz, radius) in [
+        ("sphere", sphere.tri2vtx, sphere.vtx2xyz, 0.3),
+        ("square", square.0, square.1, 0.03),
+    ] {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+        let points = sample_poisson_disk_triangle_subdivision_local_euclidean_distance(
+            &tri2vtx, &vtx2xyz, radius, &mut rng,
+        );
+        for (i, p) in points.iter().enumerate() {
+            assert!(crate::trimesh3::distance_to_point3(&tri2vtx, &vtx2xyz, p) < 1.0e-5);
+            for q in &points[..i] {
+                assert!(distance(p, q) >= radius);
+            }
+        }
+        // no more sample can be added
+        let tri2cumsumarea = crate::trimesh::tri2cumsumarea(&tri2vtx, vtx2xyz.as_flattened(), 3);
+        for _ in 0..20000 {
+            let p = crate::trimesh::sample_uniformly(&tri2cumsumarea, rng.random(), rng.random())
+                .position(&tri2vtx, &vtx2xyz);
+            assert!(points.iter().any(|q| distance(&p, q) < radius * 1.001));
+        }
+        crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+            path_dir_out.join(format!("trimesh3_sampling__sample_poisson_disk_triangle_subdivision_local_euclidean_distance__{name}.obj")),
+            &[] as &[[usize; 2]],
+            &points,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn test_triangle_subdivision_special_meshes() {
+    use rand::SeedableRng;
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let mut sample = |tri2vtx: &[[usize; 3]], vtx2xyz: &[[f32; 3]], radius: f32| {
+        sample_poisson_disk_triangle_subdivision_local_euclidean_distance(
+            tri2vtx, vtx2xyz, radius, &mut rng,
+        )
+    };
+    let mut vtx2xyz = vec![
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [1., 1., 0.],
+        [0., 1., 0.],
+        [0., 0., 0.01],
+        [1., 0., 0.01],
+        [1., 1., 0.01],
+        [0., 1., 0.01],
+    ];
+    // each of the disconnected sheets accepts exactly one point
+    let points = sample(&[[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]], &vtx2xyz, 2.);
+    assert_eq!(points.len(), 2);
+    assert_ne!(points[0][2], points[1][2]);
+    // no triangle, and only a triangle without area
+    assert!(sample(&[], &[], 0.1).is_empty());
+    assert!(sample(&[[0, 1, 1]], &vtx2xyz, 0.1).is_empty());
+    // a triangle without area among the others
+    assert!(!sample(&[[0, 1, 1], [0, 1, 2]], &vtx2xyz, 0.1).is_empty());
+    // Far from the origin, the subdivision ends even if it reaches the resolution of `f32`.
+    vtx2xyz.iter_mut().for_each(|p| p[0] += 1000.);
+    assert!(!sample(&[[0, 1, 2], [0, 2, 3]], &vtx2xyz, 0.05).is_empty());
+}
+
+#[test]
+fn test_local_sample_search() {
+    use rand::{RngExt, SeedableRng};
+    // compare against the search without the bins on a folded strip with thin gaps
+    let vtx2xyz: Vec<[f32; 3]> = (0..12)
+        .map(|i| {
+            [
+                (i / 2 % 2) as f32,
+                (i % 2) as f32 * 0.7,
+                (i / 2) as f32 * 0.04,
+            ]
+        })
+        .collect();
+    let tri2vtx: Vec<[usize; 3]> = (0..10).map(|i| [i, i + 1, i + 2]).collect();
+    let tri2cumsumarea = crate::trimesh::tri2cumsumarea(&tri2vtx, vtx2xyz.as_flattened(), 3);
+    let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+    let radius = 0.05;
+    let mut search = LocalSampleSearch::new(&tri2vtx, &vtx2xyz, radius);
+    assert!(search.bin2smpl.len() > 10 * tri2vtx.len());
+    let tri2adjtri = search.tri2adjtri.clone();
+    let mut samples = vec![];
+    let mut elem2smpl = HashMap::<usize, Vec<usize>>::new();
+    let mut num_near = 0;
+    for _ in 0..5000 {
+        let point = crate::trimesh::sample_uniformly(&tri2cumsumarea, rng.random(), rng.random());
+        let pos = point.position(&tri2vtx, &vtx2xyz);
+        let is_near = is_point_inside_sphere(
+            &point,
+            radius,
+            &samples,
+            &elem2smpl,
+            &vtx2xyz,
+            &tri2vtx,
+            tri2adjtri.as_flattened(),
+        );
+        assert_eq!(search.is_near(point.i_tri, &pos, radius), is_near);
+        num_near += is_near as usize;
+        if !is_near {
+            elem2smpl
+                .entry(point.i_tri)
+                .or_default()
+                .push(samples.len());
+            samples.push(point);
+            search.push(point.i_tri, pos);
+        }
+    }
+    assert!(num_near > 500 && samples.len() > 500);
 }
