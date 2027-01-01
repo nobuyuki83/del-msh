@@ -165,7 +165,7 @@ fn test_subdivide() {
     let path_dir_asset = std::path::Path::new("../asset/");
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
-    let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, u32, f32>(
+    let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, u32, f32>(
         path_dir_asset.join("bunny_1k.obj"),
         Some(1.0),
     )
@@ -174,7 +174,7 @@ fn test_subdivide() {
     let (tri2vtx1, vtx2xyz1) = subdivide(&tri2vtx, &vtx2xyz);
     assert_eq!(tri2vtx1.len(), tri2vtx.len() * 4);
     assert_eq!(vtx2xyz1.len(), vtx2xyz.len() + num_edge);
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join("trimesh__subdivide.obj"),
         &tri2vtx1,
         &vtx2xyz1,

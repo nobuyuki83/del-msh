@@ -488,12 +488,12 @@ mod tests {
         let mut vtx2quat = vec![del_geo_core::quaternion::identity(); vtx2xyz.len()];
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh3_arap__arap_edge.obj"),
             &problem.tri2vtx,
             &problem.vtx2xyz_ini,
         )?;
-        let mut cache = crate::io_pc2::Writer::new(
+        let mut cache = crate::io::pc2::Writer::new(
             path_dir_out.join("trimesh3_arap__arap_edge.pc2"),
             vtx2xyz.len(),
             0.,
@@ -634,7 +634,7 @@ mod tests {
         let arap = new_arap_edge(&problem);
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh3_arap__arap.obj"),
             &problem.tri2vtx,
             &problem.vtx2xyz_ini,
@@ -645,7 +645,7 @@ mod tests {
          -> anyhow::Result<()> {
             let mut vtx2xyz = problem.vtx2xyz_ini.clone();
             let mut vtx2quat = vec![del_geo_core::quaternion::identity(); vtx2xyz.len()];
-            let mut cache = crate::io_pc2::Writer::new(
+            let mut cache = crate::io::pc2::Writer::new(
                 path_dir_out.join(format!("trimesh3_arap__arap__{name}.pc2")),
                 vtx2xyz.len(),
                 0.,

@@ -301,12 +301,12 @@ fn test_cantilever() -> anyhow::Result<()> {
         &del_geo_core::tet::IDX2NODE,
     );
     let tri2vtx = tri2vtx.as_chunks::<3>().0;
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join("projective_dynamics3__cantilever.obj"),
         tri2vtx,
         &beam.vtx2xyz_ini,
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir_out.join("projective_dynamics3__cantilever.pc2"),
         num_vtx,
         1.0,

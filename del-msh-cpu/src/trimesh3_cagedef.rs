@@ -134,14 +134,14 @@ mod tests {
         time2cage: impl Fn(f64) -> Vec<[f64; 3]>,
         check: impl Fn(&[[f64; 3]], &[[f64; 3]]),
     ) -> anyhow::Result<()> {
-        use crate::io_wavefront_obj::save_tri2vtx_vtx2xyz;
+        use crate::io::wavefront_obj::save_tri2vtx_vtx2xyz;
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
         let path = |detail: &str| path_dir_out.join(format!("trimesh3_cagedef__{name}__{detail}"));
         save_tri2vtx_vtx2xyz(path("bunny.obj"), mesh.tri2vtx, mesh.vtx2xyz)?;
         save_tri2vtx_vtx2xyz(path("cage.obj"), cage.tri2vtx, cage.vtx2xyz)?;
         let new_cache = |detail: &str, num_vtx: usize| {
-            crate::io_pc2::Writer::new(path(detail), num_vtx, 0., 1.)
+            crate::io::pc2::Writer::new(path(detail), num_vtx, 0., 1.)
         };
         let mut cache = new_cache("bunny.pc2", mesh.vtx2xyz.len())?;
         let mut cache_cage = new_cache("cage.pc2", cage.vtx2xyz.len())?;
@@ -158,7 +158,7 @@ mod tests {
 
     fn bunny() -> anyhow::Result<TriMesh> {
         let (tri2vtx, vtx2xyz) =
-            crate::io_wavefront_obj::load_tri_mesh("../asset/bunny_1k.obj", Some(1.0))?;
+            crate::io::wavefront_obj::load_tri_mesh("../asset/bunny_1k.obj", Some(1.0))?;
         Ok(TriMesh { tri2vtx, vtx2xyz })
     }
 

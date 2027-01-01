@@ -678,7 +678,7 @@ fn test_ccd_bunny_1k_torus() {
 
     let gap = 0.8;
     let (tri2vtx, vtx2xyz_start, num_bunny_vtx) = {
-        let (mut tri2vtx, mut vtx2xyz_start) = crate::io_wavefront_obj::load_tri_mesh::<
+        let (mut tri2vtx, mut vtx2xyz_start) = crate::io::wavefront_obj::load_tri_mesh::<
             _,
             usize,
             f64,
@@ -786,7 +786,7 @@ fn test_ccd_bunny_1k_torus() {
         .collect();
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join("trimesh3_intersection_time__ccd_bunny_1k_torus.obj"),
         &tri2vtx,
         &vtx2xyz_contact,

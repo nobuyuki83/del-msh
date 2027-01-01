@@ -33,7 +33,7 @@ const OFFSET_NUM_SAMPLE: u64 = 28;
 /// ```no_run
 /// # fn main() -> anyhow::Result<()> {
 /// let mut vtx2xyz = vec![0f32, 0., 0., 1., 0., 0., 0., 1., 0.];
-/// let mut cache = del_msh_cpu::io_pc2::Writer::new("output.pc2", vtx2xyz.len() / 3, 1.0, 1.0)?;
+/// let mut cache = del_msh_cpu::io::pc2::Writer::new("output.pc2", vtx2xyz.len() / 3, 1.0, 1.0)?;
 /// for _i_frame in 0..300 {
 ///     vtx2xyz.iter_mut().for_each(|v| *v += 0.01); // simulation step
 ///     cache.write_frame(&vtx2xyz)?;

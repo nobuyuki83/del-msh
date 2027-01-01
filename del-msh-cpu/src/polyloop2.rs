@@ -462,7 +462,7 @@ fn test_mean_value_coordinates_contour() {
                 )
             })
             .collect();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
             path_dir_out.join(format!(
                 "polyloop2__mean_value_coordinates_contour__{name}.obj"
             )),
@@ -749,7 +749,7 @@ fn test_wdw_sdf_u_shape() -> anyhow::Result<()> {
     }
     let out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(out)?;
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
         out.join("polyloop2__wdw_sdf__u_shape.obj"),
         &tri2vtx,
         &vtx2xyz,
@@ -917,7 +917,7 @@ fn test_sample_poisson_disk() {
             .iter()
             .map(|&[x, y]| [x, y, 0.])
             .collect();
-        crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_edge2vtx_vtx2xyz(
             path_dir_out.join("polyloop2__sample_poisson_disk.obj"),
             &[[0usize, 1], [1, 2], [2, 3], [3, 0]],
             &flat3,

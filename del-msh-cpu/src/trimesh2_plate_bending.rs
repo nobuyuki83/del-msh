@@ -148,7 +148,7 @@ mod tests {
             .collect();
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join(format!("trimesh2_plate_bending__{name}_{nx}x{ny}.obj")),
             &tri2vtx,
             &vtx2xyz_def,

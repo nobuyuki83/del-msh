@@ -135,7 +135,7 @@ impl Scene {
 /// `(elem2idx_offset, idx2vtx, vtx2xyz)` of a mesh with tetrahedra, pyramids, prisms and hexahedra
 pub fn polyhedron_mesh() -> (Vec<u32>, Vec<u32>, Vec<[f32; 3]>) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../asset/cfd_mesh.txt");
-    let mesh = del_msh_cpu::io_cfd_mesh_txt::read::<_, u32>(path).unwrap();
+    let mesh = del_msh_cpu::io::cfd_mesh_txt::read::<_, u32>(path).unwrap();
     let num_elem =
         mesh.tet2vtx.len() + mesh.pyrmd2vtx.len() + mesh.prism2vtx.len() + mesh.hex2vtx.len();
     let num_idx = mesh.tet2vtx.len() * 4

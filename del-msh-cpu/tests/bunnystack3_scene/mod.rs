@@ -95,7 +95,7 @@ pub fn bunny_tet_mesh(ndiv: usize) -> anyhow::Result<(Vec<[usize; 4]>, Vec<[f64;
     use del_msh_cpu::{isosurface_stuffing, trimesh3_proximity};
     // leave a margin around the bunny in the unit cube
     let size = 0.9;
-    let (tri2vtx, vtx2xyz) = del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(size),
     )?;
@@ -140,7 +140,7 @@ pub struct Recorder {
     vtx2body: Vec<usize>,
     /// vertices on the surface in the ascending order
     vtxsurf2vtx: Vec<usize>,
-    cache: del_msh_cpu::io_pc2::Writer,
+    cache: del_msh_cpu::io::pc2::Writer,
 }
 
 impl Recorder {
@@ -155,14 +155,14 @@ impl Recorder {
         vtx2body: Vec<usize>,
         vtx2xyz_ini: &[[f64; 3]],
     ) -> anyhow::Result<Self> {
-        use del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz;
+        use del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz;
         if let Some(dir) = std::path::Path::new(path_stem).parent() {
             std::fs::create_dir_all(dir)?;
         }
         let mut vtxsurf2vtx = tri2vtx.as_flattened().to_vec();
         vtxsurf2vtx.sort_unstable();
         vtxsurf2vtx.dedup();
-        let cache = del_msh_cpu::io_pc2::Writer::new(
+        let cache = del_msh_cpu::io::pc2::Writer::new(
             format!("{path_stem}.pc2"),
             vtxsurf2vtx.len(),
             1.0,

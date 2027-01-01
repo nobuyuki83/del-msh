@@ -308,18 +308,21 @@ pub fn load_tet_mesh(path: &std::path::Path) -> (Vec<[usize; 4]>, Vec<[f32; 3]>)
 
 #[cfg(test)]
 mod test {
-    use crate::io_vtk::VtkElementType;
+    use crate::io::vtk::VtkElementType;
 
     #[test]
     fn trimesh3_scalardata() {
         let (tri2vtx, vtx2xyz) = crate::trimesh3_primitive::hemisphere_zup::<f64>(1., 16, 32);
-        let path =
-            std::path::Path::new("../target/out_del_msh_cpu/io_vtk__trimesh3_scalardata.vtk");
+        let path = std::path::Path::new("../target/out_del_msh_cpu/vtk__trimesh3_scalardata.vtk");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = std::fs::File::create(path).expect("file not found.");
-        crate::io_vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz).unwrap();
-        crate::io_vtk::write_vtk_cells(&mut file, VtkElementType::TRIANGLE, tri2vtx.as_flattened())
-            .unwrap();
+        crate::io::vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz).unwrap();
+        crate::io::vtk::write_vtk_cells(
+            &mut file,
+            VtkElementType::TRIANGLE,
+            tri2vtx.as_flattened(),
+        )
+        .unwrap();
         let vtx2data = {
             let mut vtx2data = Vec::<f64>::with_capacity(vtx2xyz.len());
             for xyz in vtx2xyz.iter() {
@@ -330,6 +333,6 @@ mod test {
         };
         use std::io::Write;
         let _ = writeln!(file, "POINT_DATA {}", vtx2xyz.len());
-        let _ = crate::io_vtk::write_vtk_data_point_scalar(&mut file, &vtx2data, vtx2xyz.len(), 1);
+        let _ = crate::io::vtk::write_vtk_data_point_scalar(&mut file, &vtx2data, vtx2xyz.len(), 1);
     }
 }

@@ -439,12 +439,12 @@ fn simulate(
 
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out)?;
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join(format!("{name}.obj")),
         &cloth.tri2vtx,
         &cloth.vtx2xyz_ini,
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir_out.join(format!("{name}.pc2")),
         cloth.vtx2xyz_ini.len(),
         1.0,
@@ -540,7 +540,7 @@ fn test_drape_over_sphere() -> anyhow::Result<()> {
             .vtx2xyz
             .iter_mut()
             .for_each(|p| p.add_in_place(&center));
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             format!("../target/out_del_msh_cpu/{name}__sphere.obj"),
             &trimesh.tri2vtx,
             &trimesh.vtx2xyz,
@@ -651,7 +651,7 @@ fn test_drape_over_sphere() -> anyhow::Result<()> {
     let mut vtx2xyz_pred = vtx2xyz.clone();
     vtx2xn::add_scaled_vector(&mut vtx2xyz_pred, 0.05 * LEN, &vtx2dxyz);
     for (detail, vtx2xyz) in [("equilibrium", &vtx2xyz), ("prediction", &vtx2xyz_pred)] {
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             format!("../target/out_del_msh_cpu/{name}__{detail}.obj"),
             &cloth.tri2vtx,
             vtx2xyz,

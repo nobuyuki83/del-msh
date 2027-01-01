@@ -453,12 +453,12 @@ fn test_relax_cylinder() -> anyhow::Result<()> {
     //
     let tube = |vtx2xyz: &[[f64; 3]]| tube_mesh(&polyloop2vtx, vtx2xyz, yarns.material.radius);
     let (tri2node, node2xyz) = tube(&vtx2xyz_ini);
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir.join(format!("{NAME}.obj")),
         &tri2node,
         &node2xyz,
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir.join(format!("{NAME}.pc2")),
         node2xyz.len(),
         0.,
@@ -479,7 +479,7 @@ fn test_relax_cylinder() -> anyhow::Result<()> {
         },
     )?;
     cache.finish()?;
-    del_msh_cpu::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_edge2vtx_vtx2xyz(
         path_dir.join(format!("{NAME}__centerline.obj")),
         &yarns.edge2vtx,
         &vtx2xyz,
@@ -538,12 +538,12 @@ fn test_stretch_cylinder() -> anyhow::Result<()> {
     //
     let tube = |vtx2xyz: &[[f64; 3]]| tube_mesh(&polyloop2vtx, vtx2xyz, yarns.material.radius);
     let (tri2node, node2xyz) = tube(&vtx2xyz);
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir.join(format!("{NAME}.obj")),
         &tri2node,
         &node2xyz,
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir.join(format!("{NAME}.pc2")),
         node2xyz.len(),
         0.,
@@ -611,7 +611,7 @@ fn test_stretch_cylinder() -> anyhow::Result<()> {
         history.push([disp, force, energy.total()]);
     }
     cache.finish()?;
-    del_msh_cpu::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_edge2vtx_vtx2xyz(
         path_dir.join(format!("{NAME}__centerline.obj")),
         &yarns.edge2vtx,
         &vtx2xyz,

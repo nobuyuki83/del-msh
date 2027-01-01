@@ -263,7 +263,7 @@ fn test_extend_avoid_intersection_barnes_hut() {
 fn test_extend_avoid_intersection_bunny_1k() -> anyhow::Result<()> {
     use crate::trimesh3_intersection::search_bruteforce;
 
-    let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -301,7 +301,7 @@ fn test_extend_avoid_intersection_bunny_1k() -> anyhow::Result<()> {
 
     let out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(out)?;
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         out.join("trimesh3_approx_distance__extend_avoid_intersection_bunny_1k.obj"),
         &tri2vtx,
         &vtx2xyz_inflated,
@@ -313,7 +313,7 @@ fn test_extend_avoid_intersection_bunny_1k_hairs() -> anyhow::Result<()> {
     use rand::{RngExt, SeedableRng};
     use rayon::prelude::*;
 
-    let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -359,7 +359,7 @@ fn test_extend_avoid_intersection_bunny_1k_hairs() -> anyhow::Result<()> {
     let out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(out)?;
     let hair2vtx_offset: Vec<_> = (0..=num_samples).map(|i| i * (num_iter + 1)).collect();
-    crate::io_wavefront_obj::save_polyline2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_polyline2vtx_vtx2xyz(
         out.join("trimesh3_approx_distance__extend_avoid_intersection_bunny_1k_hairs.obj"),
         &hair2vtx_offset,
         &vtx2xyz_hairs,

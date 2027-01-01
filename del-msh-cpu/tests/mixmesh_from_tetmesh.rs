@@ -29,11 +29,11 @@ mod tests {
             let mut file =
                 std::fs::File::create(path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh.vtk"))
                     .expect("file not found.");
-            del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
+            del_msh_cpu::io::vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
                 .unwrap();
-            del_msh_cpu::io_vtk::write_vtk_cells(
+            del_msh_cpu::io::vtk::write_vtk_cells(
                 &mut file,
-                del_msh_cpu::io_vtk::VtkElementType::TETRA,
+                del_msh_cpu::io::vtk::VtkElementType::TETRA,
                 &tet2vtx,
             )
             .unwrap();
@@ -52,7 +52,7 @@ mod tests {
             &del_geo_core::tet::FACE2IDX,
             &del_geo_core::tet::IDX2NODE,
         );
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("mixmesh_from_tetmesh__hoge__boundary.obj"),
             tri2vtx.as_chunks::<3>().0,
             vtx2xyz.as_chunks::<3>().0,
@@ -143,7 +143,7 @@ mod tests {
                 &jdx2elem,
             )
         };
-        del_msh_cpu::io_wavefront_obj::save_elem2idx_idx2vtx_vtx2xyz(
+        del_msh_cpu::io::wavefront_obj::save_elem2idx_idx2vtx_vtx2xyz(
             path_dir_out.join("mixmesh_from_tetmesh__hoge__polyhedron_surf.obj"),
             &oelem2ldx_offset,
             &ldx2vtx,
@@ -156,9 +156,9 @@ mod tests {
                 path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh1.vtk"),
             )
             .expect("file not found.");
-            del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
+            del_msh_cpu::io::vtk::write_vtk_points(&mut file, "hoge", vtx2xyz.as_chunks::<3>().0)
                 .unwrap();
-            del_msh_cpu::io_vtk::write_vtk_cells_mix(
+            del_msh_cpu::io::vtk::write_vtk_cells_mix(
                 &mut file,
                 tet2vtx.as_chunks::<4>().0,
                 &pyrmd2vtx,
@@ -245,9 +245,9 @@ mod tests {
                 path_dir_out.join("mixmesh_from_tetmesh__hoge__tetmesh2.vtk"),
             )
             .expect("file not found.");
-            del_msh_cpu::io_vtk::write_vtk_points(&mut file, "hoge", nvtx2xyz.as_chunks::<3>().0)
+            del_msh_cpu::io::vtk::write_vtk_points(&mut file, "hoge", nvtx2xyz.as_chunks::<3>().0)
                 .unwrap();
-            del_msh_cpu::io_vtk::write_vtk_cells_mix(
+            del_msh_cpu::io::vtk::write_vtk_cells_mix(
                 &mut file,
                 tet2vtx.as_chunks::<4>().0,
                 &pyrmd2vtx,

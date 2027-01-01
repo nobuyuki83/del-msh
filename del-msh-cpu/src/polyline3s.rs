@@ -310,7 +310,7 @@ mod tests {
         let (num_row, num_loop, num_seg) = (4, 5, 64);
         let (row_offset, a, h, d) = (4.5f64, 1.5, 4.0, 1.0);
         let (polyline2vtx, vtx2xyz) = plain_knit(num_row, num_loop, num_seg, row_offset, a, h, d);
-        crate::io_wavefront_obj::save_polyline2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_polyline2vtx_vtx2xyz(
             path_dir.join("polyline3s__plain_knit.obj"),
             &polyline2vtx,
             &vtx2xyz,
@@ -350,8 +350,12 @@ mod tests {
         let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir).unwrap();
         let (tri2vtx, vtx2xyz) = crate::polyline3::to_trimesh3_ribbon(vtx2xyz, vtx2framex, 0.1);
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(path_dir.join(file_name), &tri2vtx, &vtx2xyz)
-            .unwrap();
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
+            path_dir.join(file_name),
+            &tri2vtx,
+            &vtx2xyz,
+        )
+        .unwrap();
     }
 
     /// randomly move the DoFs that are not fixed

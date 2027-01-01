@@ -403,7 +403,7 @@ pub fn test_elem2volume() {
     //
     let (elem2idx_offset, idx2vtx, vtx2xyz) = {
         let data =
-            crate::io_cfd_mesh_txt::read::<_, u32>(path_dir_asset.join("cfd_mesh.txt")).unwrap();
+            crate::io::cfd_mesh_txt::read::<_, u32>(path_dir_asset.join("cfd_mesh.txt")).unwrap();
         let num_elem =
             data.tet2vtx.len() + data.pyrmd2vtx.len() + data.prism2vtx.len() + data.hex2vtx.len();
         let num_idx = data.tet2vtx.len() * 4
@@ -464,8 +464,8 @@ pub fn test_elem2volume() {
             let mut file =
                 std::fs::File::create(path_dir_out.join("polyhedron_mesh__elem2volume.vtk"))
                     .expect("file not found.");
-            crate::io_vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz0).unwrap();
-            crate::io_vtk::write_vtk_cells_polyhedron(&mut file, &elem2idx0_offset, &idx2vtx0)
+            crate::io::vtk::write_vtk_points(&mut file, "hoge", &vtx2xyz0).unwrap();
+            crate::io::vtk::write_vtk_cells_polyhedron(&mut file, &elem2idx0_offset, &idx2vtx0)
                 .unwrap();
         }
     }

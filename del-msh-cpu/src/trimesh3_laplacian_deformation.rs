@@ -385,12 +385,12 @@ pub(crate) mod tests {
         let mut vtx2xyz = problem.vtx2xyz_ini.clone();
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh3_laplacian_deformation__cylinder.obj"),
             &problem.tri2vtx,
             &problem.vtx2xyz_ini,
         )?;
-        let mut cache = crate::io_pc2::Writer::new(
+        let mut cache = crate::io::pc2::Writer::new(
             path_dir_out.join("trimesh3_laplacian_deformation__cylinder.pc2"),
             vtx2xyz.len(),
             0.,

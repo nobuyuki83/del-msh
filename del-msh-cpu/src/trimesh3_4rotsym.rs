@@ -178,7 +178,7 @@ fn test_singular_triangles_euler_characteristic() -> anyhow::Result<()> {
     use rand::SeedableRng;
     let sphere = crate::trimesh3_primitive::sphere_yup::<usize, f64>(1.0, 32, 32);
     let torus = crate::trimesh3_primitive::torus_zup::<usize, f64>(1.0, 0.4, 48, 24);
-    let bunny = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let bunny = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -229,7 +229,7 @@ fn save_singularity_as_spheres(
         };
         out_vtx2rgb.resize(out_vtx2xyz.len(), rgb);
     }
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
         path,
         &out_tri2vtx,
         &out_vtx2xyz,
@@ -242,7 +242,7 @@ fn test_multilevel() -> anyhow::Result<()> {
     use rand::SeedableRng;
     let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir)?;
-    let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -264,7 +264,7 @@ fn test_multilevel() -> anyhow::Result<()> {
     println!("#singular triangles: multilevel {num_singular}, single {num_singular_single}");
     assert!(num_singular < num_singular_single);
 
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir.join("trimesh3_4rotsym__multilevel__trimesh.obj"),
         &tri2vtx,
         &vtx2xyz,
@@ -288,7 +288,7 @@ fn test_multilevel() -> anyhow::Result<()> {
     let edge2node: Vec<_> = (0..node2xyz.len() / 2)
         .map(|i| [i * 2, i * 2 + 1])
         .collect();
-    crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_edge2vtx_vtx2xyz(
         path_dir.join("trimesh3_4rotsym__multilevel__cross.obj"),
         &edge2node,
         &node2xyz,

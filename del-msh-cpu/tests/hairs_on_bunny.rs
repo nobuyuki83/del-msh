@@ -424,7 +424,7 @@ fn test_fall() -> anyhow::Result<()> {
         tol: 1.0e-5,
     };
     // the bunny is about 0.2 m tall
-    let (tri2vtx, vtx2xyz) = del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f32>(
+    let (tri2vtx, vtx2xyz) = del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f32>(
         "../asset/bunny_1k.obj",
         None,
     )?;
@@ -459,18 +459,18 @@ fn test_fall() -> anyhow::Result<()> {
     // output
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out)?;
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join(format!("{NAME}__bunny.obj")),
         &body.tri2vtx,
         &body.vtx2xyz,
     )?;
     let (tri2vtx, vtx2xyz) = ribbons(&hairs);
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join(format!("{NAME}.obj")),
         &tri2vtx,
         &vtx2xyz,
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir_out.join(format!("{NAME}.pc2")),
         vtx2xyz.len(),
         1.0,

@@ -719,14 +719,14 @@ pub(crate) mod tests {
             Some(name) => {
                 let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
                 std::fs::create_dir_all(path_dir_out)?;
-                crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+                crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                     path_dir_out.join(format!("{name}.obj")),
                     &beam.shell.tri2vtx,
                     &solver.pose.vtx2xyz,
                 )?;
                 let path = path_dir_out.join(format!("{name}.pc2"));
                 let mut cache =
-                    crate::io_pc2::Writer::new(path, solver.pose.vtx2xyz.len(), 1.0, 1.0)?;
+                    crate::io::pc2::Writer::new(path, solver.pose.vtx2xyz.len(), 1.0, 1.0)?;
                 cache.write_frame(solver.pose.vtx2xyz.as_flattened())?;
                 Some(cache)
             }

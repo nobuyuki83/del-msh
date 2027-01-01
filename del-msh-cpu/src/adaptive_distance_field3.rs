@@ -449,7 +449,7 @@ fn hoge() {
         let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
         assert!((r - 0.33).abs() < 0.01, "{r}");
     }
-    crate::io_wavefront_obj::save_tri2xyz(
+    crate::io::wavefront_obj::save_tri2xyz(
         path_dir_out.join("adaptive_distance_field3__hoge.obj"),
         tri2xyz.as_flattened().as_chunks::<9>().0,
     )
@@ -606,7 +606,7 @@ fn level_by_level_with_triangle_mesh() {
     {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
-        crate::io_wavefront_obj::save_tri2xyz(
+        crate::io::wavefront_obj::save_tri2xyz(
             path_dir_out.join("adaptive_distance_field3__level_by_level_with_triangle_mesh.obj"),
             tri2xyz.as_flattened().as_chunks::<9>().0,
         )

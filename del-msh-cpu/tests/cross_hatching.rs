@@ -412,7 +412,7 @@ fn save_singularity_as_spheres(
         };
         out_vtx2rgb.resize(out_vtx2xyz.len(), rgb);
     }
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
         path,
         &out_tri2vtx,
         &out_vtx2xyz,
@@ -430,7 +430,7 @@ fn test_bunny() -> anyhow::Result<()> {
         min_length: 2. * SPACING,
         num_candidate: 30000,
     };
-    let (tri2vtx, vtx2xyz) = del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -445,7 +445,7 @@ fn test_bunny() -> anyhow::Result<()> {
     // output
     let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir)?;
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir.join("cross_hatching__bunny__trimesh.obj"),
         &surf.tri2vtx,
         &surf.vtx2xyz,
@@ -456,7 +456,7 @@ fn test_bunny() -> anyhow::Result<()> {
         .flat_map(|w| (w[0] + 1..w[1]).map(|i| [i - 1, i]))
         .collect();
     let vtx2xyz: Vec<[f64; 3]> = strokes.samples.iter().map(|s| s.pos).collect();
-    del_msh_cpu::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_edge2vtx_vtx2xyz(
         path_dir.join("cross_hatching__bunny__stroke.obj"),
         &edge2vtx,
         &vtx2xyz,

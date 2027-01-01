@@ -342,12 +342,12 @@ mod tests {
             std::fs::create_dir_all(path_dir_out)?;
             let stem =
                 format!("trimesh3_shell_elastoplastic__dynamic_tip_loading_and_unloading__{name}");
-            crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+            crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                 path_dir_out.join(format!("{stem}.obj")),
                 &shell.shell().tri2vtx,
                 &solver.pose.vtx2xyz,
             )?;
-            let mut cache = crate::io_pc2::Writer::new(
+            let mut cache = crate::io::pc2::Writer::new(
                 path_dir_out.join(format!("{stem}.pc2")),
                 solver.pose.vtx2xyz.len(),
                 1.0,

@@ -25,7 +25,7 @@ fn make_toy_problem(fpath_start: &str, fpath_goal: &str) {
         let mut tri2vtx0 = tri2vtx.to_vec();
         let tri2vtx1 = tri2vtx.to_vec();
         del_msh_cpu::uniform_mesh::merge(&mut tri2vtx0, &mut vtx2xyz0, &tri2vtx1, &vtx2xyz1);
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(fpath_start, &tri2vtx0, &vtx2xyz0)
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(fpath_start, &tri2vtx0, &vtx2xyz0)
             .unwrap()
     }
     {
@@ -40,7 +40,7 @@ fn make_toy_problem(fpath_start: &str, fpath_goal: &str) {
         let mut tri2vtx0 = tri2vtx.to_vec();
         let tri2vtx1 = tri2vtx.to_vec();
         del_msh_cpu::uniform_mesh::merge(&mut tri2vtx0, &mut vtx2xyz0, &tri2vtx1, &vtx2xyz1);
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(fpath_goal, &tri2vtx0, &vtx2xyz0)
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(fpath_goal, &tri2vtx0, &vtx2xyz0)
             .unwrap()
     }
 }
@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
     make_toy_problem(obj_file_path_start, obj_file_path_goal); // generate two .obj files in "del-mesh/target" directory
                                                                //
     let (tri2vtx, vtx2xyz_start) =
-        del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(obj_file_path_start, None)?;
+        del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(obj_file_path_start, None)?;
     /*
     {
         dbg!(tri2vtx.len()/3);
@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
      */
 
     let (_tri2vtx, vtx2xyz_goal) =
-        del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(obj_file_path_goal, None)?;
+        del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(obj_file_path_goal, None)?;
     assert_eq!(tri2vtx, _tri2vtx);
     let vtx2xyz_out =
         del_msh_cpu::trimesh3_move_avoid_intersection::match_vtx2xyz_while_avoid_collision(
@@ -81,7 +81,7 @@ fn main() -> anyhow::Result<()> {
                 num_iter: 20,
             },
         );
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         "target/del_msh_0__out.obj",
         &tri2vtx,
         vtx2xyz_out.as_chunks::<3>().0,

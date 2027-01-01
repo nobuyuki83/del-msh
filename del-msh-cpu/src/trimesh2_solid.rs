@@ -361,14 +361,14 @@ mod tests {
         std::fs::create_dir_all(path_dir_out)?;
         let to_xyz =
             |vtx2xy: &[[f64; 2]]| -> Vec<_> { vtx2xy.iter().map(|p| [p[0], p[1], 0.]).collect() };
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join(format!("{name}.obj")),
             &solid.tri2vtx,
             &to_xyz(&solid.vtx2xy_ini),
         )?;
         let num_vtx = solid.vtx2xy_ini.len();
         let path = path_dir_out.join(format!("{name}.pc2"));
-        let mut cache = crate::io_pc2::Writer::new(path, num_vtx, 1.0, 1.0)?;
+        let mut cache = crate::io::pc2::Writer::new(path, num_vtx, 1.0, 1.0)?;
         cache.write_frame(to_xyz(&solid.vtx2xy_ini).as_flattened())?;
         let vtx2xy_floor: Vec<_> = (0..=64)
             .map(|i| std::f64::consts::PI * (1. + i as f64 / 64.)) // lower half of the circle
@@ -378,7 +378,7 @@ mod tests {
                     .add(&[floor.rad * t.cos(), floor.rad * t.sin()])
             })
             .collect();
-        crate::io_wavefront_obj::save_vtx2xyz_as_polyline(
+        crate::io::wavefront_obj::save_vtx2xyz_as_polyline(
             path_dir_out.join(format!("{name}__floor.obj")),
             &to_xyz(&vtx2xy_floor),
         )?;

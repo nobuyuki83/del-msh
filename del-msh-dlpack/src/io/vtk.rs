@@ -55,9 +55,9 @@ fn io_vtk_write_mix_mesh(
     //
     let mut file = std::fs::File::create(&path)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
-    del_msh_cpu::io_vtk::write_vtk_points(&mut file, "vtx2xyz", vtx2xyz.as_chunks::<3>().0)
+    del_msh_cpu::io::vtk::write_vtk_points(&mut file, "vtx2xyz", vtx2xyz.as_chunks::<3>().0)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
-    del_msh_cpu::io_vtk::write_vtk_cells_mix::<u32>(
+    del_msh_cpu::io::vtk::write_vtk_cells_mix::<u32>(
         &mut file,
         tet2vtx.as_chunks::<4>().0,
         pyrmd2vtx.as_chunks::<5>().0,
@@ -85,7 +85,7 @@ fn io_vtk_write_points_with_velocity(
     //
     let mut file = std::fs::File::create(&path)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(format!("{path}: {e}")))?;
-    del_msh_cpu::io_vtk::write_vtk_points_with_velocity(
+    del_msh_cpu::io::vtk::write_vtk_points_with_velocity(
         &mut file,
         slice!(vtx2xyz, f32)
             .or_value_err("vtx2xyz")?
@@ -106,7 +106,7 @@ fn io_vtk_load_tet_mesh(
     path: String,
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
     let path = std::path::Path::new(&path);
-    let (tet2vtx, vtx2xyz) = del_msh_cpu::io_vtk::load_tet_mesh(path);
+    let (tet2vtx, vtx2xyz) = del_msh_cpu::io::vtk::load_tet_mesh(path);
     let num_tet = tet2vtx.len() as i64;
     let num_vtx = vtx2xyz.len() as i64;
     let tet2vtx_u32: Vec<u32> = tet2vtx

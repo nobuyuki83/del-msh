@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn test_raycast_trimesh3() -> anyhow::Result<()> {
         let (tri2vtx, vtx2xyz, vtx2uv) = {
-            let mut obj = crate::io_wavefront_obj::WavefrontObj::<usize, f32>::new();
+            let mut obj = crate::io::wavefront_obj::WavefrontObj::<usize, f32>::new();
             obj.load("../asset/spot/spot_triangulated.obj")?;
             let (tri2vtx, xyz, uv) = obj.unified_xyz_uv_as_trimesh();
             assert_eq!(xyz.len(), uv.len());

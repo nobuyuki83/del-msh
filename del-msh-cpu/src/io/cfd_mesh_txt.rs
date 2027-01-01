@@ -258,16 +258,16 @@ where
 #[cfg(test)]
 mod tests {
 
-    fn check(data: &crate::io_cfd_mesh_txt::DataFromCfdMeshTxt<u32>, name: &str) {
+    fn check(data: &crate::io::cfd_mesh_txt::DataFromCfdMeshTxt<u32>, name: &str) {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
         {
             let mut file = std::fs::File::create(
-                path_dir_out.join(format!("io_cfd_mesh_txt__test0__{}.vtk", name)),
+                path_dir_out.join(format!("cfd_mesh_txt__test0__{}.vtk", name)),
             )
             .expect("file not found.");
-            crate::io_vtk::write_vtk_points(&mut file, "hoge", &data.vtx2xyz).unwrap();
-            crate::io_vtk::write_vtk_cells_mix(
+            crate::io::vtk::write_vtk_points(&mut file, "hoge", &data.vtx2xyz).unwrap();
+            crate::io::vtk::write_vtk_cells_mix(
                 &mut file,
                 &data.tet2vtx,
                 &data.pyrmd2vtx,
@@ -331,7 +331,7 @@ mod tests {
         {
             let name = "cfd_mesh";
             let data =
-                crate::io_cfd_mesh_txt::read::<_, u32>(format!("../asset/{}.txt", name)).unwrap();
+                crate::io::cfd_mesh_txt::read::<_, u32>(format!("../asset/{}.txt", name)).unwrap();
             assert_eq!(data.tet2vtx.len(), 1);
             assert_eq!(data.pyrmd2vtx.len(), 1);
             assert_eq!(data.prism2vtx.len(), 1);
@@ -341,7 +341,7 @@ mod tests {
         {
             let name = "cfd_mesh1";
             let data =
-                crate::io_cfd_mesh_txt::read::<_, u32>(format!("../asset/{}.txt", name)).unwrap();
+                crate::io::cfd_mesh_txt::read::<_, u32>(format!("../asset/{}.txt", name)).unwrap();
             assert_eq!(data.tet2vtx.len(), 1);
             assert_eq!(data.pyrmd2vtx.len(), 1);
             assert_eq!(data.prism2vtx.len(), 1);

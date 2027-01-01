@@ -236,12 +236,12 @@ mod tests {
             let vtx2xyz = trimesh3.vtx2xyz.iter();
             vtx2xyz.map(|p| state.transform_position(p)).collect()
         };
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir.join("rigid3__ellipsoid_free_rotation.obj"),
             &trimesh3.tri2vtx,
             &deform(&state),
         )?;
-        let mut cache = crate::io_pc2::Writer::new(
+        let mut cache = crate::io::pc2::Writer::new(
             path_dir.join("rigid3__ellipsoid_free_rotation.pc2"),
             trimesh3.vtx2xyz.len(),
             1.0,

@@ -553,7 +553,7 @@ fn test_stack() -> anyhow::Result<()> {
     std::fs::create_dir_all(path_dir_out)?;
     let to_xyz =
         |vtx2xy: &[[f64; 2]]| -> Vec<_> { vtx2xy.iter().map(|p| [p[0], p[1], 0.]).collect() };
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join("softballstack2__stack.obj"),
         &balls.tri2vtx,
         &to_xyz(&balls.vtx2xy_ini),
@@ -566,11 +566,11 @@ fn test_stack() -> anyhow::Result<()> {
                 .add(&[container.rad * t.cos(), container.rad * t.sin()])
         })
         .collect();
-    del_msh_cpu::io_wavefront_obj::save_vtx2xyz_as_polyline(
+    del_msh_cpu::io::wavefront_obj::save_vtx2xyz_as_polyline(
         path_dir_out.join("softballstack2__stack__container.obj"),
         &to_xyz(&vtx2xy_container),
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir_out.join("softballstack2__stack.pc2"),
         num_vtx,
         1.0,

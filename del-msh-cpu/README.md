@@ -25,7 +25,7 @@ Make a sphere, compute its normals and vertex adjacency, shoot a ray at it, and 
 ```rust
 use del_msh_cpu::trimesh3_intersection_ray::TriMesh3WithBvhRef;
 use del_msh_cpu::{
-    bvhnode2aabb3, bvhnodes_morton, io_wavefront_obj, trimesh3, trimesh3_intersection_ray,
+    bvhnode2aabb3, bvhnodes_morton, io, trimesh3, trimesh3_intersection_ray,
     trimesh3_primitive, vtx2vtx,
 };
 
@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("hit triangle {} at distance {}", point.i_tri, t);
     }
 
-    io_wavefront_obj::save_tri2vtx_vtx2xyz("sphere.obj", &mesh.tri2vtx, &mesh.vtx2xyz)?;
+    io::wavefront_obj::save_tri2vtx_vtx2xyz("sphere.obj", &mesh.tri2vtx, &mesh.vtx2xyz)?;
     Ok(())
 }
 ```

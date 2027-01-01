@@ -419,7 +419,7 @@ impl Shape {
     /// shape and the center of mass from the center of the bounding box
     fn bunny(size: f64, density: f64) -> anyhow::Result<(Self, [f64; 3])> {
         use del_msh_cpu::{bvhnodes_morton, elem2center};
-        let (tri2vtx, vtx2xyz) = del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        let (tri2vtx, vtx2xyz) = del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
             "../asset/bunny_1k.obj",
             Some(size),
         )?;

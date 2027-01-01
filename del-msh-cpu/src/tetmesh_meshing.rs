@@ -942,10 +942,10 @@ mod tests {
                 std::fs::create_dir_all(path_dir_out)?;
                 let path = path_dir_out.join("tetmesh_meshing__delaunay_random.vtk");
                 let mut file = std::fs::File::create(path)?;
-                crate::io_vtk::write_vtk_points(&mut file, "delaunay", &vtx2xyz)?;
-                crate::io_vtk::write_vtk_cells(
+                crate::io::vtk::write_vtk_points(&mut file, "delaunay", &vtx2xyz)?;
+                crate::io::vtk::write_vtk_cells(
                     &mut file,
-                    crate::io_vtk::VtkElementType::TETRA,
+                    crate::io::vtk::VtkElementType::TETRA,
                     tet2vtx.as_flattened(),
                 )?;
             }

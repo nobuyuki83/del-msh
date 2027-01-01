@@ -491,7 +491,7 @@ fn test_screened_poisson_with_duplicate_points() -> anyhow::Result<()> {
             .zip(field)
             .flat_map(|(p, v)| [*p, p.add(v)])
             .collect();
-        crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(out.join(name), &edges, &xyz)?;
+        crate::io::wavefront_obj::save_edge2vtx_vtx2xyz(out.join(name), &edges, &xyz)?;
     }
     Ok(())
 }

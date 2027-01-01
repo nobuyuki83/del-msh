@@ -228,7 +228,7 @@ fn test_region_growing_on_open_mesh() {
 #[ignore = "Slow experimental detector. Inspect the exported candidate planes manually."]
 fn test_symmetry_detection_spot() -> anyhow::Result<()> {
     use del_geo_core::vec3::Vec3;
-    let (tri2vtx, vtx2xyz) = del_msh_cpu::io_wavefront_obj::load_tri_mesh::<_, usize, f32>(
+    let (tri2vtx, vtx2xyz) = del_msh_cpu::io::wavefront_obj::load_tri_mesh::<_, usize, f32>(
         "../asset/spot/spot_triangulated.obj",
         None,
     )?;
@@ -291,7 +291,7 @@ fn test_symmetry_detection_spot() -> anyhow::Result<()> {
             tris2vtx.as_chunks::<3>().0,
             &vtx2xyz,
         );
-        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             out.join(format!(
                 "symmetry_detection__symmetry_detection_spot__{i_sym}.obj"
             )),

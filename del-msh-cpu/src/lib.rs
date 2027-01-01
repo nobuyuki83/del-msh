@@ -67,14 +67,7 @@ pub mod extract;
 pub mod unindex;
 
 // io
-pub mod io_cfd_mesh_txt;
-pub mod io_nastran;
-pub mod io_off;
-pub mod io_pc2;
-pub mod io_ply;
-pub mod io_svg;
-pub mod io_vtk;
-pub mod io_wavefront_obj;
+pub mod io;
 
 // search
 pub mod bvhnode2aabb2;

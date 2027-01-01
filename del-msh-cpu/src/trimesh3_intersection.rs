@@ -338,7 +338,7 @@ fn test_is_intersect_to_obb3() {
                 let (tri2vtx_j, vtx2xyz_j) = crate::trimesh3_primitive::obb3(&obb_j);
                 crate::uniform_mesh::merge(&mut tri2vtx_i, &mut vtx2xyz_i, &tri2vtx_j, &vtx2xyz_j);
                 // output mesh to visualize the failure case
-                let _ = crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+                let _ = crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                     std::path::Path::new("../target/out_del_msh_cpu")
                         .join("trimesh3_intersection__is_intersect_to_obb3__fail.obj"),
                     &tri2vtx_i,

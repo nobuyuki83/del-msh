@@ -399,7 +399,7 @@ mod tests {
     fn test_collapse_edge() -> anyhow::Result<()> {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
-        let (mut tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        let (mut tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
             "../asset/bunny_1k.obj",
             Some(2.0),
         )?;
@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(num_boundary1.count(), num_boundary);
         // the adjacency is the same as the one built from scratch, i.e., the mesh is manifold
         assert_eq!(tri2tri_and_vtx2tri(&tri2vtx, num_vtx).0, tri2tri);
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh3_meshing__collapse_edge.obj"),
             &tri2vtx,
             &vtx2xyz,
@@ -508,7 +508,7 @@ mod tests {
             if name == "square" {
                 assert!((crate::trimesh3::area(&tri2vtx, &vtx2xyz) - 1.).abs() < 1.0e-10);
             }
-            crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+            crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                 path_dir_out.join(format!(
                     "trimesh3_meshing__insert_point_and_delaunay__{name}.obj"
                 )),
@@ -546,7 +546,7 @@ mod tests {
     fn test_simplify_quadric_error() -> anyhow::Result<()> {
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out)?;
-        let (tri2vtx0, vtx2xyz0) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        let (tri2vtx0, vtx2xyz0) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
             "../asset/bunny_1k.obj",
             Some(2.0),
         )?;
@@ -582,7 +582,7 @@ mod tests {
             println!("{num_tri_target} triangles: mean {mean}, max {max}");
             assert!(mean > mean_prev);
             mean_prev = mean;
-            crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+            crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                 path_dir_out.join(format!(
                     "trimesh3_meshing__simplify_quadric_error__{num_tri_target}.obj"
                 )),

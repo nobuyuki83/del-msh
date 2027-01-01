@@ -250,7 +250,7 @@ fn test_vertex_color() -> anyhow::Result<()> {
     use rand::{RngExt, SeedableRng};
     let path_dir = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir)?;
-    let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+    let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
         "../asset/bunny_1k.obj",
         Some(1.0),
     )?;
@@ -282,7 +282,7 @@ fn test_vertex_color() -> anyhow::Result<()> {
             })
             .collect();
         let vtx2rgb: Vec<_> = vtx2cluster.iter().map(|&i| cluster2rgb[i]).collect();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
             path_dir.join(format!(
                 "trimesh3_clustering_binary__vertex_color__{i_level}.obj"
             )),

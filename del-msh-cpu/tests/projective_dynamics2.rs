@@ -262,12 +262,12 @@ fn test_cantilever() -> anyhow::Result<()> {
     std::fs::create_dir_all(path_dir_out)?;
     let to_xyz =
         |vtx2xy: &[[f64; 2]]| -> Vec<_> { vtx2xy.iter().map(|p| [p[0], p[1], 0.]).collect() };
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path_dir_out.join("projective_dynamics2__cantilever.obj"),
         &beam.tri2vtx,
         &to_xyz(&beam.vtx2xy_ini),
     )?;
-    let mut cache = del_msh_cpu::io_pc2::Writer::new(
+    let mut cache = del_msh_cpu::io::pc2::Writer::new(
         path_dir_out.join("projective_dynamics2__cantilever.pc2"),
         num_vtx,
         1.0,

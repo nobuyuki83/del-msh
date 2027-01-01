@@ -143,7 +143,7 @@ fn test_vtx2dist_for_vtx2vtx() {
             [r, g, 1.0 - g]
         })
         .collect();
-    crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+    crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
         path_dir_out.join("dijkstra__vtx2dist_for_vtx2vtx.obj"),
         &trimesh3.tri2vtx,
         &trimesh3.vtx2xyz,

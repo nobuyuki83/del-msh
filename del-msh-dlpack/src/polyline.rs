@@ -90,6 +90,6 @@ fn polyline_save_wavefront_obj(vtx2xyz: &Bound<PyAny>, path: String) -> PyResult
     if xyz.is_empty() {
         return Err(value_err("cannot export an empty polyline"));
     }
-    del_msh_cpu::io_wavefront_obj::save_vtx2xyz_as_polyline(path, xyz)
+    del_msh_cpu::io::wavefront_obj::save_vtx2xyz_as_polyline(path, xyz)
         .map_err(|e| PyIOError::new_err(e.to_string()))
 }

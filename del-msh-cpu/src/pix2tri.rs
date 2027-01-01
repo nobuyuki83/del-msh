@@ -282,7 +282,7 @@ fn test_pix2tri() {
 
     let img_shape = (IMG_RES, IMG_RES);
     let (tri2vtx, vtx2xyz) =
-        crate::io_wavefront_obj::load_tri_mesh(path_dir_asset.join("bunny_50k.obj"), Some(1.0))
+        crate::io::wavefront_obj::load_tri_mesh(path_dir_asset.join("bunny_50k.obj"), Some(1.0))
             .unwrap();
     let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
     let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
@@ -385,7 +385,7 @@ fn test_pix2tri_rotated_camera() {
     const IMG_RES: usize = 128;
     let img_shape = (IMG_RES, IMG_RES);
     let (tri2vtx, vtx2xyz) =
-        crate::io_wavefront_obj::load_tri_mesh("../asset/bunny_1k.obj", Some(1.0)).unwrap();
+        crate::io::wavefront_obj::load_tri_mesh("../asset/bunny_1k.obj", Some(1.0)).unwrap();
     let node2tri_btree = crate::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
     let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh(
         0,

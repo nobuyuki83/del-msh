@@ -229,7 +229,7 @@ fn test_depthmap() {
             }
             _ => unreachable!(),
         };
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join(format!("pix2depth__depthmap__mesh_{i_case}.obj")),
             &tri2vtx,
             &vtx2xyz,
@@ -268,7 +268,7 @@ fn test_depthmap() {
         .unwrap();
         let (quad2vtx, vtx2xyz) =
             crate::grid2::to_quadmesh3_hightmap(img_shape, &pix2depth, 1.0 / img_shape.0 as f32);
-        crate::io_wavefront_obj::save_quad2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_quad2vtx_vtx2xyz(
             path_dir_out.join(format!("pix2depth__depthmap__heightmap_{i_case}.obj")),
             &quad2vtx,
             vtx2xyz.as_chunks::<3>().0,

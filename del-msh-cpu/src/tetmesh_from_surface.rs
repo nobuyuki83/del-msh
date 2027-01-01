@@ -1476,7 +1476,7 @@ mod tests {
     #[test]
     fn test_propeller() -> anyhow::Result<()> {
         for path in ["../asset/propeller0.off", "../asset/propeller1.off"] {
-            let (tri2vtx, vtx2xyz) = crate::io_off::load_as_tri_mesh::<_, usize, f64>(path)?;
+            let (tri2vtx, vtx2xyz) = crate::io::off::load_as_tri_mesh::<_, usize, f64>(path)?;
             check("propeller", &tri2vtx, &vtx2xyz, 12);
             let vtx2xyz: Vec<[f32; 3]> = vtx2xyz.iter().map(|p| p.map(|v| v as f32)).collect();
             check("propeller f32", &tri2vtx, &vtx2xyz, 12);
@@ -1689,7 +1689,7 @@ mod tests {
 
     #[test]
     fn test_bunny() -> anyhow::Result<()> {
-        let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
             "../asset/bunny_1k.obj",
             Some(1.),
         )?;
@@ -1698,10 +1698,10 @@ mod tests {
         {
             let mut file =
                 std::fs::File::create("../target/out_del_msh_cpu/tetmesh_from_surface__bunny.vtk")?;
-            crate::io_vtk::write_vtk_points(&mut file, "bunny", &mesh.vtx2xyz)?;
-            crate::io_vtk::write_vtk_cells(
+            crate::io::vtk::write_vtk_points(&mut file, "bunny", &mesh.vtx2xyz)?;
+            crate::io::vtk::write_vtk_cells(
                 &mut file,
-                crate::io_vtk::VtkElementType::TETRA,
+                crate::io::vtk::VtkElementType::TETRA,
                 mesh.tet2vtx.as_flattened(),
             )?;
         }

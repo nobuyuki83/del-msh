@@ -417,10 +417,10 @@ mod tests {
             let mut file = std::fs::File::create(
                 path_dir_out.join(format!("hexmesh3_solidhyper__cantilever__{i_load}.vtk")),
             )?;
-            crate::io_vtk::write_vtk_points(&mut file, "cantilever", &vtx2xyz)?;
-            crate::io_vtk::write_vtk_cells(
+            crate::io::vtk::write_vtk_points(&mut file, "cantilever", &vtx2xyz)?;
+            crate::io::vtk::write_vtk_cells(
                 &mut file,
-                crate::io_vtk::VtkElementType::HEXAHEDRON,
+                crate::io::vtk::VtkElementType::HEXAHEDRON,
                 hex2vtx.as_flattened(),
             )?;
             // average displacement of the end face

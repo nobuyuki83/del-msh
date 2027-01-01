@@ -808,7 +808,7 @@ fn test_square() {
             let (tri2vtx, vtx2xy) =
                 meshing_from_polyloop2::<usize, _>(vtx2xy.as_chunks::<2>().0, -1., -1.);
             let vtx2xyz: Vec<[_; 3]> = vtx2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
-            let res = crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+            let res = crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                 path_dir_out.join(format!("trimesh2_meshing__square__a{i_loop}.obj")),
                 &tri2vtx,
                 &vtx2xyz,
@@ -819,7 +819,7 @@ fn test_square() {
             let (tri2vtx, vtx2xy) =
                 meshing_from_polyloop2::<usize, _>(vtx2xy.as_chunks::<2>().0, 0.1, 0.1);
             let vtx2xyz: Vec<[_; 3]> = vtx2xy.iter().map(|&[x, y]| [x, y, 0.]).collect();
-            let res = crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+            let res = crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
                 path_dir_out.join(format!("trimesh2_meshing__square__b{i_loop}.obj")),
                 &tri2vtx,
                 &vtx2xyz,
@@ -849,7 +849,7 @@ fn test_shape_with_hole() {
         let (tri2vtx, _tri2tri, _vtx2tri) =
             triangulate_single_connected_shape(&mut vtx2xy0, &loop2idx, &idx2vtx);
         let vtx2xyz: Vec<[f32; 3]> = vtx2xy0.iter().map(|&[x, y]| [x, y, 0.]).collect();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh2_meshing__shape_with_hole.obj"),
             &tri2vtx,
             &vtx2xyz,

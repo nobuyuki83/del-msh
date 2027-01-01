@@ -13,7 +13,7 @@ fn io_off_load_tri_mesh(
     py: Python<'_>,
     path: String,
 ) -> PyResult<(pyo3::Py<PyAny>, pyo3::Py<PyAny>)> {
-    let (tri2vtx, vtx2xyz) = del_msh_cpu::io_off::load_as_tri_mesh::<_, u32, f32>(path)
+    let (tri2vtx, vtx2xyz) = del_msh_cpu::io::off::load_as_tri_mesh::<_, u32, f32>(path)
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
     let num_tri = tri2vtx.len() as i64;
     let num_vtx = vtx2xyz.len() as i64;

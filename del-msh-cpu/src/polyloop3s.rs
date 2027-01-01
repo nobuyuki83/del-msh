@@ -131,7 +131,7 @@ fn test_plain_knit_cylinder() -> anyhow::Result<()> {
     let (polyloop2vtx, vtx2xyz) =
         plain_knit_cylinder(num_row, num_loop, num_seg, row_offset, a, h, d);
     let edge2vtx = edge2vtx(&polyloop2vtx);
-    crate::io_wavefront_obj::save_edge2vtx_vtx2xyz(
+    crate::io::wavefront_obj::save_edge2vtx_vtx2xyz(
         path_dir.join("polyloop3s__plain_knit_cylinder.obj"),
         &edge2vtx,
         &vtx2xyz,

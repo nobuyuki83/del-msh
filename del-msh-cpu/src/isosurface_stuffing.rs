@@ -611,10 +611,10 @@ fn write_vtk(name: &str, tet2vtx: &[[usize; 4]], vtx2xyz: &[[f64; 3]]) {
     let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
     std::fs::create_dir_all(path_dir_out).unwrap();
     let mut file = std::fs::File::create(path_dir_out.join(format!("{name}.vtk"))).unwrap();
-    crate::io_vtk::write_vtk_points(&mut file, name, vtx2xyz).unwrap();
-    crate::io_vtk::write_vtk_cells(
+    crate::io::vtk::write_vtk_points(&mut file, name, vtx2xyz).unwrap();
+    crate::io::vtk::write_vtk_cells(
         &mut file,
-        crate::io_vtk::VtkElementType::TETRA,
+        crate::io::vtk::VtkElementType::TETRA,
         tet2vtx.as_flattened(),
     )
     .unwrap();
@@ -780,9 +780,11 @@ fn test_adaptive_sphere() {
 fn test_adaptive_bunny_1k() {
     use crate::trimesh3_proximity::{signed_distance_with_bvh, PseudoNormals};
     // Leave a margin around the mesh in the unit cube.
-    let (tri2vtx, xyz) =
-        crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>("../asset/bunny_1k.obj", Some(0.8))
-            .unwrap();
+    let (tri2vtx, xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        "../asset/bunny_1k.obj",
+        Some(0.8),
+    )
+    .unwrap();
     let pseudo = PseudoNormals::new(&tri2vtx, &xyz);
     let node2tri_btree = crate::bvhnodes_topdown_trimesh3::from_triangle_mesh(&tri2vtx, &xyz);
     let node2aabb = crate::bvhnode2aabb3::from_uniform_mesh_with_bvh::<usize, f64, 3>(

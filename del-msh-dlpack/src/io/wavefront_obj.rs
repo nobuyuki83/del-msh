@@ -29,7 +29,7 @@ pub fn io_wavefront_obj_load(
     Vec<String>,
     String,
 )> {
-    let mut obj = del_msh_cpu::io_wavefront_obj::WavefrontObj::<u32, f32>::new();
+    let mut obj = del_msh_cpu::io::wavefront_obj::WavefrontObj::<u32, f32>::new();
     obj.load(&path_file).map_err(|e| {
         pyo3::exceptions::PyIOError::new_err(format!("{}: {e:#}", path_file.display()))
     })?;
@@ -84,7 +84,7 @@ pub fn io_wavefront_obj_save_tri_mesh(
         unsafe { del_dlpack::slice_from_tensor::<u32>(tri2vtx) }.or_value_err("tri2vtx")?;
     let vtx2xyz =
         unsafe { del_dlpack::slice_from_tensor::<f32>(vtx2xyz) }.or_value_err("vtx2xyz")?;
-    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+    del_msh_cpu::io::wavefront_obj::save_tri2vtx_vtx2xyz(
         path,
         tri2vtx.as_chunks::<3>().0,
         vtx2xyz.as_chunks::<3>().0,

@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn test_affine_invariance() {
         // the weights sum to one, so subdivision commutes with affine maps
-        let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f64>(
+        let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f64>(
             "../asset/bunny_1k.obj",
             Some(1.0),
         )
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn test_bunny() {
-        let (tri2vtx, vtx2xyz) = crate::io_wavefront_obj::load_tri_mesh::<_, usize, f32>(
+        let (tri2vtx, vtx2xyz) = crate::io::wavefront_obj::load_tri_mesh::<_, usize, f32>(
             "../asset/bunny_1k.obj",
             Some(1.0),
         )
@@ -358,7 +358,7 @@ mod tests {
         assert!(area1 < area0 && area1 > 0.8 * area0, "{} {}", area0, area1);
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz(
             path_dir_out.join("trimesh3_subdiv_loop__bunny.obj"),
             &tri2vtx1,
             &vtx2xyz1,

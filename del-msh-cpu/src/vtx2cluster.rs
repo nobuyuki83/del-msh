@@ -143,7 +143,7 @@ mod tests {
             .collect();
         let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
         std::fs::create_dir_all(path_dir_out).unwrap();
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
             path_dir_out.join("vtx2cluster__from_vtx2morton.obj"),
             &tri2vtx,
             &vtx2xyz,
@@ -177,7 +177,7 @@ mod tests {
                 })
                 .collect()
         };
-        crate::io_wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
+        crate::io::wavefront_obj::save_tri2vtx_vtx2xyz_vtx2rgb(
             path_dir.join("vtx2cluster__from_vtx2vtx_voronoi_furthest.obj"),
             &trimesh3.tri2vtx,
             &trimesh3.vtx2xyz,
