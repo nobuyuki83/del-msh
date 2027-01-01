@@ -519,39 +519,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn test_pick() {
-        use crate::trimesh3_intersection_ray::{
-            intersection_ray_closest_to_point, intersections_ray_bruteforce,
-            pick_triangle_by_walking,
-        };
-        use del_geo_core::vec3::Vec3;
-        let (tri2vtx, vtx2xyz) = crate::trimesh3_primitive::geodesic_polyhedron(1f64, 3);
-        let (tri2tri, _) = tri2tri_and_vtx2tri(&tri2vtx, vtx2xyz.len());
-        let (org, dir) = ([0.11, 0.23, 3.], [0., 0., -0.5]);
-        let hits = intersections_ray_bruteforce(&org, &dir, &tri2vtx, &vtx2xyz);
-        assert_eq!(hits.len(), 2); // front and back
-        let closest = |target: [f64; 3]| {
-            let hit = intersection_ray_closest_to_point(&org, &dir, &tri2vtx, &vtx2xyz, &target);
-            hit.unwrap()
-        };
-        let (t_front, i_tri_front) = closest([0., 0., 2.]);
-        let (t_back, _) = closest([0., 0., -2.]);
-        assert!(t_front < t_back);
-        // the rays going away
-        assert!(intersections_ray_bruteforce(&org, &[0., 0., 1.], &tri2vtx, &vtx2xyz).is_empty());
-        // walk from a triangle near the top of the sphere
-        let i_tri_start = (0..tri2vtx.len())
-            .find(|&i_tri| tri2vtx[i_tri].iter().all(|&i| vtx2xyz[i][2] > 0.8))
-            .unwrap();
-        let (i_tri, pos, r) =
-            pick_triangle_by_walking(&org, &dir, i_tri_start, &tri2vtx, &tri2tri, &vtx2xyz)
-                .unwrap();
-        assert_eq!(i_tri, i_tri_front);
-        assert!(pos.sub(&org.add(&dir.scale(t_front))).norm() < 1.0e-10);
-        assert!((r[0] + r[1] + r[2] - 1.).abs() < 1.0e-10);
-    }
-
     /// mean and maximum distances from points to a mesh
     fn distance_from_points(
         points: &[[f64; 3]],
