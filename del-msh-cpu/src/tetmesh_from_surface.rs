@@ -1438,9 +1438,11 @@ mod tests {
             let (tri2vtx, vtx2xyz) = cube(n);
             check("cube", &tri2vtx, &vtx2xyz, 10);
         }
+        // The last digits of `sin` and `cos` depend on the platform, and they decide whether the four
+        // vertices of a quad are exactly on a plane. A few edges may need to be split.
         let (tri2vtx, vtx2xyz) = sphere(1., 16);
-        check("sphere", &tri2vtx, &vtx2xyz, 0);
-        for (minor_radius, max_split) in [(0.3, 0), (0.02, 15)] {
+        check("sphere", &tri2vtx, &vtx2xyz, 10);
+        for (minor_radius, max_split) in [(0.3, 10), (0.02, 15)] {
             let (tri2vtx, vtx2xyz) =
                 crate::trimesh3_primitive::torus_zup::<usize, f64>(1., minor_radius, 32, 16);
             check("torus", &tri2vtx, &vtx2xyz, max_split);
@@ -1696,8 +1698,10 @@ mod tests {
         let (mesh, ratio_bad) = check_interior("bunny", &tri2vtx, &vtx2xyz, 1.);
         assert!(ratio_bad < 0.02);
         {
-            let mut file =
-                std::fs::File::create("../target/out_del_msh_cpu/tetmesh_from_surface__bunny.vtk")?;
+            let path_dir_out = std::path::Path::new("../target/out_del_msh_cpu");
+            std::fs::create_dir_all(path_dir_out)?;
+            let path = path_dir_out.join("tetmesh_from_surface__bunny.vtk");
+            let mut file = std::fs::File::create(path)?;
             crate::io::vtk::write_vtk_points(&mut file, "bunny", &mesh.vtx2xyz)?;
             crate::io::vtk::write_vtk_cells(
                 &mut file,
