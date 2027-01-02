@@ -33,6 +33,7 @@ pub mod tetmesh;
 pub mod tetmesh_from_surface;
 pub mod tetmesh_meshing;
 pub mod tetmesh_pbd;
+pub mod tetmesh_solid;
 pub mod trimesh2;
 pub mod trimesh2_plate_bending;
 pub mod trimesh2_solid;
