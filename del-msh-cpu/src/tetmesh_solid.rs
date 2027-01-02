@@ -45,14 +45,63 @@ where
                 .expect("the undeformed tetrahedron is degenerate")
         })
         .collect();
+    merge_wdwddw(tet2vtx, &tet2wdwddw, vtx2dw, ddw)
+}
+
+/// add the gradient and hessian (i.e., the stiffness matrix) of the elastic energy of
+/// the compressible Neo-Hookean material, and return the energy
+///
+/// The arguments are the same as [`add_wdwddw_stvk`]. This returns `None` without changing `vtx2dw` and `ddw`
+/// if a deformed tetrahedron is degenerate or inverted, or if an undeformed one is degenerate.
+/// Reject such a deformation in the line search.
+#[allow(clippy::too_many_arguments)]
+pub fn add_wdwddw_neohookean<T>(
+    tet2vtx: &[[usize; 4]],
+    vtx2xyz_ini: &[[T; 3]],
+    vtx2xyz_def: &[[T; 3]],
+    lambda: T,
+    myu: T,
+    is_spd_projection: bool,
+    vtx2dw: &mut [[T; 3]],
+    ddw: &mut MatrixOwned<[T; 9], usize>,
+) -> Option<T>
+where
+    T: num_traits::Float + num_traits::FloatConst + Send + Sync,
+{
+    use rayon::prelude::*;
+    assert_eq!(vtx2xyz_ini.len(), vtx2xyz_def.len());
+    assert_eq!(vtx2xyz_ini.len(), vtx2dw.len());
+    let tet2wdwddw: Vec<_> = tet2vtx
+        .par_iter()
+        .map(|node2vtx| {
+            let p_ini = node2vtx.map(|i_vtx| vtx2xyz_ini[i_vtx]);
+            let p_def = node2vtx.map(|i_vtx| vtx2xyz_def[i_vtx]);
+            del_geo_core::tet::wdwddw_neohookean(&p_ini, &p_def, lambda, myu, is_spd_projection)
+        })
+        .collect::<Option<_>>()?;
+    Some(merge_wdwddw(tet2vtx, &tet2wdwddw, vtx2dw, ddw))
+}
+
+/// energy, gradient, and hessian of a tetrahedron
+type Wdwddw<T> = (T, [[T; 3]; 4], [[[T; 9]; 4]; 4]);
+
+fn merge_wdwddw<T>(
+    tet2vtx: &[[usize; 4]],
+    tet2wdwddw: &[Wdwddw<T>],
+    vtx2dw: &mut [[T; 3]],
+    ddw: &mut MatrixOwned<[T; 9], usize>,
+) -> T
+where
+    T: num_traits::Float,
+{
     let mut w = T::zero();
     let mut col2idx = Vec::<usize>::new();
     for (node2vtx, (w_e, dw_e, ddw_e)) in tet2vtx.iter().zip(tet2wdwddw) {
-        w = w + w_e;
-        for (&i_vtx, dw) in node2vtx.iter().zip(&dw_e) {
+        w = w + *w_e;
+        for (&i_vtx, dw) in node2vtx.iter().zip(dw_e) {
             del_geo_core::vecn::add_in_place(&mut vtx2dw[i_vtx], dw);
         }
-        ddw.merge(&ddw_e, node2vtx, &mut col2idx);
+        ddw.merge(ddw_e, node2vtx, &mut col2idx);
     }
     w
 }
@@ -115,7 +164,26 @@ mod tests {
 
     /// The gradient and the hessian agree with the finite difference
     #[test]
-    fn test_wdwddw_stvk() {
+    fn test_wdwddw() {
+        check_wdwddw(add_wdwddw_stvk);
+        check_wdwddw(|tet2vtx, ini, def, lambda, myu, is_spd, dw, ddw| {
+            add_wdwddw_neohookean(tet2vtx, ini, def, lambda, myu, is_spd, dw, ddw).unwrap()
+        });
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn check_wdwddw(
+        add_wdwddw: impl Fn(
+            &[[usize; 4]],
+            &[[f64; 3]],
+            &[[f64; 3]],
+            f64,
+            f64,
+            bool,
+            &mut [[f64; 3]],
+            &mut Matrix,
+        ) -> f64,
+    ) {
         use rand::{RngExt, SeedableRng};
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
         let (tet2vtx, vtx2xyz_ini) = tetmesh_box([1., 0.8, 0.6], [3, 2, 2]);
@@ -138,7 +206,7 @@ mod tests {
             vtx2xn::add_scaled_vector(&mut vtx2xyz, eps, &dir);
             let mut dw = vec![[0.; 3]; num_vtx];
             let mut ddw = new_matrix(&tet2vtx, num_vtx);
-            let w = add_wdwddw_stvk(
+            let w = add_wdwddw(
                 &tet2vtx,
                 &vtx2xyz_ini,
                 &vtx2xyz,
@@ -164,6 +232,22 @@ mod tests {
                 assert!((num - ana).abs() < 1.0e-6 * (1. + ana.abs()), "{num} {ana}");
             }
         }
+    }
+
+    /// nothing is added if a tetrahedron is inverted
+    #[test]
+    fn test_inverted_neohookean() {
+        let (tet2vtx, vtx2xyz_ini) = tetmesh_box([1., 0.8, 0.6], [3, 2, 2]);
+        let num_vtx = vtx2xyz_ini.len();
+        let mut vtx2xyz_def = vtx2xyz_ini.clone();
+        vtx2xyz_def[0][0] += 2.;
+        let mut dw = vec![[0.; 3]; num_vtx];
+        let mut ddw = new_matrix(&tet2vtx, num_vtx);
+        let (ini, def) = (&vtx2xyz_ini, &vtx2xyz_def);
+        let w = add_wdwddw_neohookean(&tet2vtx, ini, def, 1.3, 0.8, true, &mut dw, &mut ddw);
+        assert!(w.is_none());
+        assert!(dw.iter().flatten().all(|&v| v == 0.));
+        assert!(ddw.row2val.iter().flatten().all(|&v| v == 0.));
     }
 
     /// Horizontal beam with a square section. The end at `x = 0` is clamped. The gravity is in the -z direction

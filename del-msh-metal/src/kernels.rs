@@ -21,3 +21,8 @@ pub(crate) const TRIMESH2_SOLID: Module = Module {
     name: "trimesh2_solid",
     source: include_str!("../metal/trimesh2_solid.metal"),
 };
+
+pub(crate) const TETMESH_SOLID: Module = Module {
+    name: "tetmesh_solid",
+    source: include_str!("../metal/tetmesh_solid.metal"),
+};
