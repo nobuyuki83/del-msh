@@ -63,9 +63,9 @@ pub fn add_ddw_stvk(
 #[cfg(test)]
 mod tests {
     use crate::linear_solver::{cg::Workspace, sparse_square};
-    use crate::test_util::{assert_close, cpu, gpu, merge_map_from_cpu, random, Mat};
+    use crate::test_util::*;
     use crate::{MtlVecMut, Queue};
-    use del_msh_cpu::linear_solver::{cg, sparse_ilu, sparse_square::MatrixOwned};
+    use del_msh_cpu::linear_solver::sparse_square::MatrixOwned;
     use del_msh_cpu::{trimesh2, trimesh2_solid, vtx2xn};
 
     type Matrix = MatrixOwned<[f64; 4], usize>;
@@ -173,65 +173,6 @@ mod tests {
         }
     }
 
-    fn norm(v: &[[f64; 2]]) -> f64 {
-        vtx2xn::dot(v, v).sqrt()
-    }
-
-    fn diff(a: &[[f64; 2]], b: &[[f64; 2]]) -> Vec<[f64; 2]> {
-        std::iter::zip(a, b)
-            .map(|(a, b)| [a[0] - b[0], a[1] - b[1]])
-            .collect()
-    }
-
-    /// accurate solution of `mat * x = rhs`
-    fn solve_cpu(mat: &Matrix, rhs: &[[f64; 2]]) -> Vec<[f64; 2]> {
-        let ilu = sparse_ilu::factorize_ilu0::<_, 2, 4>(mat);
-        let mut x = vec![];
-        let tol = 1.0e-10;
-        let hist = cg::preconditioned_conjugate_gradient(
-            &mut rhs.to_vec(),
-            &mut x,
-            &mut vec![],
-            &mut vec![],
-            tol,
-            1000,
-            mat,
-            &ilu,
-        );
-        assert!(*hist.last().unwrap() < tol * hist[0]);
-        x
-    }
-
-    /// largest values in the simulation
-    #[derive(Default, Debug)]
-    struct Stats {
-        num_solve: usize,
-        num_iter: usize,
-        /// norm of the residual relative to the right-hand side, computed in `f64`
-        residual: f64,
-        /// norm of the difference from the accurate solution, relative to the solution
-        error: f64,
-    }
-
-    fn to_f32<const N: usize>(v: &[[f64; N]]) -> Vec<[f32; N]> {
-        v.iter().map(|v| v.map(|v| v as f32)).collect()
-    }
-
-    fn to_u32(tri2vtx: &[[usize; 3]]) -> Vec<[u32; 3]> {
-        tri2vtx.iter().map(|v| v.map(|v| v as u32)).collect()
-    }
-
-    /// maximum difference of the matrices relative to the maximum magnitude
-    fn assert_close_mat(actual: &Mat<2, 4>, expected: &Matrix, tol: f32) {
-        for (actual, expected) in [
-            (&actual.idx2val, &expected.idx2val),
-            (&actual.row2val, &expected.row2val),
-        ] {
-            let expected = to_f32(expected);
-            assert_close(cpu(actual).as_flattened(), expected.as_flattened(), tol);
-        }
-    }
-
     /// The matrix is made and solved on the GPU
     struct Solver {
         queue: del_objc2_metal::objc2::rc::Retained<Queue>,
@@ -305,26 +246,8 @@ mod tests {
         fn solve(&mut self, rhs: &[[f64; 2]], mat_cpu: &Matrix) -> Vec<[f64; 2]> {
             // the difference comes from rounding the positions to `f32`. The CPU version in `f32` has the same one (2e-5)
             assert_close_mat(&self.mat, mat_cpu, 4.0e-5);
-            // normalized because the range of `f32` is limited
-            let scale = norm(rhs);
-            let rhs32: Vec<_> = rhs.iter().map(|v| v.map(|v| (v / scale) as f32)).collect();
-            let tol = 1.0e-4;
-            let (x, conv_hist) = self
-                .mat
-                .solve(&self.queue, &rhs32, tol, 2000, &mut self.workspace_cg)
-                .unwrap();
-            assert!(*conv_hist.last().unwrap() < tol);
-            let x: Vec<_> = x.iter().map(|v| v.map(|v| v as f64 * scale)).collect();
-            //
-            let mut ax = vec![[0.; 2]; x.len()];
-            mat_cpu.mult_vec(&mut ax, 0., 1., &x);
-            let x_cpu = solve_cpu(mat_cpu, rhs);
-            let stats = &mut self.stats;
-            stats.num_solve += 1;
-            stats.num_iter = stats.num_iter.max(conv_hist.len());
-            stats.residual = stats.residual.max(norm(&diff(&ax, rhs)) / scale);
-            stats.error = stats.error.max(norm(&diff(&x, &x_cpu)) / norm(&x_cpu));
-            x
+            let (workspace, stats) = (&mut self.workspace_cg, &mut self.stats);
+            solve_and_compare(&self.queue, &self.mat, mat_cpu, rhs, workspace, stats)
         }
     }
 
@@ -357,7 +280,7 @@ mod tests {
                 .collect();
             for is_spd_projection in [false, true] {
                 let mut mat = Matrix::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
-                let d_mat = Mat::from_cpu(&queue, &mat);
+                let d_mat = Mat::<2, 4>::from_cpu(&queue, &mat);
                 trimesh2_solid::add_wdwddw_stvk(
                     &tri2vtx,
                     &vtx2xy_ini,
@@ -399,35 +322,19 @@ mod tests {
         let mut vtx2velo = vec![[0.; 2]; vtx2xy.len()];
         let mut solver = Solver::new(&beam);
         let mut step2tip = vec![];
-        for i_step in 0..num_step {
+        for _i_step in 0..num_step {
             let vtx2xy_start = vtx2xy.clone();
             let mut vtx2ref = vtx2xy.clone();
             vtx2xn::add_scaled_vector(&mut vtx2ref, dt, &vtx2velo);
-            let (mut w, mut vtx2dw, mut ddw) = beam.wdwddw(&vtx2ref, &vtx2xy, dt);
-            let mut num_newton = 0;
-            while norm(&vtx2dw) > tol_residual {
-                num_newton += 1;
-                assert!(num_newton < 50, "step {i_step} did not converge");
-                let rhs: Vec<_> = vtx2dw.iter().map(|v| v.map(|v| -v)).collect();
-                solver.set_matrix(&beam, &vtx2xy, dt);
-                let vtx2dir = solver.solve(&rhs, &ddw);
-                let slope = vtx2xn::dot(&vtx2dir, &vtx2dw);
-                assert!(slope < 0.);
-                let mut scale = 1.;
-                loop {
-                    let mut vtx2xy_new = vtx2xy.clone();
-                    vtx2xn::add_scaled_vector(&mut vtx2xy_new, scale, &vtx2dir);
-                    let new = beam.wdwddw(&vtx2ref, &vtx2xy_new, dt);
-                    // the last term is for the rounding error near the convergence
-                    if new.0 <= w + 1.0e-4 * scale * slope + 1.0e-12 * w.abs() {
-                        vtx2xy = vtx2xy_new;
-                        (w, vtx2dw, ddw) = new;
-                        break;
-                    }
-                    scale *= 0.5;
-                    assert!(scale > 1.0e-10, "the line search failed");
-                }
-            }
+            vtx2xy = newton(
+                &vtx2xy_start,
+                tol_residual,
+                |vtx2xy| Some(beam.wdwddw(&vtx2ref, vtx2xy, dt)),
+                |vtx2xy, rhs, ddw| {
+                    solver.set_matrix(&beam, vtx2xy, dt);
+                    solver.solve(rhs, ddw)
+                },
+            );
             vtx2velo = diff(&vtx2xy, &vtx2xy_start)
                 .iter()
                 .map(|v| v.map(|v| v / dt))

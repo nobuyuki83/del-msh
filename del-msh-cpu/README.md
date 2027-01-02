@@ -108,7 +108,7 @@ Variable-length adjacency is stored as a pair of arrays, an offset array and an 
 | | smooth cross field | `trimesh3_4rotsym` |
 | | cage-based deformation by 3D mean value coordinates | `trimesh3_cagedef` |
 | | hierarchical clustering of vertices | `trimesh3_clustering_binary` |
-| Simulation | thin shell, elastic solid, plate bending | `trimesh3_shell`, `trimesh2_solid`, `hexmesh3_solidhyper`, `trimesh2_plate_bending` |
+| Simulation | thin shell, elastic solid, plate bending | `trimesh3_shell`, `trimesh2_solid`, `tetmesh_solid`, `hexmesh3_solidhyper`, `trimesh2_plate_bending` |
 | | elastic rods, rigid body | `polyline3s`, `rigid3` |
 | | elastic bodies with contact by Position Based Dynamics | `tetmesh_pbd` |
 | Rendering | ray casting, silhouette gradient, antialiasing | `trimesh3_raycast`, `edgegrad`, `antialias` |

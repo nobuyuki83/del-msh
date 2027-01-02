@@ -13,6 +13,7 @@ mod kernels;
 pub mod linear_solver;
 #[cfg(test)]
 mod test_util;
+pub mod tetmesh_solid;
 pub mod trimesh2_solid;
 pub mod vtx2vtx;
 
