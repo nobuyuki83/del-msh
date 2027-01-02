@@ -1,10 +1,23 @@
 //! Source code of the kernels, which are compiled at run time so that Xcode is not necessary for the build
 
-/// * `module` - name of the file in the `metal` directory
-pub(crate) fn get(module: &str) -> Option<&'static str> {
-    match module {
-        "array1d" => Some(include_str!("../metal/array1d.metal")),
-        "vtx2vtx" => Some(include_str!("../metal/vtx2vtx.metal")),
-        _ => None,
-    }
-}
+use del_objc2_metal::Module;
+
+pub(crate) const VTX2VTX: Module = Module {
+    name: "vtx2vtx",
+    source: include_str!("../metal/vtx2vtx.metal"),
+};
+
+pub(crate) const LINEAR_SOLVER_CG: Module = Module {
+    name: "linear_solver/cg",
+    source: include_str!("../metal/linear_solver/cg.metal"),
+};
+
+pub(crate) const LINEAR_SOLVER_SPARSE_SQUARE: Module = Module {
+    name: "linear_solver/sparse_square",
+    source: include_str!("../metal/linear_solver/sparse_square.metal"),
+};
+
+pub(crate) const TRIMESH2_SOLID: Module = Module {
+    name: "trimesh2_solid",
+    source: include_str!("../metal/trimesh2_solid.metal"),
+};

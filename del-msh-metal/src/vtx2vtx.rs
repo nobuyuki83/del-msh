@@ -1,7 +1,5 @@
-use crate::launch::{run, to_u32};
-use crate::{MtlVec, MtlVecMut, Queue};
-
-const MODULE: &str = "vtx2vtx";
+use crate::{kernels::VTX2VTX as MODULE, MtlVec, MtlVecMut, Queue};
+use del_objc2_metal::{array1d, run, to_u32};
 
 /// number of vertices, after checking the sizes of the arrays of the values on the vertices
 fn check_size(
@@ -44,7 +42,7 @@ pub fn graph_screened_poisson(
     run(queue, |l| {
         for _iter in 0..num_iter {
             for (next, prev) in [(vtx2lhstmp, vtx2lhs), (vtx2lhs, vtx2lhstmp)] {
-                l.launch(MODULE, "graph_screened_poisson", num_vtx, |b| {
+                l.launch(&MODULE, "graph_screened_poisson", num_vtx, |b| {
                     b.arg_vec(vtx2idx_offset);
                     b.arg_vec(idx2vtx);
                     b.arg_f32(lambda);
@@ -74,7 +72,7 @@ pub fn laplacian_smoothing(
     let num_vtx = check_size(vtx2idx_offset, num_vdim, &[vtx2val, vtx2ave])?;
     run(queue, |l| {
         for _iter in 0..num_iter {
-            l.launch(MODULE, "laplacian_smoothing", num_vtx, |b| {
+            l.launch(&MODULE, "laplacian_smoothing", num_vtx, |b| {
                 b.arg_vec(vtx2idx_offset);
                 b.arg_vec(idx2vtx);
                 b.arg_f32(lambda);
@@ -82,10 +80,7 @@ pub fn laplacian_smoothing(
                 b.arg_vec(vtx2val);
                 b.arg_vec(vtx2ave);
             })?;
-            l.launch("array1d", "copy_u32", vtx2val.n, |b| {
-                b.arg_vec(vtx2ave);
-                b.arg_vec(vtx2val);
-            })?;
+            array1d::copy(l, vtx2ave, vtx2val)?;
         }
         Ok(())
     })
@@ -102,13 +97,14 @@ pub fn multiply_graph_laplacian(
 ) -> Result<(), String> {
     let num_vtx = check_size(vtx2idx_offset, num_vdim, &[vtx2rhs, vtx2lhs])?;
     run(queue, |l| {
-        l.launch(MODULE, "multiply_graph_laplacian", num_vtx, |b| {
+        l.launch(&MODULE, "multiply_graph_laplacian", num_vtx, |b| {
             b.arg_vec(vtx2idx_offset);
             b.arg_vec(idx2vtx);
             b.arg_u32(num_vdim as u32);
             b.arg_vec(vtx2rhs);
             b.arg_vec(vtx2lhs);
-        })
+        })?;
+        Ok(())
     })
 }
 
@@ -119,8 +115,9 @@ fn test_compare_with_cpu() {
     let queue = crate::create_command_queue().unwrap();
     let mesh = del_msh_cpu::trimesh3_primitive::sphere_yup::<u32, f32>(0.8, 32, 32);
     let num_vtx = mesh.vtx2xyz.len();
-    let (offset, idx2vtx) = cpu_vtx2vtx::from_uniform_mesh::<u32, 3>(&mesh.tri2vtx, num_vtx, false);
-    let (d_offset, d_idx2vtx) = (gpu(&queue, &offset), gpu(&queue, &idx2vtx));
+    let (vtx2idx_offset, idx2vtx) =
+        cpu_vtx2vtx::from_uniform_mesh::<u32, 3>(&mesh.tri2vtx, num_vtx, false);
+    let (d_vtx2idx_offset, d_idx2vtx) = (gpu(&queue, &vtx2idx_offset), gpu(&queue, &idx2vtx));
     let lambda = 0.7;
     // scalar, 2D and 3D vectors, and 3x4 affine matrix.
     // 100 iterations need several command buffers
@@ -131,7 +128,7 @@ fn test_compare_with_cpu() {
             let mut expected = val1.clone();
             let mut tmp = vec![0f32; val0.len()];
             cpu_vtx2vtx::graph_screened_poisson(
-                &offset,
+                &vtx2idx_offset,
                 &idx2vtx,
                 lambda,
                 num_vdim,
@@ -143,7 +140,15 @@ fn test_compare_with_cpu() {
             let (lhs, rhs) = (gpu(&queue, &val1), gpu(&queue, &val0));
             let tmp = gpu(&queue, &vec![0f32; val0.len()]);
             graph_screened_poisson(
-                &queue, &d_offset, &d_idx2vtx, lambda, num_vdim, &lhs, &rhs, num_iter, &tmp,
+                &queue,
+                &d_vtx2idx_offset,
+                &d_idx2vtx,
+                lambda,
+                num_vdim,
+                &lhs,
+                &rhs,
+                num_iter,
+                &tmp,
             )
             .unwrap();
             assert_close(&cpu(&lhs), &expected, 1.0e-5);
@@ -153,7 +158,7 @@ fn test_compare_with_cpu() {
             // the averaged values keep the influence of the initial `vtx2ave`
             let (mut expected, mut ave) = (val0.clone(), val1.clone());
             cpu_vtx2vtx::laplacian_smoothing(
-                &offset,
+                &vtx2idx_offset,
                 &idx2vtx,
                 lambda,
                 num_vdim,
@@ -163,7 +168,14 @@ fn test_compare_with_cpu() {
             );
             let (d_val, d_ave) = (gpu(&queue, &val0), gpu(&queue, &val1));
             laplacian_smoothing(
-                &queue, &d_offset, &d_idx2vtx, lambda, num_vdim, &d_val, &d_ave, num_iter,
+                &queue,
+                &d_vtx2idx_offset,
+                &d_idx2vtx,
+                lambda,
+                num_vdim,
+                &d_val,
+                &d_ave,
+                num_iter,
             )
             .unwrap();
             assert_close(&cpu(&d_val), &expected, 1.0e-5);
@@ -172,7 +184,7 @@ fn test_compare_with_cpu() {
         {
             let mut expected = vec![0f32; val0.len()];
             cpu_vtx2vtx::multiply_graph_laplacian(
-                &offset,
+                &vtx2idx_offset,
                 &idx2vtx,
                 num_vdim,
                 &val0,
@@ -181,7 +193,7 @@ fn test_compare_with_cpu() {
             let lhs = gpu(&queue, &val1);
             multiply_graph_laplacian(
                 &queue,
-                &d_offset,
+                &d_vtx2idx_offset,
                 &d_idx2vtx,
                 num_vdim,
                 &gpu(&queue, &val0),
@@ -197,7 +209,7 @@ fn test_compare_with_cpu() {
 fn test_invalid_size() {
     use crate::test_util::*;
     let queue = crate::create_command_queue().unwrap();
-    let (offset, idx2vtx) = (gpu(&queue, &[0u32, 1, 2]), gpu(&queue, &[1u32, 0]));
+    let (vtx2idx_offset, idx2vtx) = (gpu(&queue, &[0u32, 1, 2]), gpu(&queue, &[1u32, 0]));
     let (rhs, lhs) = (gpu(&queue, &[0f32; 6]), gpu(&queue, &[0f32; 5]));
-    assert!(multiply_graph_laplacian(&queue, &offset, &idx2vtx, 3, &rhs, &lhs).is_err());
+    assert!(multiply_graph_laplacian(&queue, &vtx2idx_offset, &idx2vtx, 3, &rhs, &lhs).is_err());
 }
