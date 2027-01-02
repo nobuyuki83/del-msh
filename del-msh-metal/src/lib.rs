@@ -10,8 +10,10 @@
 pub use del_objc2_metal::{self, objc2, objc2_metal};
 
 mod kernels;
+pub mod linear_solver;
 #[cfg(test)]
 mod test_util;
+pub mod trimesh2_solid;
 pub mod vtx2vtx;
 
 pub use del_objc2_metal::{create_command_queue, Element, MtlVec, MtlVecMut, Queue};

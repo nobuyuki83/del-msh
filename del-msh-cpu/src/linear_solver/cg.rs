@@ -142,15 +142,15 @@ where
 ///
 /// # Return
 /// solution and the history of the residual norm relative to the initial one
-pub fn conjugate_gradient_matrix_free(
-    mut r: Vec<[f64; 3]>,
-    mult_vec: impl Fn(&[[f64; 3]]) -> Vec<[f64; 3]>,
-    precond: impl Fn(&[[f64; 3]]) -> Vec<[f64; 3]>,
+pub fn conjugate_gradient_matrix_free<const NDIMVAL: usize>(
+    mut r: Vec<[f64; NDIMVAL]>,
+    mult_vec: impl Fn(&[[f64; NDIMVAL]]) -> Vec<[f64; NDIMVAL]>,
+    precond: impl Fn(&[[f64; NDIMVAL]]) -> Vec<[f64; NDIMVAL]>,
     tol: f64,
     max_iter: usize,
-) -> (Vec<[f64; 3]>, Vec<f64>) {
+) -> (Vec<[f64; NDIMVAL]>, Vec<f64>) {
     use crate::vtx2xn;
-    let mut x = vec![[0.; 3]; r.len()];
+    let mut x = vec![[0.; NDIMVAL]; r.len()];
     let mut hist = vec![];
     let sqnorm_ini = vtx2xn::dot(&r, &r);
     if sqnorm_ini < 1.0e-30 {

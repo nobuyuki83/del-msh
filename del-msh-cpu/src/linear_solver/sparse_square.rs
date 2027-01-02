@@ -229,6 +229,137 @@ where
     }
 }
 
+/// Blocks of the element matrices that are added to each block of a sparse matrix.
+///
+/// The blocks of a sparse matrix can be computed in parallel with this map, because each of them gathers
+/// the values by itself. The map depends only on the topology of the mesh.
+///
+/// The element matrices are `elem2emat[i_elem][i_node][j_node]`, and their blocks are numbered as
+/// `i_eblk = (i_elem * NNODE + i_node) * NNODE + j_node`.
+#[derive(Debug, Clone)]
+pub struct MergeMap<Index> {
+    /// off-diagonal blocks. `i_idx` gathers `jdx2eblk[idx2jdx_offset[i_idx]..idx2jdx_offset[i_idx + 1]]`
+    pub idx2jdx_offset: Vec<Index>,
+    pub jdx2eblk: Vec<Index>,
+    /// diagonal blocks. `i_row` gathers `kdx2eblk[row2kdx_offset[i_row]..row2kdx_offset[i_row + 1]]`
+    pub row2kdx_offset: Vec<Index>,
+    pub kdx2eblk: Vec<Index>,
+}
+
+impl<Index> MergeMap<Index>
+where
+    Index: num_traits::PrimInt + num_traits::AsPrimitive<usize>,
+{
+    /// * `row2idx_offset`, `idx2col` - off-diagonal blocks of the sparse matrix
+    pub fn from_uniform_mesh<const NNODE: usize>(
+        elem2vtx: &[[Index; NNODE]],
+        row2idx_offset: &[Index],
+        idx2col: &[Index],
+    ) -> Self {
+        let num_row = row2idx_offset.len() - 1;
+        // destination of each block of the element matrices
+        let mut eblk2idx = vec![usize::MAX; elem2vtx.len() * NNODE * NNODE];
+        let mut eblk2row = eblk2idx.clone();
+        for (node2vtx, (eblk2idx, eblk2row)) in elem2vtx.iter().zip(
+            eblk2idx
+                .chunks_mut(NNODE * NNODE)
+                .zip(eblk2row.chunks_mut(NNODE * NNODE)),
+        ) {
+            for (i_node, j_node) in itertools::iproduct!(0..NNODE, 0..NNODE) {
+                let i_eblk = i_node * NNODE + j_node;
+                let i_row: usize = node2vtx[i_node].as_();
+                if i_node == j_node {
+                    eblk2row[i_eblk] = i_row;
+                    continue;
+                }
+                let idx0: usize = row2idx_offset[i_row].as_();
+                let idx1: usize = row2idx_offset[i_row + 1].as_();
+                let i_pos = idx2col[idx0..idx1]
+                    .iter()
+                    .position(|&i_col| i_col == node2vtx[j_node])
+                    .expect("the sparse matrix does not have the block of an element");
+                eblk2idx[i_eblk] = idx0 + i_pos;
+            }
+        }
+        let (idx2jdx_offset, jdx2eblk) = invert_map(&eblk2idx, idx2col.len());
+        let (row2kdx_offset, kdx2eblk) = invert_map(&eblk2row, num_row);
+        Self {
+            idx2jdx_offset,
+            jdx2eblk,
+            row2kdx_offset,
+            kdx2eblk,
+        }
+    }
+}
+
+/// list the sources for each target in the ascending order. `usize::MAX` in `source2target` is ignored
+fn invert_map<Index>(source2target: &[usize], num_target: usize) -> (Vec<Index>, Vec<Index>)
+where
+    Index: num_traits::PrimInt,
+{
+    let to_index = |i: usize| Index::from(i).expect("the index overflows");
+    let sources = || {
+        source2target
+            .iter()
+            .enumerate()
+            .filter(|(_, &i_target)| i_target != usize::MAX)
+    };
+    let mut target2idx_offset = vec![0usize; num_target + 1];
+    for (_, &i_target) in sources() {
+        target2idx_offset[i_target + 1] += 1;
+    }
+    for i_target in 0..num_target {
+        target2idx_offset[i_target + 1] += target2idx_offset[i_target];
+    }
+    let mut idx2source = vec![Index::zero(); target2idx_offset[num_target]];
+    let mut target2idx = target2idx_offset.clone();
+    for (i_source, &i_target) in sources() {
+        idx2source[target2idx[i_target]] = to_index(i_source);
+        target2idx[i_target] += 1;
+    }
+    let target2idx_offset = target2idx_offset.into_iter().map(to_index).collect();
+    (target2idx_offset, idx2source)
+}
+
+#[test]
+fn test_merge_map() {
+    let (tri2vtx, vtx2xy) = crate::trimesh2::rectangle::<f64>(1., 1., [5, 3]);
+    let num_vtx = vtx2xy.len();
+    let (vtx2idx_offset, idx2vtx) = crate::vtx2vtx::from_uniform_mesh(&tri2vtx, num_vtx, false);
+    // integers, so that the result does not depend on the order of the summation
+    let tri2emat: Vec<[[[f64; 4]; 3]; 3]> = (0..tri2vtx.len())
+        .map(|i_tri| {
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| {
+                    std::array::from_fn(|k| (((i_tri * 3 + i) * 3 + j) * 4 + k) as f64)
+                })
+            })
+        })
+        .collect();
+    let mut mat = MatrixOwned::<[f64; 4], usize>::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
+    let mut col2idx = vec![];
+    for (node2vtx, emat) in tri2vtx.iter().zip(&tri2emat) {
+        mat.merge(emat, node2vtx, &mut col2idx);
+    }
+    //
+    let map = MergeMap::from_uniform_mesh(&tri2vtx, &vtx2idx_offset, &idx2vtx);
+    let eblk2val = tri2emat.as_flattened().as_flattened();
+    let gather = |blk2jdx_offset: &[usize], jdx2eblk: &[usize]| -> Vec<[f64; 4]> {
+        blk2jdx_offset
+            .windows(2)
+            .map(|jdx| {
+                let mut sum = [0.; 4];
+                for &i_eblk in &jdx2eblk[jdx[0]..jdx[1]] {
+                    del_geo_core::matn_col_major::add_in_place(&mut sum, &eblk2val[i_eblk]);
+                }
+                sum
+            })
+            .collect()
+    };
+    assert_eq!(gather(&map.idx2jdx_offset, &map.jdx2eblk), mat.idx2val);
+    assert_eq!(gather(&map.row2kdx_offset, &map.kdx2eblk), mat.row2val);
+}
+
 pub struct MatrixRefMut<'a, T, const BLKSIZE: usize> {
     pub num_blk: usize,
     pub row2idx: &'a [usize],
