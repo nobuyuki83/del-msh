@@ -9,7 +9,9 @@
 //! even when the vertices in a cluster are not connected.
 //!
 //! The preconditioner of the clusters hardly reduces the error that is smooth over many clusters.
-//! Add [`CoarseCorrection`] to reduce such error (i.e., two-level additive Schwarz preconditioner).
+//! Use [`MultilevelPreconditioner`] to reduce such error, where the clusters are the nodes of the coarse level.
+
+use crate::linear_solver::sparse_square::MatrixOwned;
 
 /// entry of `cblock2tblock` where the sparse matrix does not have the block
 pub const TBLOCK_EMPTY: u32 = u32::MAX;
@@ -269,90 +271,356 @@ where
     true
 }
 
-/// Coarse correction of the two-level additive Schwarz preconditioner: `P (P^T A P)^{-1} P^T`
+/// Coarse space of the additive Schwarz preconditioner, where a cluster is a node of the coarse level.
 ///
-/// The columns of `P` are the modes restricted to each cluster. The modes are the deformations
-/// with small energy, which depend on the problem, for example,
+/// The columns of the prolongation `P` are the modes restricted to each cluster. The modes are
+/// the deformations with small energy, which depend on the problem, for example,
 /// - constant for the Laplacian
 /// - rigid body motion ([`vtx2modes_rigid`]) or affine deformation ([`vtx2modes_affine`])
 ///   for the elastic solid
 ///
-/// The clusters can be different from the ones of [`Preconditioner`].
-/// The coarse matrix is factorized as a dense matrix, so the clusters need to be large enough
-/// to make the number of the coarse degrees of freedom small (e.g., less than a few thousands).
-pub struct CoarseCorrection<T, const NDIMVAL: usize> {
+/// The coarse matrix `P^T A P` is a sparse matrix with the blocks of `NUM_MODE * NUM_MODE`.
+/// It has the same form as the fine matrix, so the coarse space of the coarse matrix can be
+/// constructed in the same way (see [`MultilevelPreconditioner`]).
+pub struct CoarseSpace<T, const NDIMVAL: usize, const NUM_MODE: usize> {
+    vtx2cluster: Vec<u32>,
     cluster2jdx_offset: Vec<u32>,
     jdx2vtx: Vec<u32>,
-    vtx2cluster: Vec<u32>,
-    /// range of the coarse degrees of freedom of each cluster
-    cluster2cdof_offset: Vec<usize>,
-    /// Orthonormal basis of each vertex, i.e., the rows of `P`.
-    /// The number of the values is that of the coarse degrees of freedom of its cluster.
-    vtx2basis: Vec<Vec<[T; NDIMVAL]>>,
-    /// Cholesky factor of the coarse matrix in the lower triangle (row-major)
-    chol: Vec<T>,
+    /// Orthonormal basis of the modes in each cluster, i.e., the rows of `P`.
+    /// The basis is zero for `i_mode >= cluster2num_mode[i_cluster]`.
+    vtx2basis: Vec<[[T; NDIMVAL]; NUM_MODE]>,
+    /// number of the linearly independent modes of each cluster
+    cluster2num_mode: Vec<usize>,
+    /// sparsity pattern of the off-diagonal blocks of the coarse matrix
+    cluster2kdx_offset: Vec<usize>,
+    kdx2cluster: Vec<usize>,
 }
 
-impl<T, const NDIMVAL: usize> CoarseCorrection<T, NDIMVAL>
+impl<T, const NDIMVAL: usize, const NUM_MODE: usize> CoarseSpace<T, NDIMVAL, NUM_MODE>
 where
     T: num_traits::Float + Send + Sync,
 {
+    /// * `row2idx_offset`, `idx2col` - sparsity pattern of the off-diagonal blocks of the fine matrix
     /// * `vtx2cluster`, `cluster2jdx_offset`, `jdx2vtx` - clusters of the vertices
     ///   (see `vtx2cluster::from_vtx2morton`)
     /// * `vtx2modes` - `vtx2modes[i_vtx][i_mode]` is the value of the mode at the vertex.
     ///   This needs to be zero for the fixed degrees of freedom (see [`set_fixed_to_modes`]).
     ///
-    /// The modes are orthonormalized in each cluster, and the linearly dependent ones are removed
-    /// (e.g., the rotation for a cluster with one vertex).
-    ///
-    /// Call [`Self::set_value`] before [`Self::add_apply`].
-    pub fn new<const NUM_MODE: usize>(
+    /// The modes are orthonormalized in each cluster, and the linearly dependent ones are replaced
+    /// with zero (e.g., the rotation for a cluster with one vertex).
+    pub fn new<Index>(
+        row2idx_offset: &[Index],
+        idx2col: &[Index],
         vtx2cluster: &[u32],
         cluster2jdx_offset: &[u32],
         jdx2vtx: &[u32],
         vtx2modes: &[[[T; NDIMVAL]; NUM_MODE]],
-    ) -> Self {
+    ) -> Self
+    where
+        Index: num_traits::AsPrimitive<usize> + Sync,
+    {
+        use rayon::prelude::*;
         let num_vtx = vtx2cluster.len();
+        assert_eq!(row2idx_offset.len(), num_vtx + 1);
         assert_eq!(jdx2vtx.len(), num_vtx);
         assert_eq!(vtx2modes.len(), num_vtx);
-        let mut cluster2cdof_offset = vec![0];
-        let mut vtx2basis = vec![Vec::new(); num_vtx];
-        for jdx0_jdx1 in cluster2jdx_offset.windows(2) {
+        let (cluster2basis, cluster2adj): (Vec<_>, Vec<_>) = cluster2jdx_offset
+            .par_windows(2)
+            .enumerate()
+            .map(|(i_cluster, jdx0_jdx1)| {
+                let vtxs = &jdx2vtx[jdx0_jdx1[0] as usize..jdx0_jdx1[1] as usize];
+                let modes = (0..NUM_MODE)
+                    .map(|i_mode| {
+                        vtxs.iter()
+                            .map(|&i_vtx| vtx2modes[i_vtx as usize][i_mode])
+                            .collect()
+                    })
+                    .collect();
+                let mut adj: Vec<usize> = vtxs
+                    .iter()
+                    .flat_map(|&i_vtx| {
+                        let i_vtx = i_vtx as usize;
+                        &idx2col[row2idx_offset[i_vtx].as_()..row2idx_offset[i_vtx + 1].as_()]
+                    })
+                    .map(|j_vtx| vtx2cluster[j_vtx.as_()] as usize)
+                    .filter(|&j_cluster| j_cluster != i_cluster)
+                    .collect();
+                adj.sort_unstable();
+                adj.dedup();
+                (orthonormalize(modes), adj)
+            })
+            .unzip();
+        let mut vtx2basis = vec![[[T::zero(); NDIMVAL]; NUM_MODE]; num_vtx];
+        for (jdx0_jdx1, basis) in cluster2jdx_offset.windows(2).zip(&cluster2basis) {
             let vtxs = &jdx2vtx[jdx0_jdx1[0] as usize..jdx0_jdx1[1] as usize];
-            let modes = (0..NUM_MODE)
-                .map(|i_mode| {
-                    vtxs.iter()
-                        .map(|&i_vtx| vtx2modes[i_vtx as usize][i_mode])
-                        .collect()
-                })
-                .collect();
-            let basis = orthonormalize(modes);
-            for (i_node, &i_vtx) in vtxs.iter().enumerate() {
-                vtx2basis[i_vtx as usize] = basis.iter().map(|b| b[i_node]).collect();
+            for (i_mode, node2val) in basis.iter().enumerate() {
+                for (&i_vtx, &val) in vtxs.iter().zip(node2val) {
+                    vtx2basis[i_vtx as usize][i_mode] = val;
+                }
             }
-            cluster2cdof_offset.push(cluster2cdof_offset.last().unwrap() + basis.len());
+        }
+        let mut cluster2kdx_offset = vec![0];
+        for adj in &cluster2adj {
+            cluster2kdx_offset.push(cluster2kdx_offset.last().unwrap() + adj.len());
         }
         Self {
+            vtx2cluster: vtx2cluster.to_vec(),
             cluster2jdx_offset: cluster2jdx_offset.to_vec(),
             jdx2vtx: jdx2vtx.to_vec(),
-            vtx2cluster: vtx2cluster.to_vec(),
-            cluster2cdof_offset,
             vtx2basis,
-            chol: vec![],
+            cluster2num_mode: cluster2basis.iter().map(|basis| basis.len()).collect(),
+            cluster2kdx_offset,
+            kdx2cluster: cluster2adj.concat(),
         }
     }
 
-    /// number of the coarse degrees of freedom
-    pub fn num_cdof(&self) -> usize {
-        *self.cluster2cdof_offset.last().unwrap()
+    /// number of the nodes of the coarse level
+    pub fn num_cluster(&self) -> usize {
+        self.cluster2num_mode.len()
     }
 
-    /// Compute the coarse matrix `P^T A P` and factorize it.
+    /// Sparse coarse matrix `P^T A P`, whose row and column blocks are the clusters.
+    /// * `row2idx_offset`, `idx2col` - sparsity pattern of the off-diagonal blocks, same as [`Self::new`]
+    /// * `row2val` - diagonal blocks (column-major)
+    /// * `idx2val` - off-diagonal blocks (column-major)
+    /// * `CBLKSIZE` - `NUM_MODE * NUM_MODE`
+    ///
+    /// The diagonal is one for the linearly dependent modes. Thus, the coarse matrix is
+    /// symmetric positive definite if `A` is.
+    pub fn coarse_matrix<Index, const BLKSIZE: usize, const CBLKSIZE: usize>(
+        &self,
+        row2idx_offset: &[Index],
+        idx2col: &[Index],
+        row2val: &[[T; BLKSIZE]],
+        idx2val: &[[T; BLKSIZE]],
+    ) -> MatrixOwned<[T; CBLKSIZE], usize>
+    where
+        Index: num_traits::AsPrimitive<usize> + Sync,
+    {
+        use rayon::prelude::*;
+        assert_eq!(NDIMVAL * NDIMVAL, BLKSIZE);
+        assert_eq!(NUM_MODE * NUM_MODE, CBLKSIZE);
+        assert_eq!(row2val.len(), self.vtx2cluster.len());
+        assert_eq!(row2idx_offset.len(), self.vtx2cluster.len() + 1);
+        assert_eq!(idx2val.len(), idx2col.len());
+        // cval += p_i^T * val * p_j
+        let add = |cval: &mut [T; CBLKSIZE], i_vtx: usize, j_vtx: usize, val: &[T; BLKSIZE]| {
+            for (j_mode, q) in self.vtx2basis[j_vtx].iter().enumerate() {
+                let aq: [T; NDIMVAL] = std::array::from_fn(|i_dim| {
+                    (0..NDIMVAL).fold(T::zero(), |sum, j_dim| {
+                        sum + val[i_dim + NDIMVAL * j_dim] * q[j_dim]
+                    })
+                });
+                for (i_mode, p) in self.vtx2basis[i_vtx].iter().enumerate() {
+                    let v = &mut cval[i_mode + NUM_MODE * j_mode];
+                    *v = *v + dot(p, &aq);
+                }
+            }
+        };
+        let (cluster2val, cluster2vals): (Vec<_>, Vec<_>) = (0..self.num_cluster())
+            .into_par_iter()
+            .map(|i_cluster| {
+                let adj = &self.kdx2cluster
+                    [self.cluster2kdx_offset[i_cluster]..self.cluster2kdx_offset[i_cluster + 1]];
+                let mut dia = [T::zero(); CBLKSIZE];
+                let mut off = vec![[T::zero(); CBLKSIZE]; adj.len()];
+                for &i_vtx in self.vtxs(i_cluster) {
+                    let i_vtx = i_vtx as usize;
+                    add(&mut dia, i_vtx, i_vtx, &row2val[i_vtx]);
+                    let (idx0, idx1) =
+                        (row2idx_offset[i_vtx].as_(), row2idx_offset[i_vtx + 1].as_());
+                    for (j_vtx, val) in idx2col[idx0..idx1].iter().zip(&idx2val[idx0..idx1]) {
+                        let j_vtx: usize = j_vtx.as_();
+                        let j_cluster = self.vtx2cluster[j_vtx] as usize;
+                        let cval = if j_cluster == i_cluster {
+                            &mut dia
+                        } else {
+                            let k = adj.binary_search(&j_cluster);
+                            &mut off[k.expect("the sparsity pattern is different from `new`")]
+                        };
+                        add(cval, i_vtx, j_vtx, val);
+                    }
+                }
+                for i_mode in self.cluster2num_mode[i_cluster]..NUM_MODE {
+                    dia[i_mode + NUM_MODE * i_mode] = T::one();
+                }
+                (dia, off)
+            })
+            .unzip();
+        MatrixOwned {
+            num_blk: self.num_cluster(),
+            row2idx: self.cluster2kdx_offset.clone(),
+            idx2col: self.kdx2cluster.clone(),
+            idx2val: cluster2vals.concat(),
+            row2val: cluster2val,
+        }
+    }
+
+    /// Modes at the nodes of the coarse level: `P^T {vtx2modes}`
+    ///
+    /// The prolongation of the returned modes is `vtx2modes`, if it is the one given to [`Self::new`].
+    pub fn coarse_modes(
+        &self,
+        vtx2modes: &[[[T; NDIMVAL]; NUM_MODE]],
+    ) -> Vec<[[T; NUM_MODE]; NUM_MODE]> {
+        let mut cluster2modes = vec![[[T::zero(); NUM_MODE]; NUM_MODE]; self.num_cluster()];
+        for i_mode in 0..NUM_MODE {
+            let vtx2val: Vec<_> = vtx2modes.iter().map(|modes| modes[i_mode]).collect();
+            for (modes, val) in cluster2modes.iter_mut().zip(self.restrict(&vtx2val)) {
+                modes[i_mode] = val;
+            }
+        }
+        cluster2modes
+    }
+
+    /// Restriction to the coarse level: `P^T {vtx2val}`
+    pub fn restrict(&self, vtx2val: &[[T; NDIMVAL]]) -> Vec<[T; NUM_MODE]> {
+        use rayon::prelude::*;
+        assert_eq!(vtx2val.len(), self.vtx2cluster.len());
+        (0..self.num_cluster())
+            .into_par_iter()
+            .map(|i_cluster| {
+                let mut sum = [T::zero(); NUM_MODE];
+                for &i_vtx in self.vtxs(i_cluster) {
+                    let i_vtx = i_vtx as usize;
+                    for (s, p) in sum.iter_mut().zip(&self.vtx2basis[i_vtx]) {
+                        *s = *s + dot(p, &vtx2val[i_vtx]);
+                    }
+                }
+                sum
+            })
+            .collect()
+    }
+
+    /// Add the prolongation from the coarse level: `{vtx2out} += P {cluster2val}`
+    pub fn add_prolongate(&self, vtx2out: &mut [[T; NDIMVAL]], cluster2val: &[[T; NUM_MODE]]) {
+        use rayon::prelude::*;
+        assert_eq!(vtx2out.len(), self.vtx2cluster.len());
+        assert_eq!(cluster2val.len(), self.num_cluster());
+        vtx2out
+            .par_iter_mut()
+            .zip(&self.vtx2basis)
+            .zip(&self.vtx2cluster)
+            .for_each(|((out, basis), &i_cluster)| {
+                for (&x, p) in cluster2val[i_cluster as usize].iter().zip(basis) {
+                    for (o, &p) in out.iter_mut().zip(p) {
+                        *o = *o + x * p;
+                    }
+                }
+            });
+    }
+
+    fn vtxs(&self, i_cluster: usize) -> &[u32] {
+        &self.jdx2vtx[self.cluster2jdx_offset[i_cluster] as usize
+            ..self.cluster2jdx_offset[i_cluster + 1] as usize]
+    }
+}
+
+/// Multilevel additive Schwarz preconditioner
+///
+/// The clusters of a level are the nodes of the next level, whose matrix is the sparse matrix
+/// of [`CoarseSpace::coarse_matrix`]. The results of [`Preconditioner`] of all the levels are added.
+/// The coarsest level has only one cluster, i.e., it is solved exactly.
+///
+/// CG needs more iterations than with two levels, where the whole coarse matrix is inverted,
+/// but the dense matrices are only as large as a cluster, so the setup scales to large meshes.
+///
+/// * `NDIMVAL` - number of the degrees of freedom of a vertex
+/// * `NUM_MODE` - number of the modes, i.e., the degrees of freedom of a node in the coarse levels
+/// * `CBLKSIZE` - `NUM_MODE * NUM_MODE`
+pub struct MultilevelPreconditioner<
+    T,
+    const NDIMVAL: usize,
+    const NUM_MODE: usize,
+    const CBLKSIZE: usize,
+> {
+    /// level 0
+    fine: Preconditioner<T, NDIMVAL>,
+    /// from level 0 to level 1
+    fine_space: CoarseSpace<T, NDIMVAL, NUM_MODE>,
+    /// `coarses[i]` is level `i + 1`
+    coarses: Vec<Preconditioner<T, NUM_MODE>>,
+    /// `coarse_spaces[i]` is from level `i + 1` to level `i + 2`
+    coarse_spaces: Vec<CoarseSpace<T, NUM_MODE, NUM_MODE>>,
+}
+
+impl<T, const NDIMVAL: usize, const NUM_MODE: usize, const CBLKSIZE: usize>
+    MultilevelPreconditioner<T, NDIMVAL, NUM_MODE, CBLKSIZE>
+where
+    T: num_traits::Float + Send + Sync,
+{
+    /// * `row2idx_offset`, `idx2col` - sparsity pattern of the off-diagonal blocks
+    /// * `vtx2morton` - Morton code of each vertex (see `mortons::vtx2morton_from_vtx2co`)
+    /// * `vtx2modes` - see [`CoarseSpace::new`]
+    /// * `max_num_vtx_per_cluster` - size of the clusters of the vertices
+    /// * `max_num_node_per_cluster` - size of the clusters in the coarse levels (at least two).
+    ///   The levels are added until the number of the nodes is not larger than this.
+    ///   There are two levels if this is `usize::MAX`, but then the dense matrix of the coarse level is large.
+    ///
+    /// Call [`Self::set_value`] before [`Self::apply`].
+    pub fn new<Index>(
+        row2idx_offset: &[Index],
+        idx2col: &[Index],
+        vtx2morton: &[u32],
+        vtx2modes: &[[[T; NDIMVAL]; NUM_MODE]],
+        max_num_vtx_per_cluster: usize,
+        max_num_node_per_cluster: usize,
+    ) -> Self
+    where
+        Index: num_traits::AsPrimitive<usize> + Sync,
+    {
+        assert!(max_num_node_per_cluster >= 2);
+        let (fine, fine_space) = new_level(
+            row2idx_offset,
+            idx2col,
+            vtx2morton,
+            vtx2modes,
+            max_num_vtx_per_cluster,
+        );
+        let mut node2modes = fine_space.coarse_modes(vtx2modes);
+        let mut row2idx = fine_space.cluster2kdx_offset.clone();
+        let mut idx2col = fine_space.kdx2cluster.clone();
+        let (mut coarses, mut coarse_spaces) = (vec![], vec![]);
+        loop {
+            let num_node = node2modes.len();
+            // the clusters are already sorted by the Morton code
+            let node2order: Vec<u32> = (0..num_node as u32).collect();
+            let (coarse, space) = new_level(
+                &row2idx,
+                &idx2col,
+                &node2order,
+                &node2modes,
+                max_num_node_per_cluster,
+            );
+            coarses.push(coarse);
+            if space.num_cluster() <= 1 {
+                break; // the coarsest level
+            }
+            node2modes = space.coarse_modes(&node2modes);
+            row2idx = space.cluster2kdx_offset.clone();
+            idx2col = space.kdx2cluster.clone();
+            coarse_spaces.push(space);
+        }
+        Self {
+            fine,
+            fine_space,
+            coarses,
+            coarse_spaces,
+        }
+    }
+
+    /// number of the levels including the finest one
+    pub fn num_level(&self) -> usize {
+        self.coarses.len() + 1
+    }
+
+    /// Compute the matrices of all the levels, and the inverse matrices of their clusters.
+    /// The sparsity pattern needs to be the same as [`Self::new`].
     /// * `row2idx_offset`, `idx2col` - sparsity pattern of the off-diagonal blocks
     /// * `row2val` - diagonal blocks (column-major)
     /// * `idx2val` - off-diagonal blocks (column-major)
     ///
-    /// Returns an error if the coarse matrix is not positive definite.
+    /// Returns an error if the matrix of a cluster is not positive definite.
     pub fn set_value<Index, const BLKSIZE: usize>(
         &mut self,
         row2idx_offset: &[Index],
@@ -363,95 +631,83 @@ where
     where
         Index: num_traits::AsPrimitive<usize> + Sync,
     {
-        use rayon::prelude::*;
-        assert_eq!(NDIMVAL * NDIMVAL, BLKSIZE);
-        assert_eq!(row2val.len(), self.vtx2cluster.len());
-        assert_eq!(row2idx_offset.len(), self.vtx2cluster.len() + 1);
-        let num_cdof = self.num_cdof();
-        let mut a = vec![T::zero(); num_cdof * num_cdof];
-        // split the coarse matrix into the rows of each cluster
-        let mut cluster2rows = vec![];
-        let mut rest = a.as_mut_slice();
-        for cdof0_cdof1 in self.cluster2cdof_offset.windows(2) {
-            let (rows, rest1) = rest.split_at_mut((cdof0_cdof1[1] - cdof0_cdof1[0]) * num_cdof);
-            cluster2rows.push(rows);
-            rest = rest1;
+        use anyhow::Context;
+        self.fine.set_value(row2val, idx2val).context("level 0")?;
+        let mut mat: MatrixOwned<[T; CBLKSIZE], usize> =
+            self.fine_space
+                .coarse_matrix(row2idx_offset, idx2col, row2val, idx2val);
+        for (i, coarse) in self.coarses.iter_mut().enumerate() {
+            coarse
+                .set_value(&mat.row2val, &mat.idx2val)
+                .with_context(|| format!("level {}", i + 1))?;
+            if let Some(space) = self.coarse_spaces.get(i) {
+                mat = space.coarse_matrix(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val);
+            }
         }
-        cluster2rows
-            .into_par_iter()
-            .zip(self.cluster2jdx_offset.par_windows(2))
-            .for_each(|(rows, jdx0_jdx1)| {
-                for &i_vtx in &self.jdx2vtx[jdx0_jdx1[0] as usize..jdx0_jdx1[1] as usize] {
-                    let i_vtx = i_vtx as usize;
-                    let mut add = |j_vtx: usize, val: &[T; BLKSIZE]| {
-                        let cdof0 = self.cluster2cdof_offset[self.vtx2cluster[j_vtx] as usize];
-                        for (j, q) in self.vtx2basis[j_vtx].iter().enumerate() {
-                            let aq: [T; NDIMVAL] = std::array::from_fn(|i_dim| {
-                                (0..NDIMVAL).fold(T::zero(), |sum, j_dim| {
-                                    sum + val[i_dim + NDIMVAL * j_dim] * q[j_dim]
-                                })
-                            });
-                            for (i, p) in self.vtx2basis[i_vtx].iter().enumerate() {
-                                let v = &mut rows[i * num_cdof + cdof0 + j];
-                                *v = *v + dot(p, &aq);
-                            }
-                        }
-                    };
-                    add(i_vtx, &row2val[i_vtx]);
-                    let (idx0, idx1) =
-                        (row2idx_offset[i_vtx].as_(), row2idx_offset[i_vtx + 1].as_());
-                    for (col, val) in idx2col[idx0..idx1].iter().zip(&idx2val[idx0..idx1]) {
-                        add(col.as_(), val);
-                    }
-                }
-            });
-        self.chol.clear(); // do not leave the old factor if the factorization fails
-        anyhow::ensure!(
-            cholesky_in_place(&mut a, num_cdof),
-            "the coarse matrix is not positive definite"
-        );
-        self.chol = a;
         Ok(())
     }
 
-    /// Add the coarse correction: `{vtx2out} += P (P^T A P)^{-1} P^T {vtx2res}`
-    ///
-    /// Call this after [`Preconditioner::apply`] with the same residual.
-    pub fn add_apply(&self, vtx2out: &mut [[T; NDIMVAL]], vtx2res: &[[T; NDIMVAL]]) {
-        let num_cdof = self.num_cdof();
-        assert_eq!(vtx2res.len(), self.vtx2cluster.len());
-        assert_eq!(vtx2out.len(), self.vtx2cluster.len());
-        assert_eq!(self.chol.len(), num_cdof * num_cdof, "call `set_value`");
-        let cdofs = |i_vtx: usize| self.cluster2cdof_offset[self.vtx2cluster[i_vtx] as usize]..;
-        let mut x = vec![T::zero(); num_cdof];
-        for (i_vtx, (basis, res)) in self.vtx2basis.iter().zip(vtx2res).enumerate() {
-            for (x, p) in x[cdofs(i_vtx)].iter_mut().zip(basis) {
-                *x = *x + dot(p, res);
+    /// Multiply the preconditioner: `{vtx2out} = M^{-1} {vtx2res}`
+    pub fn apply(&self, vtx2out: &mut [[T; NDIMVAL]], vtx2res: &[[T; NDIMVAL]]) {
+        // from the fine levels to the coarse levels
+        let mut level2res = vec![self.fine_space.restrict(vtx2res)];
+        for space in &self.coarse_spaces {
+            level2res.push(space.restrict(level2res.last().unwrap()));
+        }
+        // from the coarse levels to the fine levels
+        let mut node2coarse: Vec<[T; NUM_MODE]> = vec![];
+        for (i, (coarse, res)) in self.coarses.iter().zip(&level2res).enumerate().rev() {
+            let mut node2out = vec![[T::zero(); NUM_MODE]; res.len()];
+            coarse.apply(&mut node2out, res);
+            if let Some(space) = self.coarse_spaces.get(i) {
+                space.add_prolongate(&mut node2out, &node2coarse);
             }
+            node2coarse = node2out;
         }
-        for i in 0..num_cdof {
-            let row = &self.chol[i * num_cdof..][..=i];
-            x[i] = (x[i] - dot(&row[..i], &x[..i])) / row[i];
-        }
-        for i in (0..num_cdof).rev() {
-            let row = &self.chol[i * num_cdof..][..=i];
-            let xi = x[i] / row[i];
-            x[i] = xi;
-            for (x, &l) in x[..i].iter_mut().zip(row) {
-                *x = *x - l * xi;
-            }
-        }
-        for (i_vtx, (basis, out)) in self.vtx2basis.iter().zip(vtx2out).enumerate() {
-            for (&x, p) in x[cdofs(i_vtx)].iter().zip(basis) {
-                for (o, &p) in out.iter_mut().zip(p) {
-                    *o = *o + x * p;
-                }
-            }
-        }
+        self.fine.apply(vtx2out, vtx2res);
+        self.fine_space.add_prolongate(vtx2out, &node2coarse);
     }
 }
 
-/// Modes of the rigid body motion for [`CoarseCorrection`] (three translations and three rotations)
+/// Preconditioner of a level and the coarse space to the next level, which share the clusters
+fn new_level<T, Index, const NDIMVAL: usize, const NUM_MODE: usize>(
+    row2idx_offset: &[Index],
+    idx2col: &[Index],
+    node2morton: &[u32],
+    node2modes: &[[[T; NDIMVAL]; NUM_MODE]],
+    max_num_node_per_cluster: usize,
+) -> (
+    Preconditioner<T, NDIMVAL>,
+    CoarseSpace<T, NDIMVAL, NUM_MODE>,
+)
+where
+    T: num_traits::Float + Send + Sync,
+    Index: num_traits::AsPrimitive<usize> + Sync,
+{
+    // avoid the padding if there is only one cluster
+    let n = max_num_node_per_cluster.min(node2morton.len().max(1));
+    let (node2cluster, cluster2jdx_offset, jdx2node) =
+        crate::vtx2cluster::from_vtx2morton(node2morton, n);
+    let precond = Preconditioner::new(
+        row2idx_offset,
+        idx2col,
+        &node2cluster,
+        &cluster2jdx_offset,
+        &jdx2node,
+        n,
+    );
+    let space = CoarseSpace::new(
+        row2idx_offset,
+        idx2col,
+        &node2cluster,
+        &cluster2jdx_offset,
+        &jdx2node,
+        node2modes,
+    );
+    (precond, space)
+}
+
+/// Modes of the rigid body motion for [`CoarseSpace`] (three translations and three rotations)
 /// * `vtx2xyz` - current vertex positions (i.e., deformed shape for the large deformation)
 pub fn vtx2modes_rigid<T>(vtx2xyz: &[[T; 3]]) -> Vec<[[T; 3]; 6]>
 where
@@ -473,7 +729,7 @@ where
         .collect()
 }
 
-/// Modes of the affine deformation for [`CoarseCorrection`].
+/// Modes of the affine deformation for [`CoarseSpace`].
 /// Each component of the value is a linear function of the position.
 /// * `vtx2xyz` - vertex positions
 pub fn vtx2modes_affine<T>(vtx2xyz: &[[T; 3]]) -> Vec<[[T; 3]; 12]>
@@ -552,37 +808,9 @@ where
     basis
 }
 
-/// Cholesky decomposition of a dense matrix (row-major). Only the lower triangle is used.
-///
-/// Returns `false` if the matrix is not positive definite.
-fn cholesky_in_place<T>(a: &mut [T], n: usize) -> bool
-where
-    T: num_traits::Float + Send + Sync,
-{
-    use rayon::prelude::*;
-    assert_eq!(a.len(), n * n);
-    for j in 0..n {
-        let (upper, lower) = a.split_at_mut((j + 1) * n);
-        let row_j = &mut upper[j * n..][..=j];
-        let pivot = row_j[j] - dot(&row_j[..j], &row_j[..j]);
-        if !(pivot.is_normal() && pivot > T::zero()) {
-            return false;
-        }
-        let pivot = pivot.sqrt();
-        row_j[j] = pivot;
-        let row_j = &row_j[..j];
-        lower
-            .par_chunks_exact_mut(n)
-            .with_min_len(64)
-            .for_each(|row_i| row_i[j] = (row_i[j] - dot(&row_i[..j], row_j)) / pivot);
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linear_solver::sparse_square::MatrixOwned;
     use crate::vtx2xn;
 
     struct Problem {
@@ -761,122 +989,210 @@ mod tests {
         }
     }
 
-    fn coarse_correction<const NUM_MODE: usize>(
+    fn coarse_space<const NUM_MODE: usize>(
         prb: &Problem,
-        mut vtx2modes: Vec<[[f64; 3]; NUM_MODE]>,
+        vtx2modes: &[[[f64; 3]; NUM_MODE]],
         max_num_vtx_per_cluster: usize,
-    ) -> CoarseCorrection<f64, 3> {
-        set_fixed_to_modes(&mut vtx2modes, &prb.vtx2isfix);
+    ) -> CoarseSpace<f64, 3, NUM_MODE> {
         let (vtx2cluster, cluster2jdx_offset, jdx2vtx) =
             crate::vtx2cluster::from_vtx2morton(&prb.vtx2morton, max_num_vtx_per_cluster);
-        let mut coarse =
-            CoarseCorrection::new(&vtx2cluster, &cluster2jdx_offset, &jdx2vtx, &vtx2modes);
-        let mat = &prb.mat;
-        coarse
-            .set_value(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val)
-            .unwrap();
-        coarse
+        CoarseSpace::new(
+            &prb.mat.row2idx,
+            &prb.mat.idx2col,
+            &vtx2cluster,
+            &cluster2jdx_offset,
+            &jdx2vtx,
+            vtx2modes,
+        )
     }
 
-    /// The coarse correction is exact if the solution is a combination of the modes in each cluster
+    /// compare the product of the sparse coarse matrix with the one of `P`, `A` and `P^T`
     #[test]
-    fn test_coarse_correction_is_exact_for_modes() {
-        fn check<const NUM_MODE: usize>(prb: &Problem, vtx2modes: Vec<[[f64; 3]; NUM_MODE]>) {
+    fn test_coarse_matrix() {
+        fn check<const NUM_MODE: usize, const CBLKSIZE: usize>(
+            prb: &Problem,
+            mut vtx2modes: Vec<[[f64; 3]; NUM_MODE]>,
+        ) {
+            set_fixed_to_modes(&mut vtx2modes, &prb.vtx2isfix);
+            let mat = &prb.mat;
             // the modes are linearly dependent in the clusters with a few vertices
-            for n in [1, 2, 3, 16, 50] {
-                let (vtx2cluster, ..) = crate::vtx2cluster::from_vtx2morton(&prb.vtx2morton, n);
-                let coarse = coarse_correction(prb, vtx2modes.clone(), n);
-                let num_cluster = prb.mat.num_blk.div_ceil(n);
-                assert!(coarse.num_cdof() <= num_cluster * NUM_MODE.min(n * 3));
-                let mut vtx2val = vec![[0.; 3]; prb.mat.num_blk];
-                for (i_vtx, val) in vtx2val.iter_mut().enumerate() {
-                    for (i_mode, mode) in vtx2modes[i_vtx].iter().enumerate() {
-                        let coeff =
-                            ((vtx2cluster[i_vtx] as usize * NUM_MODE + i_mode) as f64).sin();
-                        for i_dim in 0..3 {
-                            if prb.vtx2isfix[i_vtx][i_dim] == 0 {
-                                val[i_dim] += coeff * mode[i_dim];
-                            }
-                        }
+            for n in [1, 2, 3, 16, 50, mat.num_blk] {
+                let space = coarse_space(prb, &vtx2modes, n);
+                let cmat: MatrixOwned<[f64; CBLKSIZE], usize> =
+                    space.coarse_matrix(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val);
+                let num_cluster = mat.num_blk.div_ceil(n);
+                assert_eq!(cmat.num_blk, num_cluster);
+                let x: Vec<[f64; NUM_MODE]> = (0..num_cluster)
+                    .map(|i| std::array::from_fn(|j| ((i * NUM_MODE + j) as f64 * 1.7).sin()))
+                    .collect();
+                let mut y = vec![[0.; NUM_MODE]; num_cluster];
+                cmat.mult_vec(&mut y, 0., 1., &x);
+                let mut px = vec![[0.; 3]; mat.num_blk];
+                space.add_prolongate(&mut px, &x);
+                let mut apx = vec![[0.; 3]; mat.num_blk];
+                mat.mult_vec(&mut apx, 0., 1., &px);
+                let mut expected = space.restrict(&apx);
+                for i_cluster in 0..num_cluster {
+                    for i_mode in space.cluster2num_mode[i_cluster]..NUM_MODE {
+                        expected[i_cluster][i_mode] = x[i_cluster][i_mode];
                     }
                 }
-                let mut vtx2res = vec![[0.; 3]; prb.mat.num_blk];
-                prb.mat.mult_vec(&mut vtx2res, 0., 1., &vtx2val);
-                let mut vtx2out = vec![[1.; 3]; prb.mat.num_blk];
-                coarse.add_apply(&mut vtx2out, &vtx2res);
-                for (a, b) in vtx2out.as_flattened().iter().zip(vtx2val.as_flattened()) {
-                    assert!((a - 1. - b).abs() < 1.0e-8, "{n} {a} {b}");
+                let scale = expected
+                    .as_flattened()
+                    .iter()
+                    .fold(0f64, |m, v| m.max(v.abs()));
+                for (a, b) in y.as_flattened().iter().zip(expected.as_flattened()) {
+                    assert!((a - b).abs() < 1.0e-10 * scale, "{n} {a} {b}");
+                }
+                // the modes are reproduced from the ones of the coarse level
+                let cluster2modes = space.coarse_modes(&vtx2modes);
+                for i_mode in 0..NUM_MODE {
+                    let val: Vec<_> = cluster2modes.iter().map(|modes| modes[i_mode]).collect();
+                    let mut out = vec![[0.; 3]; mat.num_blk];
+                    space.add_prolongate(&mut out, &val);
+                    for (out, modes) in out.iter().zip(&vtx2modes) {
+                        for (a, b) in out.iter().zip(&modes[i_mode]) {
+                            assert!((a - b).abs() < 1.0e-10, "{n} {a} {b}");
+                        }
+                    }
                 }
             }
         }
         let prb = cantilever(3);
-        check(&prb, vtx2modes_rigid(&prb.vtx2xyz));
-        check(&prb, vtx2modes_affine(&prb.vtx2xyz));
+        check::<6, 36>(&prb, vtx2modes_rigid(&prb.vtx2xyz));
+        check::<12, 144>(&prb, vtx2modes_affine(&prb.vtx2xyz));
+        // the coarse matrix is sparse
+        let prb = cantilever(8);
+        let space = coarse_space(&prb, &vtx2modes_rigid(&prb.vtx2xyz), 16);
+        let num_cluster = space.num_cluster();
+        println!("#cluster {num_cluster}, #block {}", space.kdx2cluster.len());
+        assert!(space.kdx2cluster.len() < num_cluster * num_cluster / 2);
+    }
+
+    fn multilevel<const NUM_MODE: usize, const CBLKSIZE: usize>(
+        prb: &Problem,
+        mut vtx2modes: Vec<[[f64; 3]; NUM_MODE]>,
+        max_num_vtx_per_cluster: usize,
+        max_num_node_per_cluster: usize,
+    ) -> MultilevelPreconditioner<f64, 3, NUM_MODE, CBLKSIZE> {
+        set_fixed_to_modes(&mut vtx2modes, &prb.vtx2isfix);
+        let mat = &prb.mat;
+        let mut precond = MultilevelPreconditioner::new(
+            &mat.row2idx,
+            &mat.idx2col,
+            &prb.vtx2morton,
+            &vtx2modes,
+            max_num_vtx_per_cluster,
+            max_num_node_per_cluster,
+        );
+        precond
+            .set_value(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val)
+            .unwrap();
+        precond
+    }
+
+    /// CG needs a symmetric positive definite preconditioner
+    #[test]
+    fn test_multilevel_is_symmetric() {
+        let prb = cantilever(4);
+        let num_vtx = prb.mat.num_blk;
+        let precond = multilevel::<6, 36>(&prb, vtx2modes_rigid(&prb.vtx2xyz), 4, 3);
+        assert!(precond.num_level() >= 4);
+        let vector = |freq: f64| -> Vec<[f64; 3]> {
+            (0..num_vtx)
+                .map(|i| std::array::from_fn(|j| ((i * 3 + j) as f64 * freq).sin()))
+                .collect()
+        };
+        let (x, y) = (vector(1.7), vector(0.3));
+        let (mut mx, mut my) = (vec![[1.; 3]; num_vtx], vec![[2.; 3]; num_vtx]);
+        precond.apply(&mut mx, &x);
+        precond.apply(&mut my, &y);
+        let (xmx, ymy) = (vtx2xn::dot(&x, &mx), vtx2xn::dot(&y, &my));
+        assert!(xmx > 0. && ymy > 0.);
+        let diff = vtx2xn::dot(&x, &my) - vtx2xn::dot(&y, &mx);
+        assert!(diff.abs() < 1.0e-10 * (xmx * ymy).sqrt(), "{diff}");
     }
 
     #[test]
-    fn test_pcg_two_level() {
+    fn test_pcg_multilevel() {
         let prb = cantilever(8);
-        let precond = preconditioner(&prb.mat, &prb.vtx2morton, 32);
-        let num_iter = |coarse: Option<CoarseCorrection<f64, 3>>| {
+        fn num_iter(prb: &Problem, apply: impl Fn(&mut [[f64; 3]], &[[f64; 3]])) -> usize {
             solve(&prb.mat, &prb.vtx2rhs, |r| {
                 let mut z = vec![[0.; 3]; r.len()];
-                precond.apply(&mut z, r);
-                if let Some(coarse) = &coarse {
-                    coarse.add_apply(&mut z, r);
-                }
+                apply(&mut z, r);
                 z
             })
+        }
+        let one_level = {
+            let precond = preconditioner(&prb.mat, &prb.vtx2morton, 32);
+            num_iter(&prb, |z, r| precond.apply(z, r))
         };
-        let one_level = num_iter(None);
-        let rigid = num_iter(Some(coarse_correction(
-            &prb,
-            vtx2modes_rigid(&prb.vtx2xyz),
-            32,
-        )));
-        // the clusters are twice as large to have the same number of the coarse degrees of freedom
-        let affine = num_iter(Some(coarse_correction(
-            &prb,
-            vtx2modes_affine(&prb.vtx2xyz),
-            64,
-        )));
-        println!("one-level: {one_level}, rigid: {rigid}, affine: {affine} iterations");
-        assert!(rigid * 2 < one_level);
-        assert!(affine * 2 < one_level);
+        println!("one-level: {one_level} iterations");
+        for (n, m) in [(32, usize::MAX), (32, 8), (16, 8), (16, 4)] {
+            let precond = multilevel::<6, 36>(&prb, vtx2modes_rigid(&prb.vtx2xyz), n, m);
+            let num_level = precond.num_level();
+            assert_eq!(num_level == 2, m == usize::MAX);
+            let rigid = num_iter(&prb, |z, r| precond.apply(z, r));
+            let precond = multilevel::<12, 144>(&prb, vtx2modes_affine(&prb.vtx2xyz), n, m);
+            let affine = num_iter(&prb, |z, r| precond.apply(z, r));
+            println!("cluster ({n}, {m}), {num_level} levels, rigid: {rigid}, affine: {affine} iterations");
+            // more levels need more iterations, because the coarse problem is solved approximately
+            let ratio = if num_level == 2 { 0.5 } else { 0.75 };
+            assert!((rigid as f64) < one_level as f64 * ratio);
+            assert!((affine as f64) < one_level as f64 * ratio);
+        }
     }
 
     /// scalar problem with the constant mode
     #[test]
-    fn test_coarse_correction_laplacian() {
+    fn test_multilevel_laplacian() {
         let (tri2vtx, vtx2xyz) =
             crate::trimesh3_primitive::torus_zup::<usize, f32>(1.0, 0.3, 32, 16);
         let num_vtx = vtx2xyz.len();
         let (row2idx, idx2col) = crate::vtx2vtx::from_uniform_mesh(&tri2vtx, num_vtx, false);
         let mut mat = crate::linear_solver::sparse_square::graph_laplacian(&row2idx, &idx2col);
         mat.row2val.iter_mut().for_each(|v| v[0] += 0.01); // positive definite
-        let vtx2cluster: Vec<u32> = (0..num_vtx as u32).map(|i_vtx| i_vtx / 16).collect();
-        let num_cluster = num_vtx.div_ceil(16);
-        let cluster2jdx_offset: Vec<u32> = (0..=num_cluster)
-            .map(|i_cluster| (i_cluster * 16).min(num_vtx) as u32)
-            .collect();
-        let jdx2vtx: Vec<u32> = (0..num_vtx as u32).collect();
-        let mut coarse = CoarseCorrection::<f64, 1>::new(
-            &vtx2cluster,
-            &cluster2jdx_offset,
-            &jdx2vtx,
+        let vtx2order: Vec<u32> = (0..num_vtx as u32).collect();
+        let mut precond = MultilevelPreconditioner::<f64, 1, 1, 1>::new(
+            &mat.row2idx,
+            &mat.idx2col,
+            &vtx2order,
             &vec![[[1.]]; num_vtx],
+            16,
+            4,
         );
-        assert_eq!(coarse.num_cdof(), num_cluster);
-        coarse
+        precond
             .set_value(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val)
             .unwrap();
-        // A * {1} = 0.01 * {1}
-        let mut vtx2out = vec![[0.]; num_vtx];
-        coarse.add_apply(&mut vtx2out, &vec![[0.01]; num_vtx]);
-        assert!(vtx2out.iter().all(|v| (v[0] - 1.).abs() < 1.0e-9));
+        let vtx2rhs: Vec<[f64; 1]> = (0..num_vtx).map(|i| [(i as f64 * 0.1).sin()]).collect();
+        let num_iter = |precond: Option<&MultilevelPreconditioner<f64, 1, 1, 1>>| {
+            let (_, hist) = crate::linear_solver::cg::conjugate_gradient_matrix_free(
+                vtx2rhs.clone(),
+                |x| {
+                    let mut y = vec![[0.]; num_vtx];
+                    mat.mult_vec(&mut y, 0., 1., x);
+                    y
+                },
+                |r| {
+                    let mut z = r.to_vec();
+                    if let Some(precond) = precond {
+                        precond.apply(&mut z, r);
+                    }
+                    z
+                },
+                1.0e-8,
+                1000,
+            );
+            assert!(*hist.last().unwrap() < 1.0e-8);
+            hist.len()
+        };
+        let num_iter_cg = num_iter(None);
+        let num_iter_multilevel = num_iter(Some(&precond));
+        println!("CG: {num_iter_cg}, multilevel: {num_iter_multilevel} iterations");
+        assert!(num_iter_multilevel < num_iter_cg);
         // indefinite matrix
         mat.row2val.iter_mut().for_each(|v| v[0] -= 0.02);
-        assert!(coarse
+        assert!(precond
             .set_value(&mat.row2idx, &mat.idx2col, &mat.row2val, &mat.idx2val)
             .is_err());
     }
