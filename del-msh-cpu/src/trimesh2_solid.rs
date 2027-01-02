@@ -4,6 +4,38 @@
 
 use crate::linear_solver::sparse_square::MatrixOwned;
 
+/// Energy and gradient of the elastic energy of the St.Venant-Kirchhoff material (per unit thickness)
+///
+/// This is the same as [`add_wdwddw_stvk`] without the hessian. This is faster, so use this for the line search.
+///
+/// # return
+/// `(w, vtx2dw)` where `vtx2dw` is the gradient w.r.t. `vtx2xy_def` (i.e., the elastic force is `-vtx2dw`)
+pub fn wdw_stvk<T>(
+    tri2vtx: &[[usize; 3]],
+    vtx2xy_ini: &[[T; 2]],
+    vtx2xy_def: &[[T; 2]],
+    lambda: T,
+    myu: T,
+) -> (T, Vec<[T; 2]>)
+where
+    T: num_traits::Float,
+{
+    assert_eq!(vtx2xy_ini.len(), vtx2xy_def.len());
+    let mut w = T::zero();
+    let mut vtx2dw = vec![[T::zero(); 2]; vtx2xy_def.len()];
+    for node2vtx in tri2vtx {
+        let p_ini = node2vtx.map(|i_vtx| vtx2xy_ini[i_vtx]);
+        // the element is for a triangle in 3D
+        let p_def = node2vtx.map(|i_vtx| [vtx2xy_def[i_vtx][0], vtx2xy_def[i_vtx][1], T::zero()]);
+        let (w_e, dw_e) = del_geo_core::tri3_cst::wdw_stvk(&p_ini, &p_def, lambda, myu);
+        w = w + w_e;
+        for (&i_vtx, dw) in node2vtx.iter().zip(&dw_e) {
+            del_geo_core::vecn::add_in_place(&mut vtx2dw[i_vtx], &[dw[0], dw[1]]);
+        }
+    }
+    (w, vtx2dw)
+}
+
 /// add the gradient and hessian of the elastic energy of the St.Venant-Kirchhoff material
 /// and return the energy (per unit thickness)
 ///
@@ -56,6 +88,27 @@ mod tests {
     use del_geo_core::{circle2, point2_contact};
 
     const GRAVITY: f64 = 9.8;
+
+    /// The energy and the gradient are the same as the ones computed with the hessian
+    #[test]
+    fn test_wdw_stvk() {
+        let (tri2vtx, vtx2xy_ini) = crate::trimesh2::rectangle::<f64>(1., 0.7, [5, 4]);
+        let num_vtx = vtx2xy_ini.len();
+        let def: Vec<_> = vtx2xy_ini
+            .iter()
+            .map(|p| [p[0] * 0.8, p[1] * 1.3 + 0.2 * p[0] * p[0]])
+            .collect();
+        let (vtx2idx_offset, idx2vtx) = crate::vtx2vtx::from_uniform_mesh(&tri2vtx, num_vtx, false);
+        let mut ddw = MatrixOwned::<[f64; 4], usize>::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
+        let mut dw0 = vec![[0.; 2]; num_vtx];
+        let ini = &vtx2xy_ini;
+        let w0 = add_wdwddw_stvk(&tri2vtx, ini, &def, 1.3, 0.8, true, &mut dw0, &mut ddw);
+        let (w1, dw1) = wdw_stvk(&tri2vtx, ini, &def, 1.3, 0.8);
+        assert!(w0 > 0. && (w0 - w1).abs() < 1.0e-14);
+        for (a, b) in dw0.iter().flatten().zip(dw1.iter().flatten()) {
+            assert!((a - b).abs() < 1.0e-14, "{a} {b}");
+        }
+    }
 
     /// rigid floor of a concave circular arc. The solid is inside the circle
     struct Floor {

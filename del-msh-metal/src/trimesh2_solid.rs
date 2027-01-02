@@ -16,6 +16,7 @@ pub struct Workspace {
 ///
 /// This is the hessian in `del_msh_cpu::trimesh2_solid::add_wdwddw_stvk`. The energy and the gradient are not
 /// computed here, because the rounding error of `f32` in the gradient limits the accuracy of the solution.
+/// Use `del_msh_cpu::trimesh2_solid::wdw_stvk` in `f64` for them.
 ///
 /// * `tri2vtx` - vertex indices of each triangle
 /// * `vtx2xy_ini` - undeformed vertex positions
@@ -124,29 +125,16 @@ mod tests {
             self.vtx2mass.iter().sum::<f64>() * GRAVITY
         }
 
-        /// Incremental potential of a backward Euler step (i.e., elasticity + gravity + inertia), its gradient,
-        /// and the positive definite approximation of its hessian where the clamped vertices are fixed
+        /// Incremental potential of a backward Euler step (i.e., elasticity + gravity + inertia), and its gradient
+        /// where the clamped vertices are fixed
         /// * `vtx2ref` - positions after the step without any force
-        fn wdwddw(
-            &self,
-            vtx2ref: &[[f64; 2]],
-            vtx2xy: &[[f64; 2]],
-            dt: f64,
-        ) -> (f64, Vec<[f64; 2]>, Matrix) {
-            let num_vtx = vtx2xy.len();
-            let (vtx2idx_offset, idx2vtx) =
-                del_msh_cpu::vtx2vtx::from_uniform_mesh(&self.tri2vtx, num_vtx, false);
-            let mut ddw = Matrix::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
-            let mut vtx2dw = vec![[0.; 2]; num_vtx];
-            let mut w = trimesh2_solid::add_wdwddw_stvk(
+        fn wdw(&self, vtx2ref: &[[f64; 2]], vtx2xy: &[[f64; 2]], dt: f64) -> (f64, Vec<[f64; 2]>) {
+            let (mut w, mut vtx2dw) = trimesh2_solid::wdw_stvk(
                 &self.tri2vtx,
                 &self.vtx2xy_ini,
                 vtx2xy,
                 self.lambda,
                 self.myu,
-                true,
-                &mut vtx2dw,
-                &mut ddw,
             );
             for (i_vtx, mass) in self.vtx2mass.iter().enumerate() {
                 w += mass * GRAVITY * vtx2xy[i_vtx][1];
@@ -156,13 +144,35 @@ mod tests {
                     let d = vtx2xy[i_vtx][i_dim] - vtx2ref[i_vtx][i_dim];
                     w += 0.5 * coeff * d * d;
                     vtx2dw[i_vtx][i_dim] += coeff * d;
-                    ddw.row2val[i_vtx][i_dim * 3] += coeff;
                 }
+            }
+            vtx2xn::set_fixed(&mut vtx2dw, &self.vtx2isfix);
+            (w, vtx2dw)
+        }
+
+        /// Positive definite approximation of the hessian of the energy in [`Self::wdw`].
+        /// This is used only to check the matrix made by the GPU
+        fn ddw(&self, vtx2xy: &[[f64; 2]], dt: f64) -> Matrix {
+            let num_vtx = vtx2xy.len();
+            let (vtx2idx_offset, idx2vtx) =
+                del_msh_cpu::vtx2vtx::from_uniform_mesh(&self.tri2vtx, num_vtx, false);
+            let mut ddw = Matrix::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
+            trimesh2_solid::add_wdwddw_stvk(
+                &self.tri2vtx,
+                &self.vtx2xy_ini,
+                vtx2xy,
+                self.lambda,
+                self.myu,
+                true,
+                &mut vec![[0.; 2]; num_vtx],
+                &mut ddw,
+            );
+            for (val, mass) in ddw.row2val.iter_mut().zip(&self.vtx2mass) {
+                (0..2).for_each(|i_dim| val[i_dim * 3] += mass / (dt * dt));
             }
             // the magnitude is similar to the other diagonal components
             ddw.set_fixed(self.myu, &self.vtx2isfix);
-            vtx2xn::set_fixed(&mut vtx2dw, &self.vtx2isfix);
-            (w, vtx2dw, ddw)
+            ddw
         }
 
         fn assert_not_inverted(&self, vtx2xy: &[[f64; 2]]) {
@@ -209,7 +219,7 @@ mod tests {
             }
         }
 
-        /// make the same matrix as `Beam::wdwddw`
+        /// make the same matrix as `Beam::ddw`
         fn set_matrix(&mut self, beam: &Beam, vtx2xy: &[[f64; 2]], dt: f64) {
             let (queue, mat) = (&self.queue, &self.mat);
             sparse_square::set_zero(queue, &mat.idx2val, &mat.row2val).unwrap();
@@ -329,10 +339,10 @@ mod tests {
             vtx2xy = newton(
                 &vtx2xy_start,
                 tol_residual,
-                |vtx2xy| Some(beam.wdwddw(&vtx2ref, vtx2xy, dt)),
-                |vtx2xy, rhs, ddw| {
+                |vtx2xy| Some(beam.wdw(&vtx2ref, vtx2xy, dt)),
+                |vtx2xy, rhs| {
                     solver.set_matrix(&beam, vtx2xy, dt);
-                    solver.solve(rhs, ddw)
+                    solver.solve(rhs, &beam.ddw(vtx2xy, dt))
                 },
             );
             vtx2velo = diff(&vtx2xy, &vtx2xy_start)

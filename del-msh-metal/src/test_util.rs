@@ -199,22 +199,22 @@ fn solve_cpu<const NDIMVAL: usize, const BLKSIZE: usize>(
 }
 
 /// Minimize a function by the Newton's method with the line search
-/// * `wdwddw` - value, gradient, and hessian. `None` if the function is not defined there
-/// * `solve` - solution of `[ddw]{x} = {rhs}` from `(vtx2xyz, rhs, ddw)`
-pub fn newton<const NDIMVAL: usize, MAT>(
+/// * `wdw` - value and gradient. `None` if the function is not defined there
+/// * `solve` - solution of `[ddw]{x} = {rhs}` from `(vtx2xyz, rhs)` where `ddw` is the hessian at `vtx2xyz`
+pub fn newton<const NDIMVAL: usize>(
     vtx2xyz_start: &[[f64; NDIMVAL]],
     tol_residual: f64,
-    wdwddw: impl Fn(&[[f64; NDIMVAL]]) -> Option<(f64, Vec<[f64; NDIMVAL]>, MAT)>,
-    mut solve: impl FnMut(&[[f64; NDIMVAL]], &[[f64; NDIMVAL]], &MAT) -> Vec<[f64; NDIMVAL]>,
+    wdw: impl Fn(&[[f64; NDIMVAL]]) -> Option<(f64, Vec<[f64; NDIMVAL]>)>,
+    mut solve: impl FnMut(&[[f64; NDIMVAL]], &[[f64; NDIMVAL]]) -> Vec<[f64; NDIMVAL]>,
 ) -> Vec<[f64; NDIMVAL]> {
     let mut vtx2xyz = vtx2xyz_start.to_vec();
-    let (mut w, mut vtx2dw, mut ddw) = wdwddw(&vtx2xyz).unwrap();
+    let (mut w, mut vtx2dw) = wdw(&vtx2xyz).unwrap();
     let mut num_newton = 0;
     while norm(&vtx2dw) > tol_residual {
         num_newton += 1;
         assert!(num_newton < 50, "the Newton's method did not converge");
         let rhs: Vec<_> = vtx2dw.iter().map(|v| v.map(|v| -v)).collect();
-        let vtx2dir = solve(&vtx2xyz, &rhs, &ddw);
+        let vtx2dir = solve(&vtx2xyz, &rhs);
         let slope = vtx2xn::dot(&vtx2dir, &vtx2dw);
         assert!(slope < 0.);
         let mut scale = 1.;
@@ -223,9 +223,9 @@ pub fn newton<const NDIMVAL: usize, MAT>(
             vtx2xn::add_scaled_vector(&mut vtx2xyz_new, scale, &vtx2dir);
             // the last term is for the rounding error near the convergence
             let w_max = w + 1.0e-4 * scale * slope + 1.0e-12 * w.abs();
-            if let Some(new) = wdwddw(&vtx2xyz_new).filter(|new| new.0 <= w_max) {
+            if let Some(new) = wdw(&vtx2xyz_new).filter(|new| new.0 <= w_max) {
                 vtx2xyz = vtx2xyz_new;
-                (w, vtx2dw, ddw) = new;
+                (w, vtx2dw) = new;
                 break;
             }
             scale *= 0.5;

@@ -4,6 +4,84 @@
 
 use crate::linear_solver::sparse_square::MatrixOwned;
 
+/// Energy and gradient of the elastic energy of the St.Venant-Kirchhoff material
+///
+/// This is the same as [`add_wdwddw_stvk`] without the hessian. This is faster, so use this for the line search.
+///
+/// # return
+/// `(w, vtx2dw)` where `vtx2dw` is the gradient w.r.t. `vtx2xyz_def` (i.e., the elastic force is `-vtx2dw`)
+///
+/// # Panics
+/// if an undeformed tetrahedron is degenerate
+pub fn wdw_stvk<T>(
+    tet2vtx: &[[usize; 4]],
+    vtx2xyz_ini: &[[T; 3]],
+    vtx2xyz_def: &[[T; 3]],
+    lambda: T,
+    myu: T,
+) -> (T, Vec<[T; 3]>)
+where
+    T: num_traits::Float + Send + Sync,
+{
+    wdw(tet2vtx, vtx2xyz_ini, vtx2xyz_def, |p_ini, p_def| {
+        del_geo_core::tet::wdw_stvk(p_ini, p_def, lambda, myu)
+    })
+    .expect("the undeformed tetrahedron is degenerate")
+}
+
+/// Energy and gradient of the elastic energy of the compressible Neo-Hookean material
+///
+/// This is the same as [`add_wdwddw_neohookean`] without the hessian. This is faster, so use this for the line search.
+///
+/// # return
+/// `(w, vtx2dw)` where `vtx2dw` is the gradient w.r.t. `vtx2xyz_def` (i.e., the elastic force is `-vtx2dw`).
+/// `None` if a deformed tetrahedron is degenerate or inverted, or if an undeformed one is degenerate
+pub fn wdw_neohookean<T>(
+    tet2vtx: &[[usize; 4]],
+    vtx2xyz_ini: &[[T; 3]],
+    vtx2xyz_def: &[[T; 3]],
+    lambda: T,
+    myu: T,
+) -> Option<(T, Vec<[T; 3]>)>
+where
+    T: num_traits::Float + Send + Sync,
+{
+    wdw(tet2vtx, vtx2xyz_ini, vtx2xyz_def, |p_ini, p_def| {
+        del_geo_core::tet::wdw_neohookean(p_ini, p_def, lambda, myu)
+    })
+}
+
+/// The elements are evaluated in parallel by `wdw_tet`, and merged sequentially
+fn wdw<T>(
+    tet2vtx: &[[usize; 4]],
+    vtx2xyz_ini: &[[T; 3]],
+    vtx2xyz_def: &[[T; 3]],
+    wdw_tet: impl Fn(&[[T; 3]; 4], &[[T; 3]; 4]) -> Option<(T, [[T; 3]; 4])> + Sync,
+) -> Option<(T, Vec<[T; 3]>)>
+where
+    T: num_traits::Float + Send + Sync,
+{
+    use rayon::prelude::*;
+    assert_eq!(vtx2xyz_ini.len(), vtx2xyz_def.len());
+    let tet2wdw = tet2vtx
+        .par_iter()
+        .map(|node2vtx| {
+            let p_ini = node2vtx.map(|i_vtx| vtx2xyz_ini[i_vtx]);
+            let p_def = node2vtx.map(|i_vtx| vtx2xyz_def[i_vtx]);
+            wdw_tet(&p_ini, &p_def)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let mut w = T::zero();
+    let mut vtx2dw = vec![[T::zero(); 3]; vtx2xyz_def.len()];
+    for (node2vtx, (w_e, dw_e)) in tet2vtx.iter().zip(&tet2wdw) {
+        w = w + *w_e;
+        for (&i_vtx, dw) in node2vtx.iter().zip(dw_e) {
+            del_geo_core::vecn::add_in_place(&mut vtx2dw[i_vtx], dw);
+        }
+    }
+    Some((w, vtx2dw))
+}
+
 /// add the gradient and hessian (i.e., the stiffness matrix) of the elastic energy of
 /// the St.Venant-Kirchhoff material, and return the energy
 ///
@@ -234,6 +312,36 @@ mod tests {
         }
     }
 
+    /// The energy and the gradient are the same as the ones computed with the hessian
+    #[test]
+    fn test_wdw() {
+        let (tet2vtx, vtx2xyz_ini) = tetmesh_box([1., 0.8, 0.6], [3, 2, 2]);
+        let num_vtx = vtx2xyz_ini.len();
+        let (lambda, myu) = (1.3, 0.8);
+        let (tets, ini) = (&tet2vtx, &vtx2xyz_ini);
+        // bending and non-uniform stretch without the inversion
+        let def: Vec<_> = vtx2xyz_ini
+            .iter()
+            .map(|p| {
+                [
+                    p[0] * 0.8,
+                    p[1] * 1.3 + 0.2 * p[0] * p[0],
+                    p[2] + 0.1 * p[1],
+                ]
+            })
+            .collect();
+        let new = || (vec![[0.; 3]; num_vtx], new_matrix(tets, num_vtx));
+        let (mut dw, mut ddw) = new();
+        let w = add_wdwddw_stvk(tets, ini, &def, lambda, myu, true, &mut dw, &mut ddw);
+        assert!(w > 0.);
+        assert_eq!(wdw_stvk(tets, ini, &def, lambda, myu), (w, dw));
+        let (mut dw, mut ddw) = new();
+        let w = add_wdwddw_neohookean(tets, ini, &def, lambda, myu, true, &mut dw, &mut ddw);
+        assert!(w.unwrap() > 0.);
+        let wdw = wdw_neohookean(tets, ini, &def, lambda, myu).unwrap();
+        assert_eq!(wdw, (w.unwrap(), dw));
+    }
+
     /// nothing is added if a tetrahedron is inverted
     #[test]
     fn test_inverted_neohookean() {
@@ -246,6 +354,7 @@ mod tests {
         let (ini, def) = (&vtx2xyz_ini, &vtx2xyz_def);
         let w = add_wdwddw_neohookean(&tet2vtx, ini, def, 1.3, 0.8, true, &mut dw, &mut ddw);
         assert!(w.is_none());
+        assert!(wdw_neohookean(&tet2vtx, ini, def, 1.3, 0.8).is_none());
         assert!(dw.iter().flatten().all(|&v| v == 0.));
         assert!(ddw.row2val.iter().flatten().all(|&v| v == 0.));
     }
