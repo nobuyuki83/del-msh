@@ -17,6 +17,7 @@ pub struct Workspace {
 ///
 /// This is the hessian in `del_msh_cpu::tetmesh_solid::add_wdwddw_stvk`. The energy and the gradient are not
 /// computed here, because the rounding error of `f32` in the gradient limits the accuracy of the solution.
+/// Use `del_msh_cpu::tetmesh_solid::wdw_stvk` in `f64` for them.
 ///
 /// * `tet2vtx` - vertex indices of each tetrahedron. The undeformed volume needs to be positive
 /// * `vtx2xyz_ini` - undeformed vertex positions
@@ -58,6 +59,7 @@ pub fn add_ddw_stvk(
 /// Add the hessian of the elastic energy of the compressible Neo-Hookean material
 ///
 /// This is the hessian in `del_msh_cpu::tetmesh_solid::add_wdwddw_neohookean`.
+/// Use `del_msh_cpu::tetmesh_solid::wdw_neohookean` for the energy and the gradient.
 /// The arguments are the same as [`add_ddw_stvk`].
 ///
 /// An error is returned if a tetrahedron is degenerate or inverted. The matrix is not correct in that case
@@ -193,6 +195,26 @@ mod tests {
     }
 
     impl Material {
+        /// energy and gradient. `None` if a tetrahedron of the Neo-Hookean material is inverted
+        fn wdw(
+            &self,
+            tet2vtx: &[[usize; 4]],
+            vtx2xyz_ini: &[[f64; 3]],
+            vtx2xyz_def: &[[f64; 3]],
+            lambda: f64,
+            myu: f64,
+        ) -> Option<(f64, Vec<[f64; 3]>)> {
+            let (ini, def) = (vtx2xyz_ini, vtx2xyz_def);
+            match self {
+                Material::StVenantKirchhoff => {
+                    Some(tetmesh_solid::wdw_stvk(tet2vtx, ini, def, lambda, myu))
+                }
+                Material::NeoHookean => {
+                    tetmesh_solid::wdw_neohookean(tet2vtx, ini, def, lambda, myu)
+                }
+            }
+        }
+
         /// the hessian is added to `ddw`. `None` if a tetrahedron of the Neo-Hookean material is inverted
         #[allow(clippy::too_many_arguments)]
         fn add_wdwddw(
@@ -292,29 +314,21 @@ mod tests {
             self.vtx2mass.iter().sum::<f64>() * GRAVITY
         }
 
-        /// Incremental potential of a backward Euler step (i.e., elasticity + gravity + inertia), its gradient,
-        /// and the positive definite approximation of its hessian where the clamped vertices are fixed
+        /// Incremental potential of a backward Euler step (i.e., elasticity + gravity + inertia), and its gradient
+        /// where the clamped vertices are fixed
         /// * `vtx2ref` - positions after the step without any force
-        fn wdwddw(
+        fn wdw(
             &self,
             vtx2ref: &[[f64; 3]],
             vtx2xyz: &[[f64; 3]],
             dt: f64,
-        ) -> Option<(f64, Vec<[f64; 3]>, Matrix)> {
-            let num_vtx = vtx2xyz.len();
-            let (vtx2idx_offset, idx2vtx) =
-                del_msh_cpu::vtx2vtx::from_uniform_mesh(&self.tet2vtx, num_vtx, false);
-            let mut ddw = Matrix::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
-            let mut vtx2dw = vec![[0.; 3]; num_vtx];
-            let mut w = self.material.add_wdwddw(
+        ) -> Option<(f64, Vec<[f64; 3]>)> {
+            let (mut w, mut vtx2dw) = self.material.wdw(
                 &self.tet2vtx,
                 &self.vtx2xyz_ini,
                 vtx2xyz,
                 self.lambda,
                 self.myu,
-                true,
-                &mut vtx2dw,
-                &mut ddw,
             )?;
             for (i_vtx, mass) in self.vtx2mass.iter().enumerate() {
                 w += mass * GRAVITY * vtx2xyz[i_vtx][2];
@@ -324,12 +338,36 @@ mod tests {
                     let d = vtx2xyz[i_vtx][i_dim] - vtx2ref[i_vtx][i_dim];
                     w += 0.5 * coeff * d * d;
                     vtx2dw[i_vtx][i_dim] += coeff * d;
-                    ddw.row2val[i_vtx][i_dim * 4] += coeff;
                 }
             }
-            ddw.set_fixed(self.val_dia, &self.vtx2isfix);
             vtx2xn::set_fixed(&mut vtx2dw, &self.vtx2isfix);
-            Some((w, vtx2dw, ddw))
+            Some((w, vtx2dw))
+        }
+
+        /// Positive definite approximation of the hessian of the energy in [`Self::wdw`].
+        /// This is used only to check the matrix made by the GPU
+        fn ddw(&self, vtx2xyz: &[[f64; 3]], dt: f64) -> Matrix {
+            let num_vtx = vtx2xyz.len();
+            let (vtx2idx_offset, idx2vtx) =
+                del_msh_cpu::vtx2vtx::from_uniform_mesh(&self.tet2vtx, num_vtx, false);
+            let mut ddw = Matrix::from_vtx2vtx(&vtx2idx_offset, &idx2vtx);
+            self.material
+                .add_wdwddw(
+                    &self.tet2vtx,
+                    &self.vtx2xyz_ini,
+                    vtx2xyz,
+                    self.lambda,
+                    self.myu,
+                    true,
+                    &mut vec![[0.; 3]; num_vtx],
+                    &mut ddw,
+                )
+                .unwrap();
+            for (val, mass) in ddw.row2val.iter_mut().zip(&self.vtx2mass) {
+                (0..3).for_each(|i_dim| val[i_dim * 4] += mass / (dt * dt));
+            }
+            ddw.set_fixed(self.val_dia, &self.vtx2isfix);
+            ddw
         }
 
         fn assert_not_inverted(&self, vtx2xyz: &[[f64; 3]]) {
@@ -387,7 +425,7 @@ mod tests {
             }
         }
 
-        /// make the same matrix as `Beam::wdwddw`
+        /// make the same matrix as `Beam::ddw`
         fn set_matrix(&mut self, beam: &Beam, vtx2xyz: &[[f64; 3]], dt: f64) {
             let (queue, mat) = (&self.queue, &self.mat);
             sparse_square::set_zero(queue, &mat.idx2val, &mat.row2val).unwrap();
@@ -563,10 +601,10 @@ mod tests {
             vtx2xyz = newton(
                 &vtx2xyz_start,
                 tol_residual,
-                |vtx2xyz| beam.wdwddw(&vtx2ref, vtx2xyz, dt),
-                |vtx2xyz, rhs, ddw| {
+                |vtx2xyz| beam.wdw(&vtx2ref, vtx2xyz, dt),
+                |vtx2xyz, rhs| {
                     solver.set_matrix(&beam, vtx2xyz, dt);
-                    solver.solve(rhs, ddw)
+                    solver.solve(rhs, &beam.ddw(vtx2xyz, dt))
                 },
             );
             vtx2velo = diff(&vtx2xyz, &vtx2xyz_start)
